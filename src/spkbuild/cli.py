@@ -19,7 +19,14 @@ from .assemble import (
 )
 from .catalog import write_catalog
 from .manifest import AptUpstream, ManifestError, Package, discover_packages, find_package
-from .updates import apply_version, plan, release_versions, write_report
+from .updates import (
+    apply_revision,
+    apply_version,
+    plan,
+    plan_apt,
+    release_versions,
+    write_report,
+)
 from .upstream import (
     UpstreamError,
     fetch_locked,
@@ -182,13 +189,20 @@ def cmd_update(args: argparse.Namespace) -> int:
     repo_root = _repo_root()
     found = []
     for pkg in _selected(repo_root, args.package):
-        updates = plan(pkg, release_versions(pkg))
+        if isinstance(pkg.upstream, AptUpstream):
+            updates = plan_apt(pkg)
+        else:
+            updates = plan(pkg, release_versions(pkg))
         for update in updates:
             where = f"{update.package}/{update.channel}"
             if update.patch:
                 print(f"{where}: {update.current} -> {update.patch}")
                 if args.apply:
                     pkg = apply_version(pkg, update.channel, update.patch)
+            for d in update.drift:
+                print(f"{where}: rebuild needed: {d.arch} {d.package} {d.locked} -> {d.offered}")
+            if update.drift and args.apply:
+                pkg = apply_revision(pkg, update.channel, update.drift)
             if update.major:
                 print(f"{where}: new major {update.major} available (not applied)")
         found.extend(updates)
@@ -196,7 +210,9 @@ def cmd_update(args: argparse.Namespace) -> int:
         print("all channels are up to date")
     if args.report:
         write_report(Path(args.report), found)
-    if args.apply and any(u.patch for u in found):
+    if args.apply and any(u.patch or u.drift for u in found):
+        for name in sorted({u.package for u in found if u.drift}):
+            print(f"next: make lock PKG={name} REFRESH=1")
         print("next: make lock, then make validate and build the changed packages")
     return 0
 

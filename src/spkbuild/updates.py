@@ -1,21 +1,34 @@
-"""Detect upstream releases and bump channel versions in package.toml.
+"""Detect upstream changes and bump channel versions in package.toml.
 
 Policy: a channel follows new releases of its own major line automatically
 (hotfixes and minor releases). A newer major is never applied; channels with
 track = "latest" report it so a human can decide (port, data and upgrade
 notes usually change with a major).
+
+An apt upstream can also change underneath an unchanged version: a bundled
+library or the Debian revision moves. That is shipped by bumping ``revision``.
 """
 
 from __future__ import annotations
 
 import json
 import re
+import tempfile
 import urllib.request
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
-from .manifest import Channel, ManifestError, Package, ReleaseUpstream, load_package
-from .upstream import UpstreamError
+from .apt import Candidate, Drift, find_drift, load_candidates
+from .debversion import upstream_part
+from .manifest import (
+    AptUpstream,
+    Channel,
+    ManifestError,
+    Package,
+    ReleaseUpstream,
+    load_package,
+)
+from .upstream import UpstreamError, entry_problems, read_lock
 
 _TIMEOUT_SECONDS = 60
 _USER_AGENT = "spkbuild (scripton-synology-packages)"
@@ -35,6 +48,9 @@ class ChannelUpdate:
     patch: str | None
     # Newest release of a higher major line, reported for track = "latest".
     major: str | None
+    # Changed bundled packages of the current version (apt); empty when patch is set,
+    # because locking the new version resolves every package again.
+    drift: tuple[Drift, ...] = ()
 
 
 def _version_key(version: str) -> tuple[int, ...]:
@@ -67,7 +83,7 @@ def release_versions(pkg: Package) -> list[str]:
     """
     up = pkg.upstream
     if not isinstance(up, ReleaseUpstream):
-        raise UpstreamError(f"{pkg.name}: update checks for apt upstreams are not implemented yet")
+        raise UpstreamError(f"{pkg.name}: not a release upstream")
     prefix, _, suffix = up.tag_format.partition("{version}")
     wanted = {ch.version for ch in pkg.channels.values()}
     versions: list[str] = []
@@ -116,6 +132,51 @@ def plan(pkg: Package, versions: list[str]) -> list[ChannelUpdate]:
     return updates
 
 
+def apt_versions(up: AptUpstream, candidates: dict[str, list[Candidate]]) -> list[str]:
+    """Releases that every versioned package offers on every arch, newest first.
+
+    A release that is only partly published is not proposed yet.
+    """
+    offered = [
+        {upstream_part(c.version) for c in found if c.package == name}
+        for found in candidates.values()
+        for name in up.versioned_packages
+    ]
+    common = set.intersection(*offered)
+    releases = (v for v in common if _RELEASE_VERSION_RE.fullmatch(v))
+    return sorted(releases, key=_version_key, reverse=True)
+
+
+def plan_apt(pkg: Package) -> list[ChannelUpdate]:
+    """Like plan, plus drift for the channels that get no new release."""
+    up = pkg.upstream
+    if not isinstance(up, AptUpstream):
+        raise UpstreamError(f"{pkg.name}: not an apt upstream")
+    with tempfile.TemporaryDirectory(prefix="spkbuild-apt-") as tmp:
+        candidates = {arch: load_candidates(up, arch, Path(tmp)) for arch in pkg.arches}
+    planned = {u.channel: u for u in plan(pkg, apt_versions(up, candidates))}
+    lock = read_lock(pkg)
+    updates: list[ChannelUpdate] = []
+    for ch in pkg.channels.values():
+        update = planned.get(ch.name)
+        if update is None or update.patch is None:
+            drift: list[Drift] = []
+            for arch in pkg.arches:
+                entries = lock.get(ch.version, {}).get(arch, ())
+                if not entries or entry_problems(pkg, ch.version, arch, entries):
+                    raise UpstreamError(
+                        f"{pkg.name}: {ch.version}/{arch} lock does not match the manifest; "
+                        f"run 'make lock PKG={pkg.name}'"
+                    )
+                drift.extend(find_drift(up, ch.version, arch, entries, candidates[arch]))
+            if drift:
+                base = update or ChannelUpdate(pkg.name, ch.name, ch.id, ch.version, None, None)
+                update = replace(base, drift=tuple(drift))
+        if update is not None:
+            updates.append(update)
+    return updates
+
+
 def _channel_section(text: str, ch: Channel) -> tuple[int, int]:
     header = re.search(rf"^\[channels\.{re.escape(ch.name)}\][ \t]*$", text, re.MULTILINE)
     if header is None:
@@ -131,13 +192,14 @@ def _replace_once(section: str, pattern: str, repl: str, what: str) -> str:
     return result
 
 
-def apply_version(pkg: Package, channel: str, version: str) -> Package:
-    """Set a channel's upstream version, reset its revision and refresh the changelog.
+def _edit_channel(
+    pkg: Package, ch: Channel, version: str, revision: int, changelog: str
+) -> Package:
+    """Rewrite a channel's version, revision and changelog lines.
 
     Edits package.toml as text so comments and layout survive, then reloads the
     manifest to prove the edit produced exactly the intended values.
     """
-    ch = pkg.channels[channel]
     path = pkg.root / "package.toml"
     text = path.read_text(encoding="utf-8")
     start, end = _channel_section(text, ch)
@@ -145,20 +207,36 @@ def apply_version(pkg: Package, channel: str, version: str) -> Package:
     section = _replace_once(
         section, rf'^version = "{re.escape(ch.version)}"$', f'version = "{version}"', "version"
     )
-    section = _replace_once(section, r"^revision = \d+$", "revision = 1", "revision")
-    changelog = ch.changelog.replace(ch.version, version)
-    if changelog == ch.changelog:
-        changelog = f"{pkg.name} {version}."
+    section = _replace_once(section, r"^revision = \d+$", f"revision = {revision}", "revision")
     section = _replace_once(
         section, r'^changelog = ".*"$', f'changelog = "{changelog}"', "changelog"
     )
     path.write_text(text[:start] + section + text[end:], encoding="utf-8")
 
     reloaded = load_package(pkg.root)
-    got = reloaded.channels[channel]
-    if (got.version, got.revision, got.changelog) != (version, 1, changelog):
-        raise ManifestError(f"{path}: version edit for channel '{channel}' did not apply cleanly")
+    got = reloaded.channels[ch.name]
+    if (got.version, got.revision, got.changelog) != (version, revision, changelog):
+        raise ManifestError(f"{path}: edit of channel '{ch.name}' did not apply cleanly")
     return reloaded
+
+
+def apply_version(pkg: Package, channel: str, version: str) -> Package:
+    """Set a channel's upstream version, reset its revision and refresh the changelog."""
+    ch = pkg.channels[channel]
+    changelog = ch.changelog.replace(ch.version, version)
+    if changelog == ch.changelog:
+        changelog = f"{pkg.name} {version}."
+    return _edit_channel(pkg, ch, version, 1, changelog)
+
+
+def apply_revision(pkg: Package, channel: str, drift: tuple[Drift, ...]) -> Package:
+    """Bump a channel's revision so that changed bundled packages get released."""
+    ch = pkg.channels[channel]
+    names = ", ".join(sorted({d.package for d in drift}))
+    # No version in this text: apply_version must not carry it over to a new release.
+    return _edit_channel(
+        pkg, ch, ch.version, ch.revision + 1, f"Updated bundled packages: {names}."
+    )
 
 
 def write_report(path: Path, updates: list[ChannelUpdate]) -> None:

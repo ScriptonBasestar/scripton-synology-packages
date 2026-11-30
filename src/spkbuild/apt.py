@@ -290,6 +290,46 @@ def select(up: AptUpstream, version: str, candidates: list[Candidate]) -> list[C
     return sorted(chosen, key=lambda c: c.package)
 
 
+@dataclass(frozen=True)
+class Drift:
+    """A locked package for which the repositories now offer different bytes."""
+
+    arch: str
+    package: str
+    locked: str
+    offered: str
+
+
+def find_drift(
+    up: AptUpstream,
+    version: str,
+    arch: str,
+    locked: tuple[LockEntry, ...],
+    candidates: list[Candidate],
+) -> list[Drift]:
+    """What a fresh selection would change compared with a complete lock.
+
+    An offer older than the pin is an error, not drift: it points at a stale
+    mirror or replayed metadata, and ``lock`` would refuse it anyway.
+    """
+    pins = {e.apt.package: (e.apt.deb_version, e.sha256) for e in locked if e.apt is not None}
+    drift: list[Drift] = []
+    older: list[str] = []
+    for candidate in select(up, version, candidates):
+        deb_version, sha256 = pins[candidate.package]
+        if candidate.sha256 == sha256:
+            continue
+        if compare_versions(candidate.version, deb_version) < 0:
+            older.append(f"{arch} {candidate.package} {deb_version} -> {candidate.version}")
+        drift.append(Drift(arch, candidate.package, deb_version, candidate.version))
+    if older:
+        raise UpstreamError(
+            "repositories offer versions older than the lock "
+            "(stale or replayed metadata?)\n  " + "\n  ".join(older)
+        )
+    return drift
+
+
 def _pin(up: AptUpstream, candidate: Candidate, cache_dir: Path) -> LockEntry:
     """Download the .deb, check it against the signed index and build its lock entry."""
     source = up.sources[candidate.repository]

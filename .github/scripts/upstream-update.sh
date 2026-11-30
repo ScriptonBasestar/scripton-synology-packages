@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Scheduled upstream check (.github/workflows/upstream-update.yml).
-# - Same-major releases (hotfixes): bump the manifest, GPG-verify and lock the new
-#   artifacts, lint/validate/build, then open or refresh one pull request.
+# - Same-major releases (hotfixes) and changed bundled apt packages: bump the
+#   manifest, verify and lock the new artifacts, lint/validate/build, then open or
+#   refresh one pull request.
 # - Newer majors (track = "latest"): open an issue once; never applied automatically.
 # Pull requests opened with GITHUB_TOKEN do not trigger other workflows, so every
 # check a merge needs runs here and the run link goes into the PR body.
@@ -50,19 +51,28 @@ EOF
 done <<<"$majors"
 
 if git diff --quiet -- packages; then
-  echo "no same-major updates"
+  echo "no updates to apply"
   exit 0
 fi
 
-summary=$(jq -r '[.[] | select(.patch != null) | "\(.package)/\(.channel) \(.current) -> \(.patch)"] | join(", ")' "$report")
-changes=$(jq -r '.[] | select(.patch != null) | "- `\(.package)` / `\(.channel)` (`\(.id)`): \(.current) → **\(.patch)**"' "$report")
+# A report row changes the manifest through a new release (.patch) or through
+# changed bundled packages of the same release (.drift, apt upstreams only).
+applied='select(.patch != null or (.drift | length) > 0)'
+summary=$(jq -r "[.[] | $applied"' | "\(.package)/\(.channel) " + (if .patch then "\(.current) -> \(.patch)" else "rebuild" end)] | join(", ")' "$report")
+changes=$(jq -r "[.[] | $applied"'] | .[] | "- `\(.package)` / `\(.channel)` (`\(.id)`): " + (if .patch then "\(.current) → **\(.patch)**" else "번들 패키지 갱신\n" + ([.drift[] | "  - \(.arch) `\(.package)` \(.locked) → \(.offered)"] | join("\n")) end)' "$report")
 
-# lock downloads the new artifacts and verifies them against the pinned key.
+# lock keeps existing pins, so packages with drift have to be resolved again.
+drifted=$(jq -r '[.[] | select((.drift | length) > 0) | .package] | unique | .[]' "$report")
+while IFS= read -r pkg; do
+  [ -n "$pkg" ] || continue
+  "${spkbuild[@]}" lock "$pkg" --refresh
+done <<<"$drifted"
+# lock downloads the new artifacts and verifies them against the pinned keys.
 "${spkbuild[@]}" lock
 make lint validate
-changed=$(jq -r '[.[] | select(.patch != null) | .package] | unique | .[]' "$report")
+changed=$(jq -r "[.[] | $applied | .package] | unique | .[]" "$report")
 if [ -z "$changed" ]; then
-  echo "error: package.toml changed but the report lists no same-major update" >&2
+  echo "error: package.toml changed but the report lists no update to apply" >&2
   exit 1
 fi
 while IFS= read -r pkg; do
@@ -89,12 +99,14 @@ git push --force origin "HEAD:refs/heads/$branch"
 
 body=$(
   cat <<EOF
-업스트림 같은 메이저 라인의 새 릴리스를 반영합니다.
+업스트림 같은 메이저 라인의 새 릴리스와 번들 패키지 갱신을 반영합니다.
 
 $changes
 
 이 실행에서 끝낸 확인 ($run_url):
-- 새 산출물을 고정된 Forgejo 릴리스 키로 GPG 서명 검증하고 업스트림 \`.sha256\`과 교차 확인 (\`upstream.lock.json\`)
+- 새 산출물을 \`package.toml\`에 고정한 서명 키로 검증 (\`upstream.lock.json\`)
+  - 릴리스 방식: 산출물의 GPG 서명과 업스트림 \`.sha256\` 교차 확인
+  - apt 방식: 서명된 저장소 \`Release\`에서 패키지 SHA-256까지 이어지는 해시 확인
 - \`make lint\`, \`make validate\`, 변경된 패키지 SPK 빌드
 
 봇이 연 PR에는 다른 워크플로가 자동 실행되지 않습니다. 머지하면 Release 워크플로가 새 SPK를 GitHub Release로 발행합니다.
