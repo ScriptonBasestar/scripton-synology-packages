@@ -7,7 +7,8 @@ Package source layout (packages/<name>/src):
   payload/   -> package.tgz            (templates; executable bit preserved)
   icons/     -> PACKAGE_ICON*.PNG and package.tgz app/images/ (binary)
 
-Generated: INFO, package.tgz app/config (DSM shortcut) and app/<id>.sc (firewall).
+Generated: INFO, package.tgz app/config (DSM shortcut, only with admin_port) and
+app/<id>.sc (firewall, only when conf/resource declares port-config).
 Every template must be UTF-8; @KEY@ placeholders must all resolve or the build fails.
 """
 
@@ -127,7 +128,25 @@ def render_templates(pkg: Package, ch: Channel) -> dict[str, tuple[bytes, int]]:
             rel = path.relative_to(payload_dir).as_posix()
             mode = 0o755 if path.stat().st_mode & 0o111 else 0o644
             rendered[f"payload/{rel}"] = (_read_template(path, values, src), mode)
+
+    port_config = _port_config(rendered)
+    expected = {"protocol-file": _sc_path(ch)}
+    if port_config is not None and port_config != expected:
+        raise AssembleError(
+            f"{pkg.name}/{ch.name}: conf/resource port-config must be {json.dumps(expected)}"
+        )
     return rendered
+
+
+def _sc_path(ch: Channel) -> str:
+    return f"{_DSM_UI_DIR}/{ch.id}.sc"
+
+
+def _port_config(rendered: dict[str, tuple[bytes, int]]) -> object:
+    """The port-config section of conf/resource; None opens nothing in the firewall."""
+    if "conf/resource" not in rendered:
+        return None
+    return json.loads(rendered["conf/resource"][0]).get("port-config")
 
 
 def icon_paths(pkg: Package) -> dict[int, Path]:
@@ -291,7 +310,8 @@ def _build_package_tgz(
     ]
     if ch.admin_port is not None:
         payload.append((f"{_DSM_UI_DIR}/config", dsm_ui_config(pkg, ch), 0o644))
-    payload.append((f"{_DSM_UI_DIR}/{ch.id}.sc", firewall_sc(ch), 0o644))
+    if _port_config(rendered) is not None:
+        payload.append((_sc_path(ch), firewall_sc(ch), 0o644))
     for size, icon in icon_paths(pkg).items():
         payload.append((f"{_DSM_UI_DIR}/images/{ch.id}-{size}.png", icon, 0o644))
 

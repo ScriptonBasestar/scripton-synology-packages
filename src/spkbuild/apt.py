@@ -4,6 +4,11 @@ Trust chain: Release.gpg (pinned primary keys) -> Release SHA256 list ->
 Packages index -> .deb SHA-256. Nothing downloaded is believed until the previous
 link vouches for it. ``Release`` and its detached signature are used; the inline
 ``InRelease`` form is never parsed.
+
+Freshness: only some suites publish ``Valid-Until`` (bookworm-security does,
+bookworm, bookworm-updates and PGDG do not), so old but validly signed metadata
+can be replayed. An expired ``Release`` is rejected, and ``lock`` refuses to
+replace a pin with an older package version.
 """
 
 from __future__ import annotations
@@ -326,7 +331,36 @@ def _entry_changes(where: str, old: tuple[LockEntry, ...], new: tuple[LockEntry,
     return changes
 
 
-def lock_apt_package(pkg: Package, cache_dir: Path, refresh: bool = False) -> list[str]:
+def _downgrades(
+    up: AptUpstream, lock: Lock, version: str, arch: str, entries: list[LockEntry]
+) -> list[str]:
+    """Entries older than what is already locked for this arch.
+
+    Libraries compare against every channel; versioned packages only against the
+    same channel version, because channels differ in exactly those.
+    """
+    newest: dict[str, str] = {}
+    for locked_version, arches in lock.items():
+        for origin in (entry.apt for entry in arches.get(arch, ())):
+            if origin is None:
+                continue
+            if origin.package in up.versioned_packages and locked_version != version:
+                continue
+            held = newest.get(origin.package)
+            if held is None or compare_versions(origin.deb_version, held) > 0:
+                newest[origin.package] = origin.deb_version
+    return [
+        f"{version}/{arch} {o.package} {newest[o.package]} -> {o.deb_version}"
+        for o in (entry.apt for entry in entries)
+        if o is not None
+        and o.package in newest
+        and compare_versions(o.deb_version, newest[o.package]) < 0
+    ]
+
+
+def lock_apt_package(
+    pkg: Package, cache_dir: Path, refresh: bool = False, allow_downgrade: bool = False
+) -> list[str]:
     """Bring an apt upstream's lock in sync with the manifest; return changes.
 
     Existing pins stay as long as they satisfy the manifest, so a packaging-only
@@ -344,6 +378,7 @@ def lock_apt_package(pkg: Package, cache_dir: Path, refresh: bool = False) -> li
     }
     updated: Lock = {}
     changes: list[str] = []
+    downgrades: list[str] = []
     with tempfile.TemporaryDirectory(prefix="spkbuild-apt-") as tmp_name:
         indexes: dict[str, list[Candidate]] = {}
         for version, arch in required_artifacts(pkg):
@@ -363,9 +398,15 @@ def lock_apt_package(pkg: Package, cache_dir: Path, refresh: bool = False) -> li
                         f"({pinned_bytes[entry.url]} -> {entry.sha256}); lock left unchanged"
                     )
                 entries.append(entry)
+            downgrades.extend(_downgrades(up, lock, version, arch, entries))
             updated.setdefault(version, {})[arch] = tuple(entries)
             changes.extend(_entry_changes(f"{version}/{arch}", existing, tuple(entries)))
 
+    if downgrades and not allow_downgrade:
+        raise UpstreamError(
+            "refusing to lock older versions (stale or replayed repository metadata?); "
+            "lock left unchanged. If intended, add ALLOW_DOWNGRADE=1\n  " + "\n  ".join(downgrades)
+        )
     changes.extend(pruned_changes(lock, updated))
     write_lock(pkg, updated)
     return changes

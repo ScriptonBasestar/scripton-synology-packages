@@ -13,7 +13,6 @@ from .apt import lock_apt_package
 from .assemble import (
     AssembleError,
     build_spk,
-    firewall_sc,
     icon_paths,
     render_templates,
     spk_filename,
@@ -87,7 +86,6 @@ def _check(repo_root: Path) -> list[str]:
                 seen_ports[port] = owner
             try:
                 render_templates(pkg, ch)
-                firewall_sc(ch)
             except AssembleError as exc:
                 problems.append(str(exc))
     return problems
@@ -144,8 +142,12 @@ def cmd_lock(args: argparse.Namespace) -> int:
     repo_root = _repo_root()
     for pkg in _selected(repo_root, args.package):
         cache = repo_root / "build" / "cache" / pkg.name
-        locker = lock_apt_package if isinstance(pkg.upstream, AptUpstream) else lock_release_package
-        changes = locker(pkg, cache, refresh=args.refresh)
+        if isinstance(pkg.upstream, AptUpstream):
+            changes = lock_apt_package(
+                pkg, cache, refresh=args.refresh, allow_downgrade=args.allow_downgrade
+            )
+        else:
+            changes = lock_release_package(pkg, cache, refresh=args.refresh)
         for change in changes or ["already up to date"]:
             print(f"{pkg.name}: {change}")
     return 0
@@ -288,6 +290,12 @@ def _parser() -> argparse.ArgumentParser:
     lock.add_argument("package", nargs="?", help="package name (default: all)")
     lock.add_argument(
         "--refresh", action="store_true", help="re-download and re-verify existing entries"
+    )
+
+    lock.add_argument(
+        "--allow-downgrade",
+        action="store_true",
+        help="apt only: accept package versions older than the locked ones",
     )
 
     update = sub.add_parser("update", help="check upstream for newer releases (network)")

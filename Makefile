@@ -10,6 +10,7 @@ PKG ?=
 CHANNEL ?=
 ARCH ?=
 REFRESH ?=
+ALLOW_DOWNGRADE ?=
 
 .PHONY: help sync list validate lint format lock build clean
 
@@ -42,8 +43,8 @@ format: ## Apply ruff formatting
 	$(UV) run --frozen ruff check --fix src
 	$(UV) run --frozen ruff format src
 
-lock: ## Verify upstream signatures and pin hashes: make lock [PKG=name] [REFRESH=1]
-	$(SPKBUILD) lock $(PKG) $(if $(REFRESH),--refresh)
+lock: ## Verify upstream signatures and pin hashes: make lock [PKG=name] [REFRESH=1] [ALLOW_DOWNGRADE=1]
+	$(SPKBUILD) lock $(PKG) $(if $(REFRESH),--refresh) $(if $(ALLOW_DOWNGRADE),--allow-downgrade)
 
 build: ## Build SPKs: make build PKG=name [CHANNEL=c] [ARCH=a]
 	@if [ -z "$(PKG)" ]; then \
