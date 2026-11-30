@@ -89,21 +89,48 @@ signing_keys = [
 source = "pgdg"
 packages = ["postgresql-18", "postgresql-client-18", "libpq5"]
 
-# Everything else the ELF gate asks for, plus the packages their licence
-# directories link to. Highest version across the listed sources.
+# The shared libraries the PostgreSQL programs and their own dependencies load,
+# plus gcc-12-base, which the licence directories of the GCC libraries link to.
+# Highest version across the listed sources.
 [upstream.select.libraries]
 sources = ["debian", "debian-security"]
 packages = [
+    "gcc-12-base",
+    "libaudit1",
+    "libcap-ng0",
+    "libcap2",
+    "libcom-err2",
+    "libffi8",
+    "libgcc-s1",
+    "libgcrypt20",
+    "libgmp10",
+    "libgnutls30",
+    "libgpg-error0",
     "libgssapi-krb5-2",
+    "libhogweed6",
     "libicu72",
+    "libidn2-0",
+    "libk5crypto3",
+    "libkeyutils1",
+    "libkrb5-3",
+    "libkrb5support0",
     "libldap-2.5-0",
     "liblz4-1",
+    "liblzma5",
+    "libnettle8",
     "libnuma1",
+    "libp11-kit0",
     "libpam0g",
+    "libpcre2-8-0",
     "libreadline8",
+    "libsasl2-2",
     "libselinux1",
     "libssl3",
+    "libstdc++6",
     "libsystemd0",
+    "libtasn1-6",
+    "libtinfo6",
+    "libunistring2",
     "liburing2",
     "libuuid1",
     "libxml2",
