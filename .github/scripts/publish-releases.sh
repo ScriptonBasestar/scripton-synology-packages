@@ -46,6 +46,8 @@ while IFS= read -r row; do
   # missing assets; publishing creates the tag at the built commit.
   gh release create "$tag" "${spks[@]}" --draft --target "$GITHUB_SHA" \
     --title "$displayname $spk_version" --notes "$notes"
+  # --latest=false only avoids pinning this release as "Latest". GitHub still puts
+  # that badge on the full release with the newest commit date.
   gh release edit "$tag" --draft=false --latest=false
   echo "released $tag"
   published=$((published + 1))
