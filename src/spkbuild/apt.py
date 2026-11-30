@@ -79,7 +79,8 @@ def accepted_signers(status: list[list[str]], pinned: frozenset[str]) -> frozens
 
     status holds gpg's status lines split on whitespace: [0] is "[GNUPG:]", [1]
     the keyword and the rest its arguments (gnupg doc/DETAILS). Decide from these
-    lines only: gpg exits non-zero whenever any one signature cannot be checked.
+    lines only: gpg exits non-zero (with a FAILURE line) whenever any one signature
+    cannot be checked, even in a file to accept. Each signature starts at NEWSIG.
 
     Return the pinned primary fingerprints that made a good signature, or raise
     UpstreamError. Rules:

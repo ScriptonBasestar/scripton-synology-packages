@@ -254,6 +254,7 @@ def run_gpg(home: Path, *args: str) -> subprocess.CompletedProcess[str]:
         raise UpstreamError("gpg is required to verify upstream signatures but was not found")
     return subprocess.run(
         [gpg, "--homedir", str(home), "--batch", "--no-tty", *args],
+        stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,
         check=False,
