@@ -1,0 +1,52 @@
+# Forgejo — self-hosted software forge, repackaged from official upstream binaries.
+# Contract: docs/package-manifest.md
+schema = 1
+
+[package]
+name = "forgejo"
+description = "Forgejo is a self-hosted lightweight software forge (Git hosting, code review, issues, CI)."
+description_krn = "Forgejo는 셀프 호스팅 경량 소프트웨어 포지입니다 (Git 호스팅, 코드 리뷰, 이슈, CI)."
+maintainer = "ScriptonBasestar"
+maintainer_url = "https://github.com/ScriptonBasestar"
+support_url = "https://github.com/ScriptonBasestar/scripton-synology-packages"
+helpurl = "https://forgejo.org/docs/latest/"
+license = "GPL-3.0-or-later"
+os_min_ver = "7.2-64570"
+arches = ["x86_64", "aarch64"]
+# Synology "Git Server" provides the git binary Forgejo shells out to.
+install_dep_packages = ["Git"]
+
+[upstream]
+url = "https://codeberg.org/forgejo/forgejo/releases/download/v{version}/{asset}"
+compression = "xz"
+signature_suffix = ".asc"
+checksum_suffix = ".sha256"
+# Primary key of "Forgejo Releases <release@forgejo.org>" (https://forgejo.org/download/).
+# Releases are signed by rotating subkeys; verification requires this primary fingerprint.
+signing_key_fpr = "EB114F5E6C0DC2BCDD183550A4B61A2DC5923710"
+signing_key_url = "https://keys.openpgp.org/vks/v1/by-fingerprint/EB114F5E6C0DC2BCDD183550A4B61A2DC5923710"
+install_as = "bin/forgejo"
+
+[upstream.assets]
+x86_64 = "forgejo-{version}-linux-amd64.xz"
+aarch64 = "forgejo-{version}-linux-arm64.xz"
+
+[channels.stable]
+id = "scripton-forgejo"
+displayname = "Forgejo"
+version = "17.0.2"
+revision = 1
+changelog = "Forgejo 17.0.2 (latest stable)."
+admin_port = "http"
+ports = { http = 8630, ssh = 8631 }
+vars = { SHARE_DEFAULT = "forgejo" }
+
+[channels.lts]
+id = "scripton-forgejo-lts"
+displayname = "Forgejo LTS"
+version = "15.0.12"
+revision = 1
+changelog = "Forgejo 15.0.12 (long-term support)."
+admin_port = "http"
+ports = { http = 8635, ssh = 8636 }
+vars = { SHARE_DEFAULT = "forgejo-lts" }

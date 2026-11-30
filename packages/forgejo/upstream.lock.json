@@ -1,0 +1,33 @@
+{
+  "schema": 1,
+  "artifacts": {
+    "15.0.12": {
+      "aarch64": {
+        "asset": "forgejo-15.0.12-linux-arm64.xz",
+        "url": "https://codeberg.org/forgejo/forgejo/releases/download/v15.0.12/forgejo-15.0.12-linux-arm64.xz",
+        "sha256": "b3fd25c241dad3797e98b6927d59b663ab060f5449c73762670505e75f292cf4",
+        "signed_by": "3BF4E813F84812411DA01E5BC4186DF66F4B6750"
+      },
+      "x86_64": {
+        "asset": "forgejo-15.0.12-linux-amd64.xz",
+        "url": "https://codeberg.org/forgejo/forgejo/releases/download/v15.0.12/forgejo-15.0.12-linux-amd64.xz",
+        "sha256": "5919d4558a09dab76cae90156aefe09dadbb2d8705324f21df394ca277c925a1",
+        "signed_by": "3BF4E813F84812411DA01E5BC4186DF66F4B6750"
+      }
+    },
+    "17.0.2": {
+      "aarch64": {
+        "asset": "forgejo-17.0.2-linux-arm64.xz",
+        "url": "https://codeberg.org/forgejo/forgejo/releases/download/v17.0.2/forgejo-17.0.2-linux-arm64.xz",
+        "sha256": "fa294dc8cb03311d6f5d39d298040d13822a800e48755c45958a504b692d6ec0",
+        "signed_by": "3BF4E813F84812411DA01E5BC4186DF66F4B6750"
+      },
+      "x86_64": {
+        "asset": "forgejo-17.0.2-linux-amd64.xz",
+        "url": "https://codeberg.org/forgejo/forgejo/releases/download/v17.0.2/forgejo-17.0.2-linux-amd64.xz",
+        "sha256": "568a7c79a4a4dbbbc3136f4c1e989fa63375ed00480c65e62b808d89c5ee8660",
+        "signed_by": "3BF4E813F84812411DA01E5BC4186DF66F4B6750"
+      }
+    }
+  }
+}

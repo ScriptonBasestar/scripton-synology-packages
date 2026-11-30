@@ -1,0 +1,37 @@
+; Generated once by postinst for @DISPLAYNAME@ @UPSTREAM_VERSION@; afterwards owned by the admin.
+; Paths, user and domain below were filled in on the NAS at install time.
+APP_NAME = Forgejo
+RUN_USER = %%RUN_USER%%
+RUN_MODE = prod
+WORK_PATH = %%WORK_PATH%%
+
+[server]
+PROTOCOL = http
+HTTP_PORT = @PORT_HTTP@
+DOMAIN = %%DOMAIN%%
+ROOT_URL = http://%%DOMAIN%%:@PORT_HTTP@/
+APP_DATA_PATH = %%WORK_PATH%%/data
+; DSM's own sshd owns port 22; use Forgejo's built-in SSH server instead.
+START_SSH_SERVER = true
+SSH_DOMAIN = %%DOMAIN%%
+SSH_PORT = @PORT_SSH@
+SSH_LISTEN_PORT = @PORT_SSH@
+LFS_START_SERVER = true
+
+[repository]
+ROOT = %%WORK_PATH%%/repositories
+
+[lfs]
+PATH = %%WORK_PATH%%/data/lfs
+
+[database]
+DB_TYPE = sqlite3
+PATH = %%WORK_PATH%%/data/forgejo.db
+
+[log]
+MODE = file
+ROOT_PATH = %%WORK_PATH%%/log
+
+[security]
+; The web installer creates secrets and the admin account, then locks itself.
+INSTALL_LOCK = false

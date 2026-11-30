@@ -1,0 +1,314 @@
+"""Load and validate packages/<name>/package.toml manifests.
+
+Validation is strict: unknown keys, wrong types and malformed values raise
+ManifestError so typos never silently change a package.
+"""
+
+from __future__ import annotations
+
+import re
+import tomllib
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+SCHEMA_VERSION = 1
+SUPPORTED_ARCHES = ("x86_64", "aarch64")
+SUPPORTED_COMPRESSION = ("xz", "none")
+
+_ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{1,39}$")
+_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
+_VERSION_RE = re.compile(r"^\d+(\.\d+)*$")
+_DSM_VERSION_RE = re.compile(r"^\d+\.\d+-\d+$")
+_PORT_NAME_RE = re.compile(r"^[a-z][a-z0-9]*$")
+_VAR_NAME_RE = re.compile(r"^[A-Z][A-Z0-9_]*$")
+_FPR_RE = re.compile(r"^[0-9A-F]{40}$")
+# INFO values are written as key="value"; these characters would break the format.
+_INFO_UNSAFE_RE = re.compile(r'["\n\r\\]')
+
+
+class ManifestError(Exception):
+    """A package manifest is missing, malformed or inconsistent."""
+
+
+@dataclass(frozen=True)
+class Upstream:
+    url: str
+    compression: str
+    signature_suffix: str
+    checksum_suffix: str
+    signing_key_fpr: str
+    signing_key_url: str
+    install_as: str
+    assets: dict[str, str]
+
+    def asset_name(self, arch: str, version: str) -> str:
+        return self.assets[arch].format(version=version)
+
+    def asset_url(self, arch: str, version: str) -> str:
+        return self.url.format(version=version, asset=self.asset_name(arch, version))
+
+
+@dataclass(frozen=True)
+class Channel:
+    name: str
+    id: str
+    displayname: str
+    version: str
+    revision: int
+    changelog: str
+    admin_port: str
+    ports: dict[str, int]
+    vars: dict[str, str]
+
+    @property
+    def spk_version(self) -> str:
+        return f"{self.version}-{self.revision}"
+
+
+@dataclass(frozen=True)
+class Package:
+    name: str
+    root: Path
+    description: str
+    description_krn: str
+    maintainer: str
+    maintainer_url: str
+    support_url: str
+    helpurl: str
+    license: str
+    os_min_ver: str
+    arches: tuple[str, ...]
+    install_dep_packages: tuple[str, ...]
+    upstream: Upstream
+    channels: dict[str, Channel]
+
+    @property
+    def src_dir(self) -> Path:
+        return self.root / "src"
+
+    @property
+    def lock_path(self) -> Path:
+        return self.root / "upstream.lock.json"
+
+    @property
+    def license_path(self) -> Path:
+        return self.root / "LICENSE"
+
+
+class _Table:
+    """Typed accessor over one TOML table that tracks consumed keys."""
+
+    def __init__(self, data: Any, ctx: str) -> None:
+        if not isinstance(data, dict):
+            raise ManifestError(f"{ctx}: expected a table")
+        self._data = data
+        self._ctx = ctx
+        self._seen: set[str] = set()
+
+    def _get(self, key: str, kind: type, required: bool) -> Any:
+        self._seen.add(key)
+        if key not in self._data:
+            if required:
+                raise ManifestError(f"{self._ctx}: missing required key '{key}'")
+            return None
+        value = self._data[key]
+        # bool is a subclass of int; reject it where an int is expected.
+        if not isinstance(value, kind) or (kind is int and isinstance(value, bool)):
+            raise ManifestError(f"{self._ctx}.{key}: expected {kind.__name__}")
+        return value
+
+    def get_str(self, key: str, pattern: re.Pattern[str] | None = None) -> str:
+        value = self._get(key, str, required=True)
+        if not value:
+            raise ManifestError(f"{self._ctx}.{key}: must not be empty")
+        if pattern is not None and not pattern.fullmatch(value):
+            raise ManifestError(f"{self._ctx}.{key}: '{value}' does not match {pattern.pattern}")
+        return value
+
+    def get_int(self, key: str) -> int:
+        return self._get(key, int, required=True)
+
+    def get_list(self, key: str) -> list[Any]:
+        return self._get(key, list, required=True)
+
+    def get_table(self, key: str) -> _Table:
+        return _Table(self._get(key, dict, required=True), f"{self._ctx}.{key}")
+
+    def raw(self) -> dict[str, Any]:
+        return self._data
+
+    def finish(self) -> None:
+        unknown = sorted(set(self._data) - self._seen)
+        if unknown:
+            raise ManifestError(f"{self._ctx}: unknown key(s) {', '.join(unknown)}")
+
+
+def _info_safe(value: str, ctx: str) -> str:
+    if _INFO_UNSAFE_RE.search(value):
+        raise ManifestError(f"{ctx}: must not contain quotes, backslashes or newlines")
+    return value
+
+
+def _parse_upstream(t: _Table, arches: tuple[str, ...]) -> Upstream:
+    compression = t.get_str("compression")
+    if compression not in SUPPORTED_COMPRESSION:
+        raise ManifestError(f"{t._ctx}.compression: must be one of {SUPPORTED_COMPRESSION}")
+    url = t.get_str("url")
+    for field in ("{version}", "{asset}"):
+        if field not in url:
+            raise ManifestError(f"{t._ctx}.url: must contain {field}")
+    assets_t = t.get_table("assets")
+    assets: dict[str, str] = {}
+    for arch in arches:
+        asset = assets_t.get_str(arch)
+        if "{version}" not in asset:
+            raise ManifestError(f"{assets_t._ctx}.{arch}: must contain {{version}}")
+        assets[arch] = asset
+    assets_t.finish()
+    install_as = t.get_str("install_as")
+    if install_as.startswith("/") or ".." in Path(install_as).parts:
+        raise ManifestError(f"{t._ctx}.install_as: must be a relative path inside the payload")
+    upstream = Upstream(
+        url=url,
+        compression=compression,
+        signature_suffix=t.get_str("signature_suffix"),
+        checksum_suffix=t.get_str("checksum_suffix"),
+        signing_key_fpr=t.get_str("signing_key_fpr", _FPR_RE),
+        signing_key_url=t.get_str("signing_key_url"),
+        install_as=install_as,
+        assets=assets,
+    )
+    t.finish()
+    return upstream
+
+
+def _parse_channel(name: str, t: _Table) -> Channel:
+    ports_t = t.get_table("ports")
+    ports: dict[str, int] = {}
+    for port_name in ports_t.raw():
+        if not _PORT_NAME_RE.fullmatch(port_name):
+            raise ManifestError(f"{ports_t._ctx}: invalid port name '{port_name}'")
+        port = ports_t.get_int(port_name)
+        # Packages run as an unprivileged user and cannot bind privileged ports.
+        if not 1024 <= port <= 65535:
+            raise ManifestError(f"{ports_t._ctx}.{port_name}: must be within 1024-65535")
+        ports[port_name] = port
+    ports_t.finish()
+    if not ports:
+        raise ManifestError(f"{ports_t._ctx}: at least one port is required")
+
+    admin_port = t.get_str("admin_port")
+    if admin_port not in ports:
+        raise ManifestError(f"{t._ctx}.admin_port: '{admin_port}' is not a declared port")
+
+    vars_t = t.get_table("vars")
+    variables: dict[str, str] = {}
+    for var_name in vars_t.raw():
+        if not _VAR_NAME_RE.fullmatch(var_name):
+            raise ManifestError(f"{vars_t._ctx}: invalid variable name '{var_name}'")
+        variables[var_name] = vars_t.get_str(var_name)
+    vars_t.finish()
+
+    revision = t.get_int("revision")
+    if revision < 1:
+        raise ManifestError(f"{t._ctx}.revision: must be >= 1")
+
+    channel = Channel(
+        name=name,
+        id=t.get_str("id", _ID_RE),
+        displayname=_info_safe(t.get_str("displayname"), f"{t._ctx}.displayname"),
+        version=t.get_str("version", _VERSION_RE),
+        revision=revision,
+        changelog=_info_safe(t.get_str("changelog"), f"{t._ctx}.changelog"),
+        admin_port=admin_port,
+        ports=ports,
+        vars=variables,
+    )
+    t.finish()
+    return channel
+
+
+def load_package(root: Path) -> Package:
+    manifest_path = root / "package.toml"
+    try:
+        with manifest_path.open("rb") as fh:
+            data = tomllib.load(fh)
+    except FileNotFoundError as exc:
+        raise ManifestError(f"{manifest_path}: not found") from exc
+    except tomllib.TOMLDecodeError as exc:
+        raise ManifestError(f"{manifest_path}: {exc}") from exc
+
+    top = _Table(data, str(manifest_path))
+    if top.get_int("schema") != SCHEMA_VERSION:
+        raise ManifestError(f"{manifest_path}: unsupported schema (expected {SCHEMA_VERSION})")
+
+    p = top.get_table("package")
+    name = p.get_str("name", _NAME_RE)
+    if name != root.name:
+        raise ManifestError(f"{p._ctx}.name: '{name}' must match directory '{root.name}'")
+
+    arches_raw = p.get_list("arches")
+    if not arches_raw or len(set(arches_raw)) != len(arches_raw):
+        raise ManifestError(f"{p._ctx}.arches: must be a non-empty list without duplicates")
+    for arch in arches_raw:
+        if arch not in SUPPORTED_ARCHES:
+            raise ManifestError(f"{p._ctx}.arches: unsupported '{arch}' {SUPPORTED_ARCHES}")
+    arches = tuple(arches_raw)
+
+    deps = p.get_list("install_dep_packages")
+    if not all(isinstance(d, str) and _NAME_RE.fullmatch(d.lower()) for d in deps):
+        raise ManifestError(f"{p._ctx}.install_dep_packages: expected package identifiers")
+
+    fields = {
+        key: _info_safe(p.get_str(key), f"{p._ctx}.{key}")
+        for key in (
+            "description",
+            "description_krn",
+            "maintainer",
+            "maintainer_url",
+            "support_url",
+            "helpurl",
+            "license",
+        )
+    }
+    os_min_ver = p.get_str("os_min_ver", _DSM_VERSION_RE)
+    p.finish()
+
+    upstream = _parse_upstream(top.get_table("upstream"), arches)
+
+    channels_t = top.get_table("channels")
+    channels = {
+        ch_name: _parse_channel(ch_name, channels_t.get_table(ch_name))
+        for ch_name in list(channels_t.raw())
+    }
+    channels_t.finish()
+    if not channels:
+        raise ManifestError(f"{manifest_path}: at least one channel is required")
+    top.finish()
+
+    return Package(
+        name=name,
+        root=root,
+        os_min_ver=os_min_ver,
+        arches=arches,
+        install_dep_packages=tuple(deps),
+        upstream=upstream,
+        channels=channels,
+        **fields,
+    )
+
+
+def discover_packages(repo_root: Path) -> list[Package]:
+    packages_dir = repo_root / "packages"
+    roots = sorted(p.parent for p in packages_dir.glob("*/package.toml"))
+    if not roots:
+        raise ManifestError(f"{packages_dir}: no package manifests found")
+    return [load_package(root) for root in roots]
+
+
+def find_package(repo_root: Path, name: str) -> Package:
+    root = repo_root / "packages" / name
+    if not (root / "package.toml").is_file():
+        raise ManifestError(f"unknown package '{name}' (no {root / 'package.toml'})")
+    return load_package(root)

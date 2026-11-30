@@ -1,0 +1,15 @@
+{
+  "data-share": {
+    "shares": [
+      {
+        "name": "{{wizard_share_name}}",
+        "permission": {
+          "rw": ["@PKG_ID@"]
+        }
+      }
+    ]
+  },
+  "port-config": {
+    "protocol-file": "app/@PKG_ID@.sc"
+  }
+}

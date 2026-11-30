@@ -1,0 +1,43 @@
+.DEFAULT_GOAL := help
+SHELL := /bin/sh
+
+UV ?= uv
+SPKBUILD := $(UV) run --frozen spkbuild
+SCRIPTS := $(wildcard packages/*/src/scripts/*)
+
+PKG ?=
+CHANNEL ?=
+ARCH ?=
+
+.PHONY: help sync list validate lint format lock build clean
+
+help: ## Show targets
+	@awk 'BEGIN {FS = ":.*## "} /^[a-z-]+:.*## / {printf "  %-8s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+
+sync: ## Install the tool environment (uv)
+	$(UV) sync --frozen
+
+list: ## List packages, channels and ports
+	$(SPKBUILD) list
+
+validate: ## Validate manifests, templates and lock files (offline)
+	$(SPKBUILD) validate
+
+lint: ## ruff + shellcheck
+	$(UV) run --frozen ruff check src
+	$(UV) run --frozen ruff format --check src
+	shellcheck -s sh -x $(SCRIPTS)
+
+format: ## Apply ruff formatting
+	$(UV) run --frozen ruff check --fix src
+	$(UV) run --frozen ruff format src
+
+lock: ## Verify upstream artifacts (GPG) and pin hashes: make lock [PKG=name]
+	$(SPKBUILD) lock $(PKG)
+
+build: ## Build SPKs: make build PKG=name [CHANNEL=c] [ARCH=a]
+	@test -n "$(PKG)" || { echo "error: PKG is required (see 'make list')" >&2; exit 1; }
+	$(SPKBUILD) build $(PKG) $(if $(CHANNEL),--channel $(CHANNEL)) $(if $(ARCH),--arch $(ARCH))
+
+clean: ## Remove build outputs (keeps the download cache in build/cache)
+	rm -rf build/work dist

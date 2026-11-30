@@ -1,0 +1,50 @@
+# scripton-synology-packages
+
+Synology DSM 7용 패키지(`.spk`)를 만들어 DSM 패키지 센터로 공급하는 저장소입니다.
+외부 오픈소스(Forgejo)와 Scripton 자체 제품(nd-stack, gitrump, sigdock — 완성되는 순서로 추가)을
+같은 방식으로 패키징합니다.
+
+## 제공 패키지
+
+| 패키지 ID | 표시 이름 | 업스트림 버전 | 채널 | HTTP | SSH | 아키텍처 |
+| --- | --- | --- | --- | --- | --- | --- |
+| `scripton-forgejo` | Forgejo | 17.0.2 | stable | 8630 | 8631 | x86_64, aarch64 |
+| `scripton-forgejo-lts` | Forgejo LTS | 15.0.12 | LTS | 8635 | 8636 | x86_64, aarch64 |
+
+- 최소 DSM: 7.2 (`7.2-64570`)
+- 의존 패키지: Synology **Git Server** (패키지 센터에서 자동 설치)
+- SynoCommunity의 `forgejo` 패키지와 ID·사용자·포트가 달라 함께 설치해도 충돌하지 않습니다.
+
+정확한 목록은 `make list`가 정본입니다.
+
+## 빠른 시작
+
+요구 사항: [uv](https://docs.astral.sh/uv/), `gpg`(lock 시 서명 검증), `shellcheck`(lint).
+
+```sh
+make validate                           # 매니페스트·템플릿·lock 정합성 검사 (네트워크 없음)
+make build PKG=forgejo                  # 모든 채널·아키텍처 SPK → dist/
+make build PKG=forgejo CHANNEL=lts ARCH=aarch64
+make lock PKG=forgejo                   # 버전 변경 후: 업스트림 다운로드·서명 검증·해시 고정
+make lint                               # ruff + shellcheck
+```
+
+## NAS에 설치 (수동, 현재 단계)
+
+1. `dist/`의 SPK 중 NAS CPU에 맞는 것(`x86_64` 또는 `aarch64`)을 고릅니다.
+2. DSM `패키지 센터 → 수동 설치`로 업로드합니다. 서명되지 않은 서드파티 패키지라는 경고가 나옵니다.
+3. 마법사에서 데이터용 공유 폴더 이름을 정합니다. 설정·DB·저장소·LFS·로그가 모두 이 폴더에 저장됩니다.
+4. 설치 후 `http://<NAS>:8630/`(LTS는 8635)에서 초기 설정을 마치고 관리자 계정을 만듭니다.
+
+패키지를 제거해도 공유 폴더는 남고, 같은 폴더로 재설치하면 기존 데이터와 `app.ini`를 그대로 씁니다.
+
+## 문서
+
+- [docs/architecture.md](docs/architecture.md) — 구조, 설계 결정, 로드맵
+- [docs/package-manifest.md](docs/package-manifest.md) — `package.toml`·소스 트리 계약, 새 패키지 추가 방법
+- [docs/forgejo.md](docs/forgejo.md) — Forgejo 패키지 운영(채널, 업그레이드, 백업, 검증 상태)
+
+## 라이선스
+
+패키지된 업스트림 소프트웨어는 각자의 라이선스를 따릅니다(Forgejo: GPL-3.0-or-later,
+`packages/forgejo/LICENSE`). Forgejo 소스는 해당 버전의 Codeberg 릴리스에서 받을 수 있습니다.

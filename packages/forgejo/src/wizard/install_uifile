@@ -1,0 +1,31 @@
+[
+  {
+    "step_title": "@DISPLAYNAME@ data folder",
+    "items": [
+      {
+        "type": "textfield",
+        "desc": "Shared folder that stores all @DISPLAYNAME@ data: configuration, database, repositories, LFS objects and logs. It is created on the package volume if it does not exist.",
+        "subitems": [
+          {
+            "key": "wizard_share_name",
+            "desc": "Shared folder",
+            "defaultValue": "@SHARE_DEFAULT@",
+            "validator": {
+              "allowBlank": false,
+              "regex": {
+                "expr": "/^[\\w _-]+$/",
+                "errorText": "Use a top-level shared folder name (letters, digits, space, _ and -)."
+              }
+            }
+          }
+        ]
+      },
+      {
+        "desc": "To place the data on another volume, create the shared folder in Control Panel first and enter its name here. Uninstalling the package keeps this folder; reinstalling with the same folder reuses the existing data."
+      },
+      {
+        "desc": "After installation open http://&lt;NAS&gt;:@PORT_HTTP@/ to finish setup and create the administrator account. Git over SSH uses port @PORT_SSH@."
+      }
+    ]
+  }
+]

@@ -1,0 +1,67 @@
+#!/bin/sh
+# Shared helpers for @PKG_ID@ lifecycle scripts (sourced, POSIX sh).
+# DSM 7 runs every script as the package user (conf/privilege run-as: package).
+# shellcheck disable=SC2034 # constants are consumed by the scripts that source this file
+
+PKG_ID="@PKG_ID@"
+PKG_ROOT="/var/packages/${PKG_ID}"
+TARGET_DIR="${PKG_ROOT}/target"
+VAR_DIR="${PKG_ROOT}/var"
+SHARES_DIR="${PKG_ROOT}/shares"
+FORGEJO_BIN="${TARGET_DIR}/bin/forgejo"
+APP_INI_TEMPLATE="${TARGET_DIR}/share/app.ini.tmpl"
+PID_FILE="${VAR_DIR}/forgejo.pid"
+CONSOLE_LOG="${VAR_DIR}/forgejo-console.log"
+
+# Synology "Git Server" (package id Git) ships git under its target directory.
+PATH="/var/packages/Git/target/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+export PATH
+
+# Report an error to the DSM UI (when DSM provides a log file) and to stderr.
+fail() {
+    if [ -n "${SYNOPKG_TEMP_LOGFILE:-}" ]; then
+        printf '%s\n' "$*" >>"${SYNOPKG_TEMP_LOGFILE}"
+    fi
+    printf 'error: %s\n' "$*" >&2
+    return 1
+}
+
+# Print the data share path. The resource worker links exactly one share
+# (conf/resource data-share) under ${SHARES_DIR}; using the link keeps
+# WORK_PATH stable even if the share later moves to another volume.
+share_path() {
+    count=0
+    found=""
+    for entry in "${SHARES_DIR}"/*; do
+        [ -e "${entry}" ] || continue
+        count=$((count + 1))
+        found="${entry}"
+    done
+    if [ "${count}" -ne 1 ]; then
+        fail "expected exactly one shared folder linked under ${SHARES_DIR}, found ${count}"
+        return 1
+    fi
+    printf '%s\n' "${found}"
+}
+
+app_ini_path() {
+    printf '%s/custom/conf/app.ini\n' "$1"
+}
+
+require_git() {
+    if ! command -v git >/dev/null 2>&1; then
+        fail "git not found; install Synology Git Server (package Git) and retry"
+        return 1
+    fi
+}
+
+# Print the PID when the daemon recorded in PID_FILE is alive.
+running_pid() {
+    [ -f "${PID_FILE}" ] || return 1
+    pid=$(cat "${PID_FILE}") || return 1
+    case "${pid}" in
+        '' | *[!0-9]*) return 1 ;;
+    esac
+    kill -0 "${pid}" 2>/dev/null || return 1
+    printf '%s\n' "${pid}"
+}

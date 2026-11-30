@@ -1,0 +1,31 @@
+[
+  {
+    "step_title": "@DISPLAYNAME@ 데이터 폴더",
+    "items": [
+      {
+        "type": "textfield",
+        "desc": "@DISPLAYNAME@의 모든 데이터(설정, 데이터베이스, 저장소, LFS 객체, 로그)를 저장할 공유 폴더입니다. 없으면 패키지가 설치되는 볼륨에 생성됩니다.",
+        "subitems": [
+          {
+            "key": "wizard_share_name",
+            "desc": "공유 폴더",
+            "defaultValue": "@SHARE_DEFAULT@",
+            "validator": {
+              "allowBlank": false,
+              "regex": {
+                "expr": "/^[\\w _-]+$/",
+                "errorText": "최상위 공유 폴더 이름(영문, 숫자, 공백, _, -)을 입력하세요."
+              }
+            }
+          }
+        ]
+      },
+      {
+        "desc": "다른 볼륨에 두려면 먼저 제어판에서 공유 폴더를 만든 뒤 그 이름을 입력하세요. 패키지를 제거해도 이 폴더는 유지되며, 같은 폴더로 재설치하면 기존 데이터를 그대로 사용합니다."
+      },
+      {
+        "desc": "설치 후 http://&lt;NAS&gt;:@PORT_HTTP@/ 에 접속해 초기 설정과 관리자 계정 생성을 마치세요. SSH를 통한 Git 접속은 @PORT_SSH@ 포트를 사용합니다."
+      }
+    ]
+  }
+]

@@ -1,0 +1,45 @@
+#!/bin/sh
+# Prepare the data share and create app.ini on first install.
+# An existing app.ini (reinstall onto a kept share) is never modified.
+
+# shellcheck source-path=SCRIPTDIR source=common
+. "$(dirname "$0")/common"
+
+share=$(share_path) || exit 1
+for dir in custom/conf data log repositories; do
+    mkdir -p "${share}/${dir}" || { fail "cannot create ${share}/${dir}"; exit 1; }
+done
+
+app_ini=$(app_ini_path "${share}")
+if [ -f "${app_ini}" ]; then
+    echo "keeping existing ${app_ini}"
+    exit 0
+fi
+
+# Address shown to clients; the Forgejo web installer lets the admin correct it.
+domain=$(ip route get 1 2>/dev/null | awk '{for (i = 1; i < NF; i++) if ($i == "src") { print $(i + 1); exit }}')
+if [ -z "${domain}" ]; then
+    domain=$(hostname)
+    echo "could not detect the LAN address; using hostname '${domain}' (adjust in the web installer)"
+fi
+
+run_user=$(id -un) || { fail "cannot determine package user"; exit 1; }
+
+# Values are shell-generated; escape the sed replacement delimiter and specials.
+escape() { printf '%s' "$1" | sed -e 's/[|&\\]/\\&/g'; }
+
+sed -e "s|%%WORK_PATH%%|$(escape "${share}")|g" \
+    -e "s|%%RUN_USER%%|$(escape "${run_user}")|g" \
+    -e "s|%%DOMAIN%%|$(escape "${domain}")|g" \
+    "${APP_INI_TEMPLATE}" >"${app_ini}.new" || { fail "cannot render ${app_ini}"; exit 1; }
+
+if grep -q '%%[A-Z_]*%%' "${app_ini}.new"; then
+    rm -f "${app_ini}.new"
+    fail "unresolved placeholder in rendered app.ini"
+    exit 1
+fi
+if ! chmod 600 "${app_ini}.new" || ! mv "${app_ini}.new" "${app_ini}"; then
+    fail "cannot install ${app_ini}"
+    exit 1
+fi
+echo "created ${app_ini}"

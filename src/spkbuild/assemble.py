@@ -1,0 +1,354 @@
+"""Assemble a DSM 7 .spk from a package manifest, its src/ tree and an upstream artifact.
+
+Package source layout (packages/<name>/src):
+  scripts/   -> SPK scripts/           (templates, mode 0755)
+  conf/      -> SPK conf/              (templates; privilege, resource)
+  wizard/    -> SPK WIZARD_UIFILES/    (templates)
+  payload/   -> package.tgz            (templates; executable bit preserved)
+  icons/     -> PACKAGE_ICON*.PNG and package.tgz app/images/ (binary)
+
+Generated: INFO, package.tgz app/config (DSM shortcut) and app/<id>.sc (firewall).
+Every template must be UTF-8; @KEY@ placeholders must all resolve or the build fails.
+"""
+
+from __future__ import annotations
+
+import gzip
+import hashlib
+import io
+import json
+import lzma
+import re
+import shutil
+import tarfile
+import time
+from dataclasses import dataclass
+from pathlib import Path
+
+from .manifest import Channel, Package
+
+ICON_SIZES = (16, 24, 32, 48, 64, 72, 256)
+TEMPLATE_DIRS = {"scripts": "scripts", "conf": "conf", "wizard": "WIZARD_UIFILES"}
+REQUIRED_SCRIPTS = (
+    "preinst",
+    "postinst",
+    "preuninst",
+    "postuninst",
+    "preupgrade",
+    "postupgrade",
+    "start-stop-status",
+)
+_PLACEHOLDER_RE = re.compile(r"@([A-Z][A-Z0-9_]*)@")
+_DSM_UI_DIR = "app"
+
+
+class AssembleError(Exception):
+    """The package source tree cannot be assembled into an SPK."""
+
+
+@dataclass(frozen=True)
+class BuildResult:
+    path: Path
+    spk_name: str
+
+
+def template_values(pkg: Package, ch: Channel) -> dict[str, str]:
+    values = {
+        "PKG_ID": ch.id,
+        "PKG_NAME": pkg.name,
+        "DISPLAYNAME": ch.displayname,
+        "UPSTREAM_VERSION": ch.version,
+        "SPK_VERSION": ch.spk_version,
+        "ADMIN_PORT": str(ch.ports[ch.admin_port]),
+    }
+    values.update({f"PORT_{name.upper()}": str(port) for name, port in ch.ports.items()})
+    clashes = sorted(set(values) & set(ch.vars))
+    if clashes:
+        raise AssembleError(f"{pkg.name}/{ch.name}: vars override built-ins: {', '.join(clashes)}")
+    values.update(ch.vars)
+    return values
+
+
+def render(text: str, values: dict[str, str], origin: str) -> str:
+    unknown = sorted({m for m in _PLACEHOLDER_RE.findall(text) if m not in values})
+    if unknown:
+        raise AssembleError(f"{origin}: unresolved placeholder(s) {', '.join(unknown)}")
+    return _PLACEHOLDER_RE.sub(lambda m: values[m.group(1)], text)
+
+
+def _read_template(path: Path, values: dict[str, str], src_root: Path) -> bytes:
+    origin = str(path.relative_to(src_root.parent))
+    try:
+        text = path.read_text(encoding="utf-8")
+    except UnicodeDecodeError as exc:
+        raise AssembleError(f"{origin}: templates must be UTF-8 text") from exc
+    return render(text, values, origin).encode("utf-8")
+
+
+def _files(directory: Path) -> list[Path]:
+    return sorted(p for p in directory.rglob("*") if p.is_file())
+
+
+def render_templates(pkg: Package, ch: Channel) -> dict[str, tuple[bytes, int]]:
+    """Render every template; returns SPK-relative or payload-relative path -> (data, mode).
+
+    Payload entries are keyed with a 'payload/' prefix.
+    """
+    src = pkg.src_dir
+    values = template_values(pkg, ch)
+    rendered: dict[str, tuple[bytes, int]] = {}
+
+    scripts_dir = src / "scripts"
+    missing = [s for s in REQUIRED_SCRIPTS if not (scripts_dir / s).is_file()]
+    if missing:
+        raise AssembleError(f"{scripts_dir}: missing script(s) {', '.join(missing)}")
+
+    for src_name, spk_name in TEMPLATE_DIRS.items():
+        directory = src / src_name
+        if not directory.is_dir():
+            if src_name == "wizard":
+                continue
+            raise AssembleError(f"{directory}: required directory is missing")
+        for path in _files(directory):
+            rel = path.relative_to(directory).as_posix()
+            data = _read_template(path, values, src)
+            if src_name in ("conf", "wizard"):
+                try:
+                    json.loads(data)
+                except json.JSONDecodeError as exc:
+                    raise AssembleError(f"{path}: rendered file is not valid JSON: {exc}") from exc
+            mode = 0o755 if src_name == "scripts" else 0o644
+            rendered[f"{spk_name}/{rel}"] = (data, mode)
+
+    payload_dir = src / "payload"
+    if payload_dir.is_dir():
+        for path in _files(payload_dir):
+            rel = path.relative_to(payload_dir).as_posix()
+            mode = 0o755 if path.stat().st_mode & 0o111 else 0o644
+            rendered[f"payload/{rel}"] = (_read_template(path, values, src), mode)
+    return rendered
+
+
+def icon_paths(pkg: Package) -> dict[int, Path]:
+    icons = {size: pkg.src_dir / "icons" / f"icon_{size}.png" for size in ICON_SIZES}
+    missing = [str(p) for p in icons.values() if not p.is_file()]
+    if missing:
+        raise AssembleError(f"missing icon(s): {', '.join(missing)}")
+    return icons
+
+
+def firewall_sc(ch: Channel) -> bytes:
+    ports = ",".join(str(p) for p in ch.ports.values())
+    title = f"{ch.displayname} ({', '.join(name.upper() for name in ch.ports)})"
+    lines = [
+        f"[{ch.id}]",
+        f'title="{title}"',
+        f'desc="{ch.displayname}"',
+        'port_forward="yes"',
+        f'dst.ports="{ports}/tcp"',
+    ]
+    return ("\n".join(lines) + "\n").encode("utf-8")
+
+
+def dsm_ui_config(pkg: Package, ch: Channel) -> bytes:
+    config = {
+        ".url": {
+            f"com.scripton.packages.{ch.id}": {
+                "title": ch.displayname,
+                "desc": pkg.description,
+                "icon": f"images/{ch.id}-{{0}}.png",
+                "type": "url",
+                "protocol": "http",
+                "port": str(ch.ports[ch.admin_port]),
+                "url": "/",
+                "allUsers": True,
+                "grantPrivilege": "all",
+                "advanceGrantPrivilege": True,
+            }
+        }
+    }
+    return (json.dumps(config, indent=2) + "\n").encode("utf-8")
+
+
+def info_file(
+    pkg: Package, ch: Channel, arch: str, checksum: str, extractsize_kb: int, epoch: int
+) -> bytes:
+    fields: list[tuple[str, str]] = [
+        ("package", ch.id),
+        ("version", ch.spk_version),
+        ("os_min_ver", pkg.os_min_ver),
+        ("arch", arch),
+        ("displayname", ch.displayname),
+        ("description", pkg.description),
+        ("description_krn", pkg.description_krn),
+        ("maintainer", pkg.maintainer),
+        ("maintainer_url", pkg.maintainer_url),
+        ("distributor", pkg.maintainer),
+        ("distributor_url", pkg.maintainer_url),
+        ("support_url", pkg.support_url),
+        ("helpurl", pkg.helpurl),
+        ("changelog", ch.changelog),
+        ("startable", "yes"),
+        ("ctl_stop", "yes"),
+        ("thirdparty", "yes"),
+        ("dsmuidir", _DSM_UI_DIR),
+        ("dsmappname", f"com.scripton.packages.{ch.id}"),
+        ("adminport", str(ch.ports[ch.admin_port])),
+        ("adminprotocol", "http"),
+        ("adminurl", "/"),
+        ("checksum", checksum),
+        ("extractsize", str(extractsize_kb)),
+        ("create_time", time.strftime("%Y%m%d-%H:%M:%S", time.gmtime(epoch))),
+    ]
+    if pkg.install_dep_packages:
+        fields.append(("install_dep_packages", ":".join(pkg.install_dep_packages)))
+    return "".join(f'{key}="{value}"\n' for key, value in fields).encode("utf-8")
+
+
+class _DeterministicTar:
+    """USTAR writer with fixed ownership and mtime, emitting parent directories."""
+
+    def __init__(self, tar: tarfile.TarFile, epoch: int) -> None:
+        self._tar = tar
+        self._epoch = epoch
+        self._dirs: set[str] = set()
+
+    def _info(self, name: str, kind: bytes, mode: int, size: int = 0) -> tarfile.TarInfo:
+        info = tarfile.TarInfo(name)
+        info.type = kind
+        info.mode = mode
+        info.size = size
+        info.mtime = self._epoch
+        info.uid = info.gid = 0
+        info.uname = info.gname = "root"
+        return info
+
+    def _parents(self, name: str) -> None:
+        parts = name.split("/")[:-1]
+        for i in range(1, len(parts) + 1):
+            directory = "/".join(parts[:i])
+            if directory not in self._dirs:
+                self._dirs.add(directory)
+                self._tar.addfile(self._info(directory, tarfile.DIRTYPE, 0o755))
+
+    def add_bytes(self, name: str, data: bytes, mode: int) -> None:
+        self._parents(name)
+        self._tar.addfile(self._info(name, tarfile.REGTYPE, mode, len(data)), io.BytesIO(data))
+
+    def add_file(self, name: str, path: Path, mode: int) -> None:
+        self._parents(name)
+        info = self._info(name, tarfile.REGTYPE, mode, path.stat().st_size)
+        with path.open("rb") as fh:
+            self._tar.addfile(info, fh)
+
+
+def _decompress(artifact: Path, compression: str, dest: Path) -> None:
+    if compression == "xz":
+        with lzma.open(artifact, "rb") as src, dest.open("wb") as out:
+            shutil.copyfileobj(src, out, 1 << 20)
+    elif compression == "none":
+        shutil.copyfile(artifact, dest)
+    else:
+        raise AssembleError(f"unsupported compression '{compression}'")
+
+
+def _build_package_tgz(
+    pkg: Package,
+    ch: Channel,
+    rendered: dict[str, tuple[bytes, int]],
+    binary: Path,
+    dest: Path,
+    epoch: int,
+) -> int:
+    """Write package.tgz; return the uncompressed payload size in bytes."""
+    payload: list[tuple[str, bytes | Path, int]] = [(pkg.upstream.install_as, binary, 0o755)]
+    payload += [
+        (name.removeprefix("payload/"), data, mode)
+        for name, (data, mode) in sorted(rendered.items())
+        if name.startswith("payload/")
+    ]
+    payload.append((f"{_DSM_UI_DIR}/config", dsm_ui_config(pkg, ch), 0o644))
+    payload.append((f"{_DSM_UI_DIR}/{ch.id}.sc", firewall_sc(ch), 0o644))
+    for size, icon in icon_paths(pkg).items():
+        payload.append((f"{_DSM_UI_DIR}/images/{ch.id}-{size}.png", icon, 0o644))
+
+    names = [name for name, _, _ in payload]
+    duplicates = sorted({n for n in names if names.count(n) > 1})
+    if duplicates:
+        raise AssembleError(f"payload path collision: {', '.join(duplicates)}")
+
+    total = 0
+    with (
+        dest.open("wb") as raw,
+        gzip.GzipFile(filename="", fileobj=raw, mode="wb", mtime=epoch) as gz,
+        tarfile.open(fileobj=gz, mode="w", format=tarfile.USTAR_FORMAT) as tar,
+    ):
+        writer = _DeterministicTar(tar, epoch)
+        for name, content, mode in sorted(payload, key=lambda item: item[0]):
+            if isinstance(content, Path):
+                writer.add_file(name, content, mode)
+                total += content.stat().st_size
+            else:
+                writer.add_bytes(name, content, mode)
+                total += len(content)
+    return total
+
+
+def _md5(path: Path) -> str:
+    digest = hashlib.md5()
+    with path.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def spk_filename(pkg: Package, ch: Channel, arch: str) -> str:
+    dsm = pkg.os_min_ver.split("-")[0]
+    return f"{ch.id}_{arch}-{dsm}_{ch.spk_version}.spk"
+
+
+def build_spk(
+    pkg: Package,
+    ch: Channel,
+    arch: str,
+    artifact: Path,
+    work_dir: Path,
+    out_dir: Path,
+    epoch: int,
+) -> BuildResult:
+    if arch not in pkg.arches:
+        raise AssembleError(f"{pkg.name}: arch '{arch}' not in {pkg.arches}")
+    if not pkg.license_path.is_file():
+        raise AssembleError(f"{pkg.license_path}: upstream license text is required")
+
+    rendered = render_templates(pkg, ch)
+    icons = icon_paths(pkg)
+
+    work = work_dir / ch.id / arch
+    if work.exists():
+        shutil.rmtree(work)
+    work.mkdir(parents=True)
+
+    binary = work / "upstream-binary"
+    _decompress(artifact, pkg.upstream.compression, binary)
+    package_tgz = work / "package.tgz"
+    extract_bytes = _build_package_tgz(pkg, ch, rendered, binary, package_tgz, epoch)
+    info = info_file(pkg, ch, arch, _md5(package_tgz), -(-extract_bytes // 1024), epoch)
+
+    out_dir.mkdir(parents=True, exist_ok=True)
+    spk_name = spk_filename(pkg, ch, arch)
+    spk_path = out_dir / spk_name
+    part = spk_path.with_name(spk_name + ".part")
+    with tarfile.open(part, mode="w", format=tarfile.USTAR_FORMAT) as tar:
+        writer = _DeterministicTar(tar, epoch)
+        writer.add_bytes("INFO", info, 0o644)
+        writer.add_file("package.tgz", package_tgz, 0o644)
+        for name, (data, mode) in sorted(rendered.items()):
+            if not name.startswith("payload/"):
+                writer.add_bytes(name, data, mode)
+        writer.add_file("PACKAGE_ICON.PNG", icons[64], 0o644)
+        writer.add_file("PACKAGE_ICON_256.PNG", icons[256], 0o644)
+        writer.add_file("LICENSE", pkg.license_path, 0o644)
+    part.replace(spk_path)
+    shutil.rmtree(work)
+    return BuildResult(path=spk_path, spk_name=spk_name)

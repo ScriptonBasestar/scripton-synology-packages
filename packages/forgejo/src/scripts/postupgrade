@@ -1,0 +1,4 @@
+#!/bin/sh
+# postupgrade for @PKG_ID@: no action required.
+# All state lives in the data share, which DSM keeps on upgrade and uninstall.
+exit 0
