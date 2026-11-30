@@ -39,11 +39,20 @@ Forgejo 웹 설치 화면은 **열지 않는다**. `INSTALL_LOCK = false`인 채
 
 1. `forgejo generate secret`으로 `SECRET_KEY`, `JWT_SECRET`, `LFS_JWT_SECRET` 생성
 2. `INSTALL_LOCK = true`인 `app.ini`를 임시 파일(`app.ini.new`)로 렌더링
-3. `forgejo migrate`로 DB 생성, `forgejo admin user create --admin`으로 마법사에서 받은 관리자 계정 생성
+3. 관리자 이름을 Forgejo 규칙으로 먼저 검사(아래), 통과하면 `forgejo migrate`로 DB 생성, `forgejo admin user create --admin`으로 마법사에서 받은 관리자 계정 생성
 4. 모두 성공했을 때만 `app.ini`로 확정. 중간에 실패하면 임시 파일을 지우므로 다시 설치하면 처음부터 진행된다
 
 `INTERNAL_TOKEN`은 Forgejo가 첫 실행 때 만들어 `app.ini`에 기록한다. `postinst`는 LAN 주소를 `ip route get 1`로
 추정해 `DOMAIN`/`ROOT_URL`에 넣는다. 도메인이나 역방향 프록시를 쓰면 `app.ini`에서 고치고 패키지를 재시작한다.
+
+관리자 사용자 이름 규칙(Forgejo 15.x·17.x 소스 `validation.IsValidUsername`, `user.IsUsableUsername` 기준):
+
+- 영문·숫자·`.`·`_`·`-`, 40자 이내, 영문이나 숫자로 시작하고 끝남, `.`·`_`·`-` 연속 금지
+- 예약어 금지(대소문자 무시): `admin`, `user`, `api`, `org`, `repo`, `login`, `explore`, `ghost`, `actor` 등.
+  목록 전체는 `src/scripts/postinst`의 `username_problem`에 있다. `.keys`·`.gpg`·`.rss`·`.atom`·`.png`로 끝나는 이름도 금지
+- 마법사가 입력 단계에서 막고, `postinst`가 DB를 건드리기 전에 한 번 더 검사한다.
+  마법사 정규식은 대소문자 무시 플래그를 쓰지 않으므로 `Admin` 같은 이름은 `postinst`에서 걸린다
+- Forgejo 업스트림이 예약어를 추가하면 `postinst`와 두 마법사 파일(`install_uifile`, `install_uifile_krn`)을 함께 고친다
 
 관리자 비밀번호는 Forgejo CLI에 stdin 입력 옵션이 없어 명령 인자로 넘긴다. 그 명령이 실행되는 짧은 동안 NAS의 로컬 프로세스 목록에서 보일 수 있다.
 
@@ -78,11 +87,13 @@ stable 채널에 새 메이저가 나오면 이슈만 열린다. 수동으로 �
 | 재현 가능 빌드 (같은 입력 → 같은 SPK 바이트) | 검증됨 (두 번 빌드 후 SHA-256 비교) |
 | SPK 구조, INFO checksum, 바이너리 아키텍처(정적 ELF) | 검증됨 (추출 후 확인) |
 | 자동화 테스트 | 없음 — 미검증(테스트 미실행) |
-| **DSM 장비 설치·시작·중지·업그레이드·제거** | **미검증** |
-| `postinst` 시점에 공유 폴더 링크(`/var/packages/<id>/shares/`)가 존재하는지 | 미검증 (DSM 7 resource worker 동작에 의존) |
+| DSM 장비 설치 | 부분 확인 (2026-11-30 사용자 보고: `-2` 설치가 관리자 생성 단계까지 진행, 이름 `admin` 예약어로 실패 → `-3`에서 수정) |
+| **DSM 장비 시작·중지·업그레이드·제거, 웹 로그인** | **미검증** |
+| `postinst` 시점에 공유 폴더 링크(`/var/packages/<id>/shares/`)가 존재하는지 | 확인 (위 설치가 공유 폴더 단계를 통과) |
+| 마법사 값이 `wizard_*` 환경 변수로 `postinst`에 전달되는지, `password` 항목 표시 | 확인 (위 설치에서 입력한 이름이 `postinst`에 도달) |
+| `postinst`의 `migrate` 실제 실행 | 확인으로 추정 (실패 지점이 그다음 단계인 관리자 생성) |
+| `postinst`의 `admin user create` 성공 | 미검증 (예약어가 아닌 이름으로 재설치 필요) |
 | Git Server의 git 경로 `/var/packages/Git/target/bin` | 미검증 (없으면 시작 시 명확한 오류) |
 | `.sc` 파일의 쉼표 구분 다중 포트 표기 | 미검증 (spksrc 관례를 따름) |
-| 마법사 값이 `wizard_*` 환경 변수로 `postinst`에 전달되는지, `password` 항목 표시 | 미검증 (DSM 7 마법사 관례를 따름; 비어 있으면 설치가 명확한 오류로 실패) |
-| `postinst`의 `migrate`·`admin user create` 실제 실행 | 미검증 (명령·옵션은 Forgejo CLI 문서로 확인) |
 | GPG 판정: 종료 코드 0, `GOODSIG` 존재, 만료·폐기·오류 상태 거부, `VALIDSIG` 주 키 지문 일치 | 코드 반영, 실제 서명으로 `make lock --refresh` 재검증 |
-| 로고 라이선스(CC BY-SA 4.0) | 공식 출처 재확인 필요 (`src/icons/ATTRIBUTION.md`) |
+| 로고 라이선스(CC BY-SA 4.0, Caesar Schinas) | 확인 (Forgejo governance `branding/README.md`, `src/icons/ATTRIBUTION.md`) |

@@ -41,8 +41,8 @@
             "validator": {
               "allowBlank": false,
               "regex": {
-                "expr": "/^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$/",
-                "errorText": "Letters, digits, '.', '_' and '-', starting with a letter or digit."
+                "expr": "/^(?!(?:api|metrics|v2|assets|attachments|avatars?|repo-avatars|captcha|login|org|repo|user|admin|explore|issues|pulls|milestones|notifications|report_abuse|favicon\\.ico|manifest\\.json|robots\\.txt|sitemap\\.xml|ssh_info|swagger\\.v1\\.json|ghost|gitea-actions|forgejo-actions|actor)$)(?!.*\\.(?:keys|gpg|rss|atom|png)$)(?!.*[._-]{2})[A-Za-z0-9](?:[A-Za-z0-9._-]{0,38}[A-Za-z0-9])?$/",
+                "errorText": "Up to 40 letters, digits, '.', '_' or '-'; start and end with a letter or digit, no repeated '.', '_' or '-'. Names reserved by Forgejo such as admin, user or api are not allowed."
               }
             }
           },

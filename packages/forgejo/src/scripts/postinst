@@ -30,6 +30,42 @@ if [ -z "${admin_user}" ] || [ -z "${admin_email}" ] || [ -z "${admin_password}"
     exit 1
 fi
 
+# Mirror Forgejo's own rules (validation.IsValidUsername, user.IsUsableUsername;
+# the reserved list is the union of the 15.x and 17.x releases) so a bad name
+# fails here, before the database is touched, with the actual reason.
+username_problem() {
+    case "$1" in
+        [A-Za-z0-9]*) ;;
+        *) echo "must start with a letter or digit"; return ;;
+    esac
+    case "$1" in
+        *[!A-Za-z0-9._-]*) echo "may contain only letters, digits, '.', '_' and '-'"; return ;;
+        *[-._][-._]* | *[-._]) echo "must not end with or repeat '.', '_' or '-'"; return ;;
+    esac
+    if [ "${#1}" -gt 40 ]; then
+        echo "must be at most 40 characters"
+        return
+    fi
+    lower=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')
+    case "${lower}" in
+        api | metrics | v2 | assets | attachments | avatar | avatars | repo-avatars | \
+            captcha | login | org | repo | user | admin | explore | issues | pulls | \
+            milestones | notifications | report_abuse | favicon.ico | manifest.json | \
+            robots.txt | sitemap.xml | ssh_info | swagger.v1.json | ghost | \
+            gitea-actions | forgejo-actions | actor)
+            echo "is reserved by Forgejo (case-insensitive)"
+            ;;
+        *.keys | *.gpg | *.rss | *.atom | *.png)
+            echo "must not end with .keys, .gpg, .rss, .atom or .png"
+            ;;
+    esac
+}
+problem=$(username_problem "${admin_user}")
+if [ -n "${problem}" ]; then
+    fail "administrator username '${admin_user}' ${problem}; install again with another name such as 'siteadmin' (the same shared folder can be reused; the database was not touched)"
+    exit 1
+fi
+
 # Address shown to clients; change DOMAIN/ROOT_URL in app.ini for a DNS name or reverse proxy.
 domain=$(ip route get 1 2>/dev/null | awk '{for (i = 1; i < NF; i++) if ($i == "src") { print $(i + 1); exit }}')
 if [ -z "${domain}" ]; then

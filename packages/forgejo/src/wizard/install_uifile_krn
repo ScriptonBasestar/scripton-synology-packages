@@ -41,8 +41,8 @@
             "validator": {
               "allowBlank": false,
               "regex": {
-                "expr": "/^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$/",
-                "errorText": "영문, 숫자, '.', '_', '-'만 쓰고 영문이나 숫자로 시작하세요."
+                "expr": "/^(?!(?:api|metrics|v2|assets|attachments|avatars?|repo-avatars|captcha|login|org|repo|user|admin|explore|issues|pulls|milestones|notifications|report_abuse|favicon\\.ico|manifest\\.json|robots\\.txt|sitemap\\.xml|ssh_info|swagger\\.v1\\.json|ghost|gitea-actions|forgejo-actions|actor)$)(?!.*\\.(?:keys|gpg|rss|atom|png)$)(?!.*[._-]{2})[A-Za-z0-9](?:[A-Za-z0-9._-]{0,38}[A-Za-z0-9])?$/",
+                "errorText": "영문, 숫자, '.', '_', '-'로 40자 이내. 영문이나 숫자로 시작하고 끝나야 하며 '.', '_', '-'를 연달아 쓸 수 없습니다. admin, user, api처럼 Forgejo가 예약한 이름은 쓸 수 없습니다."
               }
             }
           },
