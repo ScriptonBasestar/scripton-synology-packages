@@ -46,7 +46,7 @@ track = "latest"                  # latest: 새 메이저를 이슈로 알림 | 
 changelog = "..."
 admin_port = "http"               # ports 중 하나; DSM 바로가기 대상
 ports = { http = 8630, ssh = 8631 } # 1024–65535, 저장소 전체에서 고유
-vars = { SHARE_DEFAULT = "forgejo" } # 채널별 템플릿 변수 (대문자)
+vars = {}                         # 채널별 추가 템플릿 변수 (대문자); PKG_ID·DISPLAYNAME 등은 기본 제공
 ```
 
 업스트림 버전을 바꾸면 `revision`을 1로 되돌리고 `make lock PKG=<name>`을 실행한다.

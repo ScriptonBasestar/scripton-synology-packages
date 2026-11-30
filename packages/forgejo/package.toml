@@ -40,20 +40,20 @@ aarch64 = "forgejo-{version}-linux-arm64.xz"
 id = "scripton-forgejo"
 displayname = "Forgejo"
 version = "17.0.2"
-revision = 1
+revision = 2
 track = "latest"
 changelog = "Forgejo 17.0.2 (latest stable)."
 admin_port = "http"
 ports = { http = 8630, ssh = 8631 }
-vars = { SHARE_DEFAULT = "forgejo" }
+vars = {}
 
 [channels.lts]
 id = "scripton-forgejo-lts"
 displayname = "Forgejo LTS"
 version = "15.0.12"
-revision = 1
+revision = 2
 track = "major"
 changelog = "Forgejo 15.0.12 (long-term support)."
 admin_port = "http"
 ports = { http = 8635, ssh = 8636 }
-vars = { SHARE_DEFAULT = "forgejo-lts" }
+vars = {}

@@ -18,7 +18,7 @@ Human docs are Korean (`README.md`, `docs/`); agent-facing text is English.
 - Python runs only through `uv` (`uv run --frozen ...`); the tool uses the stdlib only, so keep it dependency-free.
 - Never edit `upstream.lock.json` by hand; regenerate it with `make lock`. Never weaken signature verification.
 - Package scripts are POSIX `sh` (DSM busybox/ash), run as the package user, and must fail visibly with a clear message.
-- Data belongs in the wizard-selected shared folder; `var/` holds only pid and console log. Never overwrite an existing `app.ini`.
+- Data belongs in the wizard-selected shared folder, one per package, defaulting to the package id (`@PKG_ID@`); never share one folder across packages. `var/` holds only pid and console log. Never overwrite an existing `app.ini`.
 - Never ship an unlocked web installer (`INSTALL_LOCK = false`) or `port_forward="yes"`; first-install secrets and the admin account are created by `postinst`.
 - Package ids and ports must stay unique across the repository (`make validate` enforces it).
 - Bump `revision` for packaging-only changes; reset it to 1 when the upstream `version` changes. Released tags are never rebuilt, so an unbumped packaging change never ships.

@@ -4,8 +4,8 @@
 
 | 채널 | 패키지 ID | 버전 | HTTP | SSH | 기본 공유 폴더 |
 | --- | --- | --- | --- | --- | --- |
-| stable | `scripton-forgejo` | 17.0.2 | 8630 | 8631 | `forgejo` |
-| LTS | `scripton-forgejo-lts` | 15.0.12 | 8635 | 8636 | `forgejo-lts` |
+| stable | `scripton-forgejo` | 17.0.2 | 8630 | 8631 | `scripton-forgejo` |
+| LTS | `scripton-forgejo-lts` | 15.0.12 | 8635 | 8636 | `scripton-forgejo-lts` |
 
 두 패키지는 서로 독립이라 같은 NAS에 같이 설치할 수 있다. 한 패키지 안에서는 같은 메이저(채널)
 안의 업데이트만 일어난다. LTS에서 stable로 옮기려면 백업 뒤 stable 패키지를 새로 설치하고 데이터를 이전한다.

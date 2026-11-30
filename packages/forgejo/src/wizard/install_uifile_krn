@@ -9,7 +9,7 @@
           {
             "key": "wizard_share_name",
             "desc": "공유 폴더",
-            "defaultValue": "@SHARE_DEFAULT@",
+            "defaultValue": "@PKG_ID@",
             "validator": {
               "allowBlank": false,
               "regex": {
