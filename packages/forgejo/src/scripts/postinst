@@ -40,10 +40,10 @@ fi
 run_user=$(id -un) || { fail "cannot determine package user"; exit 1; }
 
 generate() {
-    value=$("${FORGEJO_BIN}" generate secret "$1") && [ -n "${value}" ] || {
+    if ! value=$("${FORGEJO_BIN}" generate secret "$1") || [ -z "${value}" ]; then
         fail "forgejo generate secret $1 failed"
         return 1
-    }
+    fi
     printf '%s\n' "${value}"
 }
 secret_key=$(generate SECRET_KEY) || exit 1

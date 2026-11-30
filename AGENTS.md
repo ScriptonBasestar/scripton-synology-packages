@@ -5,7 +5,7 @@ Human docs are Korean (`README.md`, `docs/`); agent-facing text is English.
 
 ## Entry points
 
-- `make lint` — ruff (Python) + `shellcheck -s sh` (package scripts)
+- `make lint` — ruff (Python) + `shellcheck -s sh` (package scripts); CI pins ShellCheck 0.11.0 via `.github/scripts/install-shellcheck.sh`, keep local on the same version
 - `make validate` — offline static validation of manifests, templates, JSON, ids/ports, lock files
 - `make lock PKG=<name>` — network: download, GPG-verify against the pinned primary fingerprint, write `upstream.lock.json`
 - `make build PKG=<name> [CHANNEL=] [ARCH=]` — offline after lock; output in `dist/`
