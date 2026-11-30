@@ -38,7 +38,16 @@ lock: ## Verify upstream artifacts (GPG) and pin hashes: make lock [PKG=name]
 	$(SPKBUILD) lock $(PKG)
 
 build: ## Build SPKs: make build PKG=name [CHANNEL=c] [ARCH=a]
-	@test -n "$(PKG)" || { echo "error: PKG is required (see 'make list')" >&2; exit 1; }
+	@if [ -z "$(PKG)" ]; then \
+		echo "error: PKG is required" >&2; \
+		echo "usage: make build PKG=<package> [CHANNEL=<channel>] [ARCH=<arch>]" >&2; \
+		echo "  CHANNEL and ARCH default to all; output goes to dist/" >&2; \
+		echo "" >&2; \
+		$(UV) run --frozen --quiet spkbuild list >&2 || exit 1; \
+		echo "" >&2; \
+		echo "example: make build PKG=forgejo CHANNEL=lts ARCH=x86_64" >&2; \
+		exit 1; \
+	fi
 	$(SPKBUILD) build $(PKG) $(if $(CHANNEL),--channel $(CHANNEL)) $(if $(ARCH),--arch $(ARCH))
 
 clean: ## Remove build outputs (keeps the download cache in build/cache)

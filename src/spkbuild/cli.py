@@ -119,12 +119,17 @@ def cmd_list(args: argparse.Namespace) -> int:
         ]
         print(json.dumps(rows, indent=2))
         return 0
+    # Human-readable table; the headers match the `make build` variables.
+    # Scripts use --json.
+    table = [("PKG", "CHANNEL", "ID", "VERSION", "ARCH", "PORTS")]
     for pkg in packages:
         for ch in pkg.channels.values():
             ports = ", ".join(f"{name}={port}" for name, port in ch.ports.items())
-            print(
-                f"{pkg.name}\t{ch.name}\t{ch.id}\t{ch.spk_version}\t{' '.join(pkg.arches)}\t{ports}"
-            )
+            table.append((pkg.name, ch.name, ch.id, ch.spk_version, " ".join(pkg.arches), ports))
+    widths = [max(len(row[i]) for row in table) for i in range(len(table[0]) - 1)]
+    for row in table:
+        cells = [cell.ljust(width) for cell, width in zip(row, widths, strict=False)]
+        print("  ".join([*cells, row[-1]]))
     return 0
 
 
