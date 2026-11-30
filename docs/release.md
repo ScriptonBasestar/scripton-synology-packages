@@ -5,7 +5,7 @@ GitHub Actions 워크플로 3개가 빌드 확인, 릴리스 발행, 업스트�
 | 워크플로 | 실행 시점 | 하는 일 |
 | --- | --- | --- |
 | `ci.yml` | PR, 수동 | `make lint` → `make validate` → 모든 패키지 빌드 |
-| `release.yml` | `master` push, 수동 | 같은 검사 후, 아직 릴리스가 없는 채널마다 SPK를 빌드해 GitHub Release 발행 |
+| `release.yml` | `master` push, 수동 | 같은 검사 후, 아직 릴리스가 없는 채널마다 SPK를 빌드해 GitHub Release 발행 → 패키지 센터 소스(Pages) 재배포 |
 | `upstream-update.yml` | 매일 06:17 KST, 수동 | 업스트림 새 릴리스 감지 → 같은 메이저면 PR, 새 메이저면 이슈 |
 
 ## 릴리스 규칙
@@ -41,10 +41,37 @@ PR은 `bot/upstream-update` 브랜치 하나로 모인다. 열린 PR이 있으�
 - 이 브랜치에 사람이 직접 커밋하면, 업스트림 변화가 생기는 다음 실행 때 사라진다.
 - 브랜치 보호에서 `ci.yml`의 `check`를 필수 검사로 지정하면 봇 PR은 그 검사가 돌지 않아 머지할 수 없다. 이 경우 PR 페이지에서 Actions → CI → `Run workflow`를 봇 브랜치로 실행하거나, 필수 검사로 지정하지 않는다.
 
+## 패키지 센터 소스 (GitHub Pages)
+
+`release.yml`의 `package-source` 작업이 릴리스 발행 뒤 정적 패키지 소스를 다시 배포한다.
+
+| 경로 | 내용 |
+| --- | --- |
+| `https://synology.scripton.cloud/x86_64/index.json` | `x86_64` NAS용 색인 `{"packages": [...]}` |
+| `https://synology.scripton.cloud/aarch64/index.json` | `aarch64` NAS용 색인 |
+| `/icons/<패키지 ID>-64.png`, `-256.png` | 패키지 센터 썸네일 (릴리스 SPK의 아이콘) |
+| `/` | 등록 방법 안내 페이지 (`pages/index.html`) |
+
+- 색인 항목 형식은 SynoCommunity spkrepo가 내려주는 형식을 따른다(`spkbuild catalog`, `src/spkbuild/catalog.py`).
+- 정적 호스팅은 DSM이 요청에 담아 보내는 아키텍처로 걸러 줄 수 없어서 아키텍처마다 색인을 따로 둔다.
+- SPK 파일은 GitHub Release에서 받는다. 색인의 `md5`·`size`·설명·의존성·아이콘은 **발행된 릴리스 파일을 내려받아** 그 바이트와 `INFO`에서 얻는다.
+  다시 빌드하면 HEAD 커밋 시각이 달라 바이트가 바뀌고, HEAD 매니페스트에는 아직 릴리스되지 않은 변경이 있을 수 있기 때문이다.
+- 색인에는 각 채널의 현재 `spk_version` 릴리스만 들어간다. 릴리스가 없으면 작업이 실패한다.
+- 모든 패키지에 라이선스와 설치 마법사가 있으므로 빠른 설치(`qinst`)는 끈다.
+
+미검증(테스트 미실행): DSM이 소스 색인을 GET으로 요청하는지(GitHub Pages는 GET만 응답),
+GitHub Release 다운로드의 리다이렉트를 따라가는지, `install_dep_packages` 자동 설치가 이 소스에서 동작하는지.
+첫 NAS 등록이 이 검증이다. POST로 요청한다면 앞단에 Worker 같은 동적 응답이 필요하다.
+
 ## 저장소 설정 (최초 1회)
 
 - Settings → Actions → General → Workflow permissions → **Allow GitHub Actions to create and approve pull requests** 체크.
   꺼져 있으면 업데이트 PR 생성 단계가 실패한다.
+- Settings → Pages → Build and deployment → Source를 **GitHub Actions**로 바꾼다.
+  꺼져 있으면 `package-source` 작업이 실패한다(릴리스 발행은 그 앞 작업이라 영향이 없다).
+- DNS에 `CNAME synology.scripton.cloud → scriptonbasestar.github.io`를 추가하고,
+  Settings → Pages → Custom domain에 `synology.scripton.cloud`를 입력한 뒤 **Enforce HTTPS**를 켠다.
+  Actions로 배포할 때는 `CNAME` 파일을 쓰지 않으므로 이 설정이 정본이다. 바꾸면 `release.yml`의 `SITE_URL`도 같이 바꾼다.
 
 ## 수동 실행
 

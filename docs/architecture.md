@@ -26,7 +26,8 @@ packages/<name>/package.toml        매니페스트 (docs/package-manifest.md)
 packages/<name>/upstream.lock.json  검증된 업스트림 산출물 해시 (make lock이 생성, 커밋 대상)
 packages/<name>/LICENSE             업스트림 라이선스 원문 (SPK에 포함)
 packages/<name>/src/                scripts/ conf/ wizard/ payload/ icons/
-src/spkbuild/                       빌드 도구 (manifest, upstream, assemble, cli)
+src/spkbuild/                       빌드 도구 (manifest, upstream, assemble, catalog, cli)
+pages/index.html                    패키지 센터 소스 안내 페이지 (GitHub Pages 루트)
 build/                              다운로드 캐시·작업 디렉터리 (git 무시)
 dist/                               빌드 산출물 SPK (git 무시)
 ```
@@ -41,7 +42,7 @@ dist/                               빌드 산출물 SPK (git 무시)
 
 1. 현재: Forgejo stable/LTS SPK, 수동 설치
 2. (완료) CI에서 `lint`·`validate`·`build`, `master` push마다 채널별 GitHub Release 발행
-3. spkrepo 호환 패키지 피드 공개 호스팅 + 패키지 센터 소스 등록, SPK 코드 서명
+3. (진행) 정적 패키지 센터 소스: GitHub Pages `synology.scripton.cloud`, 아키텍처별 색인, SPK는 Release에서 다운로드 ([release.md](release.md#패키지-센터-소스-github-pages)). 남은 것: DSM 장비 등록 검증, SPK 코드 서명
 4. (완료) 업스트림 새 릴리스 매일 감지 → 같은 메이저는 lock 갱신 PR, 새 메이저는 이슈 ([release.md](release.md))
 5. 자체 제품(nd-stack, gitrump, sigdock) 추가 — 각 제품 CI가 서명된 정적 바이너리를 릴리스하면 Forgejo와 같은 방식으로 들어온다
 

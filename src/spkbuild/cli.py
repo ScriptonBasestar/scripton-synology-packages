@@ -17,6 +17,7 @@ from .assemble import (
     render_templates,
     spk_filename,
 )
+from .catalog import write_catalog
 from .manifest import ManifestError, Package, discover_packages, find_package
 from .updates import apply_version, plan, release_versions, write_report
 from .upstream import (
@@ -111,6 +112,7 @@ def cmd_list(args: argparse.Namespace) -> int:
                 "id": ch.id,
                 "version": ch.version,
                 "spk_version": ch.spk_version,
+                "tag": ch.release_tag,
                 "displayname": ch.displayname,
                 "arches": list(pkg.arches),
             }
@@ -257,6 +259,21 @@ def cmd_release_notes(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_catalog(args: argparse.Namespace) -> int:
+    repo_root = _repo_root()
+    written = write_catalog(
+        repo_root,
+        discover_packages(repo_root),
+        Path(args.dist).resolve(),
+        args.repo,
+        args.site_url,
+        Path(args.out).resolve(),
+    )
+    for index in written:
+        print(f"wrote {index}")
+    return 0
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="spkbuild", description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -283,6 +300,14 @@ def _parser() -> argparse.ArgumentParser:
     notes.add_argument("--channel", required=True)
     notes.add_argument("--dist", default="dist", help="directory holding the built SPKs")
 
+    catalog = sub.add_parser(
+        "catalog", help="write the static Package Center source from released SPKs"
+    )
+    catalog.add_argument("--dist", required=True, help="directory holding every released SPK")
+    catalog.add_argument("--repo", required=True, help="GitHub repository, OWNER/NAME")
+    catalog.add_argument("--site-url", required=True, help="https URL the source is served at")
+    catalog.add_argument("--out", required=True, help="output directory (must not exist)")
+
     build = sub.add_parser("build", help="build .spk files from locked artifacts")
     build.add_argument("package")
     build.add_argument("--channel", help="channel name (default: all)")
@@ -300,6 +325,7 @@ def main(argv: list[str] | None = None) -> int:
         "build": cmd_build,
         "update": cmd_update,
         "release-notes": cmd_release_notes,
+        "catalog": cmd_catalog,
     }
     try:
         return handler[args.command](args)

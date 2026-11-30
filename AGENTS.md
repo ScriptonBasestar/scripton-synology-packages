@@ -10,7 +10,7 @@ Human docs are Korean (`README.md`, `docs/`); agent-facing text is English.
 - `make lock PKG=<name>` — network: download, GPG-verify against the pinned primary fingerprint, write `upstream.lock.json`
 - `make build PKG=<name> [CHANNEL=] [ARCH=]` — offline after lock; output in `dist/`
 - `uv run --frozen spkbuild update [--apply]` — network: find newer upstream releases; `--apply` bumps same-major versions only
-- `.github/workflows/`: `ci.yml` (PR), `release.yml` (push to master → one release per unreleased channel), `upstream-update.yml` (daily bot PR/issue); scripts in `.github/scripts/` (bash, linted by `make lint`). Details: `docs/release.md`.
+- `.github/workflows/`: `ci.yml` (PR), `release.yml` (push to master → one release per unreleased channel, then redeploys the Package Center source to GitHub Pages via `spkbuild catalog`), `upstream-update.yml` (daily bot PR/issue); scripts in `.github/scripts/` (bash, linted by `make lint`). Details: `docs/release.md`.
 - No automated test suite exists.
 
 ## Rules

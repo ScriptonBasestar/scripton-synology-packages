@@ -296,7 +296,7 @@ def _build_package_tgz(
     return total
 
 
-def _md5(path: Path) -> str:
+def md5_file(path: Path) -> str:
     digest = hashlib.md5()
     with path.open("rb") as fh:
         for chunk in iter(lambda: fh.read(1 << 20), b""):
@@ -335,7 +335,7 @@ def build_spk(
     _decompress(artifact, pkg.upstream.compression, binary)
     package_tgz = work / "package.tgz"
     extract_bytes = _build_package_tgz(pkg, ch, rendered, binary, package_tgz, epoch)
-    info = info_file(pkg, ch, arch, _md5(package_tgz), -(-extract_bytes // 1024), epoch)
+    info = info_file(pkg, ch, arch, md5_file(package_tgz), -(-extract_bytes // 1024), epoch)
 
     out_dir.mkdir(parents=True, exist_ok=True)
     spk_name = spk_filename(pkg, ch, arch)

@@ -29,7 +29,18 @@ make lock PKG=forgejo                   # 버전 변경 후: 업스트림 다운
 make lint                               # ruff + shellcheck
 ```
 
-## NAS에 설치 (수동, 현재 단계)
+## NAS에 설치: 패키지 센터 소스
+
+1. 패키지 센터 → 설정 → 일반 → 신뢰 수준을 **모든 게시자**로 바꿉니다(코드 서명이 아직 없습니다).
+2. 패키지 센터 → 설정 → 패키지 소스 → 추가. 이름은 `Scripton`, 위치는 NAS의 `uname -m` 결과에 맞춰 입력합니다.
+   - `x86_64`: `https://synology.scripton.cloud/x86_64/index.json`
+   - `aarch64`: `https://synology.scripton.cloud/aarch64/index.json`
+3. 패키지 센터의 커뮤니티 탭에서 설치합니다. 새 릴리스가 나오면 업데이트 알림이 옵니다.
+   마법사 입력은 아래 수동 설치의 3–4단계와 같습니다.
+
+이 소스로 DSM 장비에서 등록·설치해 보는 검증은 아직 하지 않았습니다([docs/release.md](docs/release.md#패키지-센터-소스-github-pages)).
+
+## NAS에 설치: 수동
 
 1. [Releases](https://github.com/ScriptonBasestar/scripton-synology-packages/releases)에서 원하는 채널의 SPK를 받습니다.
    NAS에 SSH로 접속해 `uname -m`을 실행하고, 결과와 같은 아키텍처 파일을 고릅니다.

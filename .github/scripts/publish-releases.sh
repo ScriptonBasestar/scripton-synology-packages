@@ -23,7 +23,7 @@ while IFS= read -r row; do
   id=$(jq -r .id <<<"$row")
   spk_version=$(jq -r .spk_version <<<"$row")
   displayname=$(jq -r .displayname <<<"$row")
-  tag="${id}-v${spk_version}"
+  tag=$(jq -r .tag <<<"$row")
 
   state=$(jq -r --arg tag "$tag" \
     'map(select(.tagName == $tag)) | if length == 0 then "missing" elif .[0].isDraft then "draft" else "published" end' \

@@ -75,6 +75,11 @@ class Channel:
     def spk_version(self) -> str:
         return f"{self.version}-{self.revision}"
 
+    @property
+    def release_tag(self) -> str:
+        """GitHub release tag; published tags are never rebuilt."""
+        return f"{self.id}-v{self.spk_version}"
+
 
 @dataclass(frozen=True)
 class Package:
