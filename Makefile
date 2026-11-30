@@ -24,11 +24,18 @@ list: ## List packages, channels and ports
 validate: ## Validate manifests, templates and lock files (offline)
 	$(SPKBUILD) validate
 
-lint: ## ruff + shellcheck
+lint: ## ruff + shellcheck + CI script exec bits
 	$(UV) run --frozen ruff check src
 	$(UV) run --frozen ruff format --check src
 	shellcheck -s sh -x $(SCRIPTS)
 	shellcheck -s bash $(CI_SCRIPTS)
+	@# Workflows run CI scripts directly, so a 100644 mode fails there with exit 126.
+	@bad=$$(git ls-files -s -- $(CI_SCRIPTS) | awk '$$1 != "100755" {print $$4}') || exit 1; \
+	if [ -n "$$bad" ]; then \
+		echo "error: CI scripts must be executable in Git; run git update-index --chmod=+x on:" >&2; \
+		echo "$$bad" >&2; \
+		exit 1; \
+	fi
 
 format: ## Apply ruff formatting
 	$(UV) run --frozen ruff check --fix src
