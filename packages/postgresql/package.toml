@@ -14,6 +14,8 @@ helpurl = "https://www.postgresql.org/docs/18/"
 license = "PostgreSQL"
 os_min_ver = "7.2-64570"
 arches = ["x86_64", "aarch64"]
+# No SPK has been installed on a device yet; remove an arch once it has.
+unverified_arches = ["x86_64", "aarch64"]
 install_dep_packages = []
 
 [upstream]
@@ -58,6 +60,7 @@ suites = ["bookworm-pgdg"]
 component = "main"
 # Keeps versions that the main repository has already dropped.
 archive_url = "https://apt-archive.postgresql.org/pub/repos/apt/{filename}"
+source_page = "https://apt-archive.postgresql.org/pub/repos/apt/{pool_dir}/"
 # "PostgreSQL Debian Repository" (https://www.postgresql.org/download/linux/debian/).
 signing_keys = [
     { fpr = "B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8", url = "https://www.postgresql.org/media/keys/ACCC4CF8.asc" },
@@ -68,6 +71,7 @@ url = "https://deb.debian.org/debian"
 suites = ["bookworm", "bookworm-updates"]
 component = "main"
 archive_url = "https://snapshot.debian.org/file/{sha1}"
+source_page = "https://snapshot.debian.org/package/{source}/{source_version}/"
 # Debian 12 archive key (https://ftp-master.debian.org/keys.html).
 signing_keys = [
     { fpr = "B8B80B5B623EAB6AD8775C45B7C5D7D6350947F8", url = "https://ftp-master.debian.org/keys/archive-key-12.asc" },
@@ -78,6 +82,7 @@ url = "https://deb.debian.org/debian-security"
 suites = ["bookworm-security"]
 component = "main"
 archive_url = "https://snapshot.debian.org/file/{sha1}"
+source_page = "https://snapshot.debian.org/package/{source}/{source_version}/"
 # bookworm-security is still signed with the Debian 11 security archive key.
 signing_keys = [
     { fpr = "AC530D520F2F3269F5E98313A48449044AAD5C5D", url = "https://ftp-master.debian.org/keys/archive-key-11-security.asc" },
@@ -87,11 +92,11 @@ signing_keys = [
 # Packages whose upstream version equals the channel version.
 [upstream.select.versioned]
 source = "pgdg"
-packages = ["postgresql-18", "postgresql-client-18", "libpq5"]
+packages = ["postgresql-18", "postgresql-client-18"]
 
 # The shared libraries the PostgreSQL programs and their own dependencies load,
 # plus gcc-12-base, which the licence directories of the GCC libraries link to.
-# Highest version across the listed sources.
+# Highest version across the listed sources (or the package's own sources).
 [upstream.select.libraries]
 sources = ["debian", "debian-security"]
 packages = [
@@ -122,6 +127,7 @@ packages = [
     "libp11-kit0",
     "libpam0g",
     "libpcre2-8-0",
+    "libpq5",
     "libreadline8",
     "libsasl2-2",
     "libselinux1",
@@ -138,6 +144,12 @@ packages = [
     "libzstd1",
     "zlib1g",
 ]
+
+# PGDG builds the main component's libpq5 from the newest PostgreSQL major only,
+# so it never matches an older channel version; newer libpq serves older servers
+# (https://wiki.postgresql.org/wiki/Apt/FAQ, 3.4). Debian's own libpq5 is older.
+[upstream.select.libraries.package_sources]
+libpq5 = ["pgdg"]
 
 [channels.pg18]
 id = "scripton-postgresql-18"

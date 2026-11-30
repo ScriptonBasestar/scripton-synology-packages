@@ -328,16 +328,16 @@
           "archive_url": "https://snapshot.debian.org/file/ffa1fb9b6b736ae89f9cf0ce47e0b9752ddce1fd"
         },
         {
-          "asset": "libpq5_18.7-1.pgdg12+2_arm64.deb",
-          "url": "https://apt.postgresql.org/pub/repos/apt/pool/main/p/postgresql-18/libpq5_18.7-1.pgdg12+2_arm64.deb",
-          "sha256": "a994f2d1c3591929413c7e178742483fbf88475a42ecef0fb06e902b2f331e82",
+          "asset": "libpq5_19.0-2.pgdg12+1_arm64.deb",
+          "url": "https://apt.postgresql.org/pub/repos/apt/pool/main/p/postgresql-19/libpq5_19.0-2.pgdg12+1_arm64.deb",
+          "sha256": "12e00f3955a82f7947e09b39a28a05b1cfe14293d0b42bb8a59ac7d2bdaf9236",
           "signed_by": "B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8",
           "repository": "pgdg",
           "package": "libpq5",
-          "deb_version": "18.7-1.pgdg12+2",
-          "source": "postgresql-18",
-          "source_version": "18.7-1.pgdg12+2",
-          "archive_url": "https://apt-archive.postgresql.org/pub/repos/apt/pool/main/p/postgresql-18/libpq5_18.7-1.pgdg12+2_arm64.deb"
+          "deb_version": "19.0-2.pgdg12+1",
+          "source": "postgresql-19",
+          "source_version": "19.0-2.pgdg12+1",
+          "archive_url": "https://apt-archive.postgresql.org/pub/repos/apt/pool/main/p/postgresql-19/libpq5_19.0-2.pgdg12+1_arm64.deb"
         },
         {
           "asset": "libreadline8_8.2-1.3_arm64.deb",
@@ -870,16 +870,16 @@
           "archive_url": "https://snapshot.debian.org/file/af87568214042f8871982dcab9a3c5c32f789e60"
         },
         {
-          "asset": "libpq5_18.7-1.pgdg12+2_amd64.deb",
-          "url": "https://apt.postgresql.org/pub/repos/apt/pool/main/p/postgresql-18/libpq5_18.7-1.pgdg12+2_amd64.deb",
-          "sha256": "1da70ff2dbebd26da6b6a225f65b0d2a9a959dd6cfa7b0119af763c5e8b3a9e0",
+          "asset": "libpq5_19.0-2.pgdg12+1_amd64.deb",
+          "url": "https://apt.postgresql.org/pub/repos/apt/pool/main/p/postgresql-19/libpq5_19.0-2.pgdg12+1_amd64.deb",
+          "sha256": "2cdde71d22599be7a0a37821018b61fd38d4782a5109a0aa5c567087ff1971cf",
           "signed_by": "B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8",
           "repository": "pgdg",
           "package": "libpq5",
-          "deb_version": "18.7-1.pgdg12+2",
-          "source": "postgresql-18",
-          "source_version": "18.7-1.pgdg12+2",
-          "archive_url": "https://apt-archive.postgresql.org/pub/repos/apt/pool/main/p/postgresql-18/libpq5_18.7-1.pgdg12+2_amd64.deb"
+          "deb_version": "19.0-2.pgdg12+1",
+          "source": "postgresql-19",
+          "source_version": "19.0-2.pgdg12+1",
+          "archive_url": "https://apt-archive.postgresql.org/pub/repos/apt/pool/main/p/postgresql-19/libpq5_19.0-2.pgdg12+1_amd64.deb"
         },
         {
           "asset": "libreadline8_8.2-1.3_amd64.deb",

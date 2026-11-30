@@ -24,8 +24,9 @@ from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 
+from .apt_manifest import AptSource, AptUpstream
 from .debversion import compare_versions, upstream_part, version_key
-from .manifest import AptSource, AptUpstream, Package
+from .manifest import Package
 from .upstream import (
     AptOrigin,
     Lock,
