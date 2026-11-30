@@ -12,7 +12,9 @@ GitHub Actions 워크플로 3개가 빌드 확인, 릴리스 발행, 업스트�
 
 - 채널 하나 = 릴리스 하나. 태그는 `<패키지 ID>-v<SPK 버전>` (예: `scripton-forgejo-v17.0.2-1`, `scripton-forgejo-lts-v15.0.12-1`).
 - 이미 발행된 태그는 다시 빌드하지 않는다. **패키징만 바꿨다면 `revision`을 올려야** 새 릴리스가 나온다.
-- 릴리스 노트(`spkbuild release-notes`)에는 아키텍처 선택표, 업스트림 소스 링크(GPL 소스 제공), 서명 검증된 업스트림 바이너리 해시, SPK SHA-256이 들어간다.
+- 릴리스 노트(`spkbuild release-notes`)에는 아키텍처 선택표, 실장비 미검증 아키텍처(`unverified_arches`), 업스트림 소스 링크, SPK SHA-256이 들어간다.
+  - `release` 방식: 서명 검증된 업스트림 바이너리의 파일·해시·서명 키.
+  - `apt` 방식: 아키텍처별 동봉 `.deb`의 버전·저장소·해시·서명 키, 동봉 라이선스 위치, 대응 소스 패키지 링크(GPL·LGPL 포함).
 - 업로드는 초안으로 먼저 하고 모든 파일이 올라간 뒤 공개한다. 중간에 실패해 남은 초안은 다음 실행이 지우고 다시 만든다.
 - SPK는 해당 커밋 시각을 `SOURCE_DATE_EPOCH`로 쓰므로, 같은 커밋에서 `make build`하면 릴리스 파일과 바이트까지 같다.
 - 어느 릴리스도 "Latest"로 표시하지 않는다. 패키지·채널이 여러 개라 하나만 최신으로 표시하면 오해를 부른다.
@@ -21,16 +23,23 @@ GitHub Actions 워크플로 3개가 빌드 확인, 릴리스 발행, 업스트�
 
 채널의 `track`(`package.toml`)이 정책을 정한다.
 
-| 상황 | `track = "latest"` (stable) | `track = "major"` (LTS) |
+| 상황 | `track = "latest"` (Forgejo stable) | `track = "major"` (Forgejo LTS, PostgreSQL) |
 | --- | --- | --- |
-| 같은 메이저의 새 릴리스 (핫픽스, 예: 17.0.2 → 17.0.3) | PR | PR |
+| 같은 메이저의 새 릴리스 (핫픽스, 예: 17.0.2 → 17.0.3, 18.7 → 18.8) | PR | PR |
+| 같은 버전에서 동봉 `.deb`가 바뀜 (`apt` 방식: 라이브러리, Debian revision) | PR (`revision` + 1) | PR (`revision` + 1) |
 | 더 높은 메이저 (예: 18.0.0) | 이슈 1회 (자동 반영 안 함) | 무시 |
+
+감지 위치는 방식에 따라 다르다. `release`는 `releases_api`의 릴리스 목록, `apt`는 서명 검증한 저장소 색인이다.
+`apt`의 새 버전은 `versioned` 패키지 전부가 모든 아키텍처에 올라온 뒤에 제안한다.
+저장소가 lock보다 낮은 버전을 제공하면 감지가 오류로 멈춘다.
 
 PR은 `bot/upstream-update` 브랜치 하나로 모인다. 열린 PR이 있으면 갱신하고, 없으면 새로 만든다.
 봇은 PR을 열기 전에 다음을 끝낸다.
 
-1. `spkbuild update --apply` — 채널 `version` 변경, `revision = 1`, `changelog`의 버전 갱신
-2. `spkbuild lock` — 새 산출물 다운로드, 고정된 릴리스 키로 GPG 서명 검증, 업스트림 `.sha256` 교차 확인
+1. `spkbuild update --apply` — 새 릴리스는 채널 `version` 변경, `revision = 1`, `changelog`의 버전 갱신.
+   동봉 패키지만 바뀌면 `revision` + 1, `changelog`에 바뀐 패키지 이름
+2. `spkbuild lock` — 새 산출물을 내려받아 고정 키로 검증 ([package-manifest.md](package-manifest.md#검증과-upstreamlockjson-schema-2)).
+   동봉 패키지가 바뀐 패키지는 먼저 `lock <name> --refresh`로 다시 고른다
 3. `make lint validate`, 변경된 패키지 빌드
 
 `GITHUB_TOKEN`으로 연 PR에는 다른 워크플로가 자동으로 돌지 않는다. 그래서 위 검사를 봇 실행 안에서 하고, PR 본문에 그 실행 링크를 남긴다.
@@ -76,8 +85,8 @@ GitHub Release 다운로드의 리다이렉트를 따라가는지, `install_dep_
 ## 수동 실행
 
 ```sh
-uv run --frozen spkbuild update            # 새 릴리스 확인만 (네트워크)
-uv run --frozen spkbuild update --apply    # 같은 메이저로 매니페스트 갱신 → 이어서 make lock
+uv run --frozen spkbuild update            # 새 릴리스·동봉 패키지 변경 확인만 (네트워크)
+uv run --frozen spkbuild update --apply    # 매니페스트 갱신 → 이어서 make lock (동봉 패키지 변경은 REFRESH=1)
 uv run --frozen spkbuild release-notes forgejo --channel stable --dist dist
 ```
 

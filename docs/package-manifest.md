@@ -1,9 +1,17 @@
 # 패키지 매니페스트와 소스 트리
 
 `packages/<name>/package.toml` 하나와 `src/` 트리가 패키지 하나를 정의한다.
-로더(`src/spkbuild/manifest.py`)는 엄격하다. 모르는 키, 형식이 틀린 값, 누락된 필수 키는 모두 오류다.
+로더(`src/spkbuild/manifest.py`, apt 방식의 `[upstream]`은 `apt_manifest.py`)는 엄격하다.
+모르는 키, 형식이 틀린 값, 누락된 필수 키는 모두 오류다.
 
 ## package.toml
+
+`[upstream].kind`가 업스트림 방식을 정한다. 나머지 절은 두 방식이 같다.
+
+| `kind` | 업스트림 | 예 |
+| --- | --- | --- |
+| `release` | 아키텍처마다 서명된 정적 바이너리 하나 | Forgejo |
+| `apt` | 서명된 apt 저장소의 `.deb` 묶음 | PostgreSQL |
 
 ```toml
 schema = 1
@@ -19,9 +27,11 @@ helpurl = "https://..."
 license = "GPL-3.0-or-later"
 os_min_ver = "7.2-64570"         # DSM 최소 버전 (메이저.마이너-빌드)
 arches = ["x86_64", "aarch64"]   # 지원: x86_64, aarch64
-install_dep_packages = ["Git"]   # 선택, DSM 패키지 ID
+unverified_arches = []           # 선택, arches의 부분집합. 실장비 설치 전인 아키텍처 (릴리스 노트에 표시)
+install_dep_packages = ["Git"]   # DSM 패키지 ID, 없으면 []
 
 [upstream]
+kind = "release"
 url = "https://.../v{version}/{asset}"   # {version}, {asset} 필수
 compression = "xz"                         # xz | none
 signature_suffix = ".asc"                  # 분리 서명 = url + suffix
@@ -44,7 +54,7 @@ version = "17.0.2"                # 업스트림 버전
 revision = 1                      # 패키징 개정; SPK 버전 = <version>-<revision>
 track = "latest"                  # latest: 새 메이저를 이슈로 알림 | major: 메이저 라인 고정 (LTS)
 changelog = "..."
-admin_port = "http"               # ports 중 하나; DSM 바로가기 대상
+admin_port = "http"               # 선택. ports 중 하나; DSM 바로가기 대상. 웹 UI가 없으면 생략
 ports = { http = 8630, ssh = 8631 } # 1024–65535, 저장소 전체에서 고유
 vars = {}                         # 채널별 추가 템플릿 변수 (대문자); PKG_ID·DISPLAYNAME 등은 기본 제공
 ```
@@ -53,6 +63,69 @@ vars = {}                         # 채널별 추가 템플릿 변수 (대문자
 같은 메이저 안의 새 릴리스는 `upstream-update` 워크플로가 이 작업을 PR로 대신 올린다([release.md](release.md)).
 패키징만 바꾸면(스크립트, 설정) `revision`을 올린다. DSM은 버전 문자열이 커져야 업그레이드로 인식한다.
 
+## apt 방식의 `[upstream]`
+
+전체 예는 `packages/postgresql/package.toml`에 있다.
+
+```toml
+[upstream]
+kind = "apt"
+host_glibc = "2.36"                  # DSM의 glibc. 이보다 새 버전을 요구하는 ELF는 빌드 실패
+host_libs = ["libc.so.6", "..."]     # DSM이 제공하는 soname. 나머지 필요 라이브러리는 payload에 있어야 함
+payload = ["usr/lib/*-linux-gnu/*.so*", "..."]   # .deb에서 가져올 경로 패턴 (*는 한 단계, **는 하위 전체)
+source_url = "https://.../v{version}/"           # 업스트림 소스 ({version} 필수)
+
+[upstream.arch_map]                  # DSM 아키텍처 → Debian 아키텍처
+x86_64 = "amd64"
+aarch64 = "arm64"
+
+[upstream.sources.pgdg]              # 저장소 하나. 이름은 아래 select에서 참조
+url = "https://apt.postgresql.org/pub/repos/apt"
+suites = ["bookworm-pgdg"]
+component = "main"
+archive_url = "https://apt-archive.postgresql.org/pub/repos/apt/{filename}"  # {filename} 또는 {sha1}
+source_page = "https://apt-archive.postgresql.org/pub/repos/apt/{pool_dir}/" # {source} {source_version} {pool_dir}
+signing_keys = [{ fpr = "<40자리 주 키 지문>", url = "https://.../key.asc" }]
+
+[upstream.select.versioned]          # 업스트림 버전이 채널 version과 같아야 하는 패키지
+source = "pgdg"
+packages = ["postgresql-18", "postgresql-client-18"]
+
+[upstream.select.libraries]          # 공유 라이브러리: 나열한 저장소 중 가장 높은 버전
+sources = ["debian", "debian-security"]
+packages = ["libssl3", "libpq5", "..."]
+
+[upstream.select.libraries.package_sources]  # 선택. 특정 라이브러리만 다른 저장소에서
+libpq5 = ["pgdg"]
+```
+
+- 선택하는 패키지는 모두 명시한다. `Depends:`를 따라가지 않는다. 빠진 라이브러리는 빌드의 ELF 검사가 알려 준다.
+- 정의한 저장소를 쓰지 않거나, 정의하지 않은 저장소를 참조하면 오류다. 한 패키지를 두 번 선택할 수 없다.
+- `archive_url`은 저장소가 파일을 지운 뒤의 대체 다운로드 위치다. `{sha1}`은 snapshot.debian.org의 `/file/<sha1>` 형식에 쓴다.
+- `source_page`는 릴리스 노트의 대응 소스 링크다. `{pool_dir}`은 `.deb`가 있던 pool 디렉터리다.
+- payload에는 Debian 상대 경로를 그대로 둔다. 심볼릭 링크는 payload 안을 가리키는 상대 링크만 허용하고,
+  절대·바깥 링크, 하드 링크, 장치 파일은 거부한다.
+
+## 검증과 `upstream.lock.json` (schema 2)
+
+lock은 `make lock`이 만든다. 직접 고치지 않는다. 형식은 `artifacts.<version>.<arch>` 아래의 항목 목록이다.
+
+| 필드 | 내용 |
+| --- | --- |
+| `asset`, `url`, `sha256` | 파일 이름, 다운로드 URL, 고정 해시 |
+| `signed_by` | 검증에 성공한 고정 주 키 지문 (여러 개면 쉼표로 구분) |
+| `repository`, `package`, `deb_version` | apt 전용. 저장소 이름, 바이너리 패키지와 버전 |
+| `source`, `source_version`, `archive_url` | apt 전용. 소스 패키지와 대체 다운로드 URL |
+
+- `release`: 산출물의 GPG 분리 서명을 고정 키로 확인하고 업스트림 `.sha256`과 대조한다. 항목은 아키텍처당 하나다.
+- `apt`: suite의 `Release`를 `Release.gpg`로 검증한다. 고정 키의 유효한 서명이 하나 이상 필요하고,
+  잘못되었거나 만료·폐기된 서명이 있으면 거부한다. 고정하지 않은 키의 공동 서명(공개 키 없음)은 무시한다.
+  그다음 `Release`의 SHA-256 → `Packages` 색인 → `.deb`의 SHA-256 순서로 확인한다.
+- apt lock은 매니페스트를 만족하면 기존 고정을 유지한다. 최신으로 다시 고르려면 `make lock PKG=<name> REFRESH=1`.
+- lock보다 낮은 버전이 제공되면 오래되었거나 재전송된 저장소 정보일 수 있어 실패한다. 의도한 경우에만 `ALLOW_DOWNGRADE=1`을 더한다.
+  기준이 되는 lock이 없는 최초 고정이나 새로 추가한 패키지는 이 검사로 보호되지 않는다.
+- schema 1 lock은 `lock`만 읽어 2로 바꾼다. `validate`와 `build`는 2를 요구한다.
+
 ## src/ 트리
 
 | 경로 | SPK 내 위치 | 처리 |
@@ -60,21 +133,27 @@ vars = {}                         # 채널별 추가 템플릿 변수 (대문자
 | `scripts/` | `scripts/` | 템플릿, 0755. `preinst postinst preuninst postuninst preupgrade postupgrade start-stop-status` 필수 |
 | `conf/` | `conf/` | 템플릿, 렌더링 결과는 JSON이어야 함 (`privilege`, `resource`) |
 | `wizard/` | `WIZARD_UIFILES/` | 템플릿, JSON. 선택. 한국어는 `*_krn` |
-| `payload/` | `package.tgz` | 템플릿, 실행 비트 유지 |
+| `payload/` | `package.tgz` | 템플릿, 실행 비트 유지. apt 방식에서는 `.deb`에서 가져온 파일과 합친다(경로가 겹치면 오류) |
 | `icons/icon_{16,24,32,48,64,72,256}.png` | `PACKAGE_ICON*.PNG`, `app/images/` | 그대로 복사, 모두 필수 |
 
-자동 생성: `INFO`, `package.tgz`의 `app/config`(DSM 메인 메뉴 바로가기), `app/<id>.sc`(방화벽 포트 정의).
+자동 생성: `INFO`, `package.tgz`. 다음은 조건부다.
+
+- `app/config`(DSM 메인 메뉴 바로가기)와 `INFO`의 `adminport`: 채널에 `admin_port`가 있을 때만
+- `app/<id>.sc`(방화벽 포트 정의): `conf/resource`에 `port-config`를 선언했을 때만
 
 ### 빌드 시 템플릿 변수 (`@NAME@`)
 
-`PKG_ID`, `PKG_NAME`, `DISPLAYNAME`, `UPSTREAM_VERSION`, `SPK_VERSION`, `ADMIN_PORT`,
-`PORT_<포트이름 대문자>`, 그리고 채널 `vars`. 해석되지 않는 `@NAME@`이 하나라도 있으면 빌드가 실패한다.
+`PKG_ID`, `PKG_NAME`, `DISPLAYNAME`, `UPSTREAM_VERSION`, `SPK_VERSION`, `ADMIN_PORT`(`admin_port`가 있을 때),
+`MULTIARCH`(`x86_64-linux-gnu` 등), `PORT_<포트이름 대문자>`, 그리고 채널 `vars`.
+해석되지 않는 `@NAME@`이 하나라도 있으면 빌드가 실패한다.
 NAS에서 정해지는 값(사용자, 경로, 주소)은 설치 스크립트가 직접 채운다. Forgejo는 `%%NAME%%`를 `postinst`가 치환한다.
 
 ## 새 패키지 추가 (자체 제품 포함)
 
-1. 제품 저장소 CI가 아키텍처별 **정적 linux 바이너리**와 **분리 GPG 서명**, `.sha256`을 릴리스로 올리게 한다.
-2. `packages/<name>/`을 만들고 `package.toml`, `LICENSE`, `src/`를 채운다. Forgejo 패키지를 출발점으로 쓴다.
+1. 업스트림 방식을 고른다.
+   - `release`: 제품 저장소 CI가 아키텍처별 **정적 linux 바이너리**와 **분리 GPG 서명**, `.sha256`을 릴리스로 올리게 한다.
+   - `apt`: 서명된 저장소와 주 키 지문을 공식 문서에서 확인한다.
+2. `packages/<name>/`을 만들고 `package.toml`, `LICENSE`, `src/`를 채운다. 같은 방식의 기존 패키지를 출발점으로 쓴다.
 3. `ports`는 `make list`로 기존 포트를 확인해 겹치지 않게 고른다.
 4. `make lock PKG=<name>` → `make validate` → `make lint` → `make build PKG=<name>`.
-5. 실제 DSM 장비에 수동 설치해 설치·시작·중지·업그레이드·제거를 확인한다.
+5. 실제 DSM 장비에 수동 설치해 설치·시작·중지·업그레이드·제거를 확인한다. 확인 전인 아키텍처는 `unverified_arches`에 둔다.
