@@ -1,0 +1,84 @@
+#!/bin/sh
+# Shared helpers for @PKG_ID@ lifecycle scripts (sourced, POSIX sh).
+# DSM 7 runs every script as the package user (conf/privilege run-as: package).
+# shellcheck disable=SC2034 # constants are consumed by the scripts that source this file
+
+PKG_ID="@PKG_ID@"
+PKG_ROOT="/var/packages/${PKG_ID}"
+TARGET_DIR="${PKG_ROOT}/target"
+VAR_DIR="${PKG_ROOT}/var"
+SHARES_DIR="${PKG_ROOT}/shares"
+# Wrapper that runs a bundled PostgreSQL program with the bundled libraries.
+PG="${TARGET_DIR}/bin/pg"
+PG_MAJOR="@PG_MAJOR@"
+CONSOLE_LOG="${VAR_DIR}/postgresql-console.log"
+MIN_PASSWORD_LENGTH=12
+
+PATH="/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+export PATH
+
+# Report an error to the DSM UI (when DSM provides a log file) and to stderr.
+fail() {
+    if [ -n "${SYNOPKG_TEMP_LOGFILE:-}" ]; then
+        printf '%s\n' "$*" >>"${SYNOPKG_TEMP_LOGFILE}"
+    fi
+    printf 'error: %s\n' "$*" >&2
+    return 1
+}
+
+# Print the data share path. The resource worker links exactly one share
+# (conf/resource data-share) under ${SHARES_DIR}; using the link keeps the
+# data path stable even if the share later moves to another volume.
+share_path() {
+    count=0
+    found=""
+    for entry in "${SHARES_DIR}"/*; do
+        [ -e "${entry}" ] || continue
+        count=$((count + 1))
+        found="${entry}"
+    done
+    if [ "${count}" -ne 1 ]; then
+        fail "expected exactly one shared folder linked under ${SHARES_DIR}, found ${count}"
+        return 1
+    fi
+    printf '%s\n' "${found}"
+}
+
+# The cluster directory inside the data share.
+data_dir() {
+    share=$(share_path) || return 1
+    printf '%s/data\n' "${share}"
+}
+
+# Refuse a cluster that this major version cannot open.
+require_cluster_version() {
+    if ! found_version=$(cat "$1/PG_VERSION"); then
+        fail "cannot read $1/PG_VERSION"
+        return 1
+    fi
+    if [ "${found_version}" != "${PG_MAJOR}" ]; then
+        fail "$1 holds a PostgreSQL ${found_version} cluster; this package runs only version ${PG_MAJOR}. Use another shared folder, or move the data with pg_dumpall and restore it."
+        return 1
+    fi
+}
+
+# Check the wizard password before anything is created.
+require_password() {
+    if [ -z "${wizard_pg_password:-}" ]; then
+        fail "a password for the postgres superuser is required"
+        return 1
+    fi
+    if [ "${#wizard_pg_password}" -lt "${MIN_PASSWORD_LENGTH}" ]; then
+        fail "the postgres password must be at least ${MIN_PASSWORD_LENGTH} characters"
+        return 1
+    fi
+    if [ "${wizard_pg_password}" != "${wizard_pg_password_confirm:-}" ]; then
+        fail "the two passwords do not match"
+        return 1
+    fi
+}
+
+# pg_ctl status: 0 running, 3 not running, 4 no accessible data directory.
+server_status() {
+    "${PG}" pg_ctl status -D "$1" >/dev/null
+}

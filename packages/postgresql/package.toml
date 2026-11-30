@@ -1,0 +1,124 @@
+# PostgreSQL — server and client tools repackaged from the official PGDG Debian
+# packages, with the Debian bookworm libraries they need (glibc comes from DSM).
+# Contract: docs/package-manifest.md
+schema = 1
+
+[package]
+name = "postgresql"
+description = "PostgreSQL database server, listening on the NAS loopback address for other packages and local tools."
+description_krn = "NAS 안의 다른 패키지와 도구가 쓰는 PostgreSQL 데이터베이스 서버입니다 (루프백 주소만 사용)."
+maintainer = "ScriptonBasestar"
+maintainer_url = "https://github.com/ScriptonBasestar"
+support_url = "https://github.com/ScriptonBasestar/scripton-synology-packages"
+helpurl = "https://www.postgresql.org/docs/18/"
+license = "PostgreSQL"
+os_min_ver = "7.2-64570"
+arches = ["x86_64", "aarch64"]
+install_dep_packages = []
+
+[upstream]
+kind = "apt"
+# Debian bookworm uses glibc 2.36, the same release DSM 7.2 ships.
+host_glibc = "2.36"
+host_libs = [
+    "libc.so.6",
+    "libm.so.6",
+    "ld-linux-x86-64.so.2",
+    "ld-linux-aarch64.so.1",
+    "libpthread.so.0",
+    "libdl.so.2",
+    "librt.so.1",
+    "libresolv.so.2",
+    "libutil.so.1",
+    "libanl.so.1",
+]
+# Debian paths are kept so PostgreSQL finds its share and library directories
+# relative to its binaries. usr/share/doc/* catches the doc-directory symlinks.
+payload = [
+    "usr/lib/postgresql/18/bin/*",
+    "usr/lib/postgresql/18/lib/*",
+    "usr/share/postgresql/18/*",
+    "usr/share/postgresql/18/extension/**",
+    "usr/share/postgresql/18/timezonesets/**",
+    "usr/share/postgresql/18/tsearch_data/**",
+    "usr/lib/*-linux-gnu/*.so*",
+    "lib/*-linux-gnu/*.so*",
+    "usr/share/doc/*",
+    "usr/share/doc/*/copyright",
+]
+source_url = "https://www.postgresql.org/ftp/source/v{version}/"
+
+[upstream.arch_map]
+x86_64 = "amd64"
+aarch64 = "arm64"
+
+[upstream.sources.pgdg]
+url = "https://apt.postgresql.org/pub/repos/apt"
+suites = ["bookworm-pgdg"]
+component = "main"
+# Keeps versions that the main repository has already dropped.
+archive_url = "https://apt-archive.postgresql.org/pub/repos/apt/{filename}"
+# "PostgreSQL Debian Repository" (https://www.postgresql.org/download/linux/debian/).
+signing_keys = [
+    { fpr = "B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8", url = "https://www.postgresql.org/media/keys/ACCC4CF8.asc" },
+]
+
+[upstream.sources.debian]
+url = "https://deb.debian.org/debian"
+suites = ["bookworm", "bookworm-updates"]
+component = "main"
+archive_url = "https://snapshot.debian.org/file/{sha1}"
+# Debian 12 archive key (https://ftp-master.debian.org/keys.html).
+signing_keys = [
+    { fpr = "B8B80B5B623EAB6AD8775C45B7C5D7D6350947F8", url = "https://ftp-master.debian.org/keys/archive-key-12.asc" },
+]
+
+[upstream.sources.debian-security]
+url = "https://deb.debian.org/debian-security"
+suites = ["bookworm-security"]
+component = "main"
+archive_url = "https://snapshot.debian.org/file/{sha1}"
+# bookworm-security is still signed with the Debian 11 security archive key.
+signing_keys = [
+    { fpr = "AC530D520F2F3269F5E98313A48449044AAD5C5D", url = "https://ftp-master.debian.org/keys/archive-key-11-security.asc" },
+    { fpr = "05AB90340C0C5E797F44A8C8254CF3B5AEC0A8F0", url = "https://ftp-master.debian.org/keys/archive-key-12-security.asc" },
+]
+
+# Packages whose upstream version equals the channel version.
+[upstream.select.versioned]
+source = "pgdg"
+packages = ["postgresql-18", "postgresql-client-18", "libpq5"]
+
+# Everything else the ELF gate asks for, plus the packages their licence
+# directories link to. Highest version across the listed sources.
+[upstream.select.libraries]
+sources = ["debian", "debian-security"]
+packages = [
+    "libgssapi-krb5-2",
+    "libicu72",
+    "libldap-2.5-0",
+    "liblz4-1",
+    "libnuma1",
+    "libpam0g",
+    "libreadline8",
+    "libselinux1",
+    "libssl3",
+    "libsystemd0",
+    "liburing2",
+    "libuuid1",
+    "libxml2",
+    "libxslt1.1",
+    "libzstd1",
+    "zlib1g",
+]
+
+[channels.pg18]
+id = "scripton-postgresql-18"
+displayname = "PostgreSQL 18"
+version = "18.7"
+revision = 1
+# A new major is a separate package: its data directory is not compatible.
+track = "major"
+changelog = "PostgreSQL 18.7."
+ports = { postgres = 5433 }
+vars = { PG_MAJOR = "18" }

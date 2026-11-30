@@ -1,0 +1,28 @@
+#!/bin/sh
+# Never replace the binaries under a running server. DSM normally stops the
+# package before an upgrade; a server that is still running is stopped here.
+# The cluster format is unchanged within a major version.
+
+# shellcheck source-path=SCRIPTDIR source=common
+. "$(dirname "$0")/common"
+
+STOP_TIMEOUT=90
+
+data=$(data_dir) || exit 1
+# The installed (old) wrapper is still in place at this point.
+server_status "${data}"
+state=$?
+case "${state}" in
+    0)
+        if ! "${PG}" pg_ctl stop -D "${data}" -m fast -w -t "${STOP_TIMEOUT}"; then
+            fail "${PKG_ID} is still running and did not stop; stop the package and upgrade again"
+            exit 1
+        fi
+        ;;
+    3) ;;
+    *)
+        fail "cannot determine the server state for ${data} (pg_ctl status ${state}); upgrade aborted"
+        exit 1
+        ;;
+esac
+exit 0

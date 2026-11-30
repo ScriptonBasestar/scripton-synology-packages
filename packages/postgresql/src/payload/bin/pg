@@ -1,0 +1,21 @@
+#!/bin/sh
+# Run a PostgreSQL @PG_MAJOR@ program with the libraries bundled in @PKG_ID@:
+#   pg psql -h 127.0.0.1 -p @PORT_POSTGRES@ -U postgres
+# LD_LIBRARY_PATH is set only here, so DSM's own tools never load these libraries.
+
+TARGET_DIR="/var/packages/@PKG_ID@/target"
+
+if [ "$#" -lt 1 ]; then
+    echo "usage: $0 <program> [arguments...]" >&2
+    exit 2
+fi
+program="${TARGET_DIR}/usr/lib/postgresql/@PG_MAJOR@/bin/$1"
+if [ ! -x "${program}" ]; then
+    echo "error: no PostgreSQL @PG_MAJOR@ program named '$1'" >&2
+    exit 2
+fi
+shift
+
+LD_LIBRARY_PATH="${TARGET_DIR}/usr/lib/@MULTIARCH@:${TARGET_DIR}/lib/@MULTIARCH@"
+export LD_LIBRARY_PATH
+exec "${program}" "$@"

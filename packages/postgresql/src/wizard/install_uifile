@@ -1,0 +1,61 @@
+[
+  {
+    "step_title": "@DISPLAYNAME@ data folder",
+    "items": [
+      {
+        "type": "textfield",
+        "desc": "Shared folder that stores the @DISPLAYNAME@ database cluster and its logs. It is created on the package volume if it does not exist.",
+        "subitems": [
+          {
+            "key": "wizard_share_name",
+            "desc": "Shared folder",
+            "defaultValue": "@PKG_ID@",
+            "validator": {
+              "allowBlank": false,
+              "regex": {
+                "expr": "/^[\\w _-]+$/",
+                "errorText": "Use a top-level shared folder name (letters, digits, space, _ and -)."
+              }
+            }
+          }
+        ]
+      },
+      {
+        "desc": "Use a dedicated folder and grant access only to administrators: anyone who can change the database files controls the databases and can run code as the package."
+      },
+      {
+        "desc": "To place the data on another volume, create the shared folder in Control Panel first and enter its name here. Uninstalling the package keeps this folder; reinstalling with the same folder reuses the existing databases and passwords."
+      }
+    ]
+  },
+  {
+    "step_title": "@DISPLAYNAME@ superuser",
+    "items": [
+      {
+        "type": "password",
+        "desc": "Password of the database superuser 'postgres', at least 12 characters. Ignored when the folder already contains a database cluster.",
+        "subitems": [
+          {
+            "key": "wizard_pg_password",
+            "desc": "Password",
+            "validator": {
+              "allowBlank": false,
+              "minLength": 12
+            }
+          },
+          {
+            "key": "wizard_pg_password_confirm",
+            "desc": "Password again",
+            "validator": {
+              "allowBlank": false,
+              "minLength": 12
+            }
+          }
+        ]
+      },
+      {
+        "desc": "The server accepts connections only from this NAS: host 127.0.0.1, port @PORT_POSTGRES@."
+      }
+    ]
+  }
+]

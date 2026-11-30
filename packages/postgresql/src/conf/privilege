@@ -1,0 +1,7 @@
+{
+  "defaults": {
+    "run-as": "package"
+  },
+  "username": "@PKG_ID@",
+  "groupname": "@PKG_ID@"
+}

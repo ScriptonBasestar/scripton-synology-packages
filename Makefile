@@ -3,7 +3,7 @@ SHELL := /bin/sh
 
 UV ?= uv
 SPKBUILD := $(UV) run --frozen spkbuild
-SCRIPTS := $(wildcard packages/*/src/scripts/*)
+SCRIPTS := $(wildcard packages/*/src/scripts/* packages/*/src/payload/bin/*)
 CI_SCRIPTS := $(wildcard .github/scripts/*.sh)
 
 PKG ?=
