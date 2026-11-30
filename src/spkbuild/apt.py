@@ -103,7 +103,11 @@ def verify_detached_multi(
     home: Path, signed: Path, signature: Path, pinned: frozenset[str]
 ) -> frozenset[str]:
     """Verify a detached signature file that may carry several signatures."""
-    result = run_gpg(home, "--status-fd", "1", "--verify", str(signature), str(signed))
+    # --no-batch: in batch mode gpg exits at the first signature it cannot check,
+    # hiding every later one (a pinned signer, or a bad signature).
+    result = run_gpg(
+        home, "--no-batch", "--status-fd", "1", "--verify", str(signature), str(signed)
+    )
     status = [
         fields
         for fields in (line.split() for line in result.stdout.splitlines())
@@ -116,6 +120,22 @@ def verify_detached_multi(
     return signers
 
 
+def _primary_fprs(colon_lines: list[str]) -> set[str]:
+    """Primary key fingerprints in a ``gpg --with-colons`` key listing.
+
+    A primary's fpr record follows "pub", possibly after others (Debian archive
+    keys list "rvk" records first); fpr records after "sub" belong to subkeys.
+    """
+    primaries: set[str] = set()
+    owner = ""
+    for fields in (line.split(":") for line in colon_lines):
+        if fields[0] in ("pub", "sub"):
+            owner = fields[0]
+        elif fields[0] == "fpr" and owner == "pub":
+            primaries.add(fields[9])
+    return primaries
+
+
 @contextmanager
 def _source_keyring(source: AptSource, tmp: Path) -> Iterator[Path]:
     """A keyring holding only this source's keys, each checked against its pin."""
@@ -123,13 +143,7 @@ def _source_keyring(source: AptSource, tmp: Path) -> Iterator[Path]:
         for index, key in enumerate(source.signing_keys):
             import_key(home, key.url, tmp / f"{source.name}-{index}.asc")
             listed = run_gpg(home, "--with-colons", "--list-keys", key.fpr).stdout.splitlines()
-            # The first fpr record after "pub" is the primary key's fingerprint.
-            primaries = {
-                listed[i + 1].split(":")[9]
-                for i, line in enumerate(listed[:-1])
-                if line.startswith("pub:") and listed[i + 1].startswith("fpr:")
-            }
-            if key.fpr not in primaries:
+            if key.fpr not in _primary_fprs(listed):
                 raise UpstreamError(f"{key.url}: does not contain primary key {key.fpr}")
         yield home
 
