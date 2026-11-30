@@ -15,6 +15,9 @@ from typing import Any
 SCHEMA_VERSION = 1
 SUPPORTED_ARCHES = ("x86_64", "aarch64")
 SUPPORTED_COMPRESSION = ("xz", "none")
+# How a channel follows upstream: "latest" also reports newer major versions,
+# "major" stays on its major line silently (e.g. an LTS line).
+SUPPORTED_TRACKS = ("latest", "major")
 
 _ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{1,39}$")
 _NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
@@ -41,12 +44,18 @@ class Upstream:
     signing_key_url: str
     install_as: str
     assets: dict[str, str]
+    releases_api: str
+    tag_format: str
+    source_url: str
 
     def asset_name(self, arch: str, version: str) -> str:
         return self.assets[arch].format(version=version)
 
     def asset_url(self, arch: str, version: str) -> str:
         return self.url.format(version=version, asset=self.asset_name(arch, version))
+
+    def source(self, version: str) -> str:
+        return self.source_url.format(version=version)
 
 
 @dataclass(frozen=True)
@@ -56,6 +65,7 @@ class Channel:
     displayname: str
     version: str
     revision: int
+    track: str
     changelog: str
     admin_port: str
     ports: dict[str, int]
@@ -166,6 +176,9 @@ def _parse_upstream(t: _Table, arches: tuple[str, ...]) -> Upstream:
             raise ManifestError(f"{assets_t._ctx}.{arch}: must contain {{version}}")
         assets[arch] = asset
     assets_t.finish()
+    for key in ("tag_format", "source_url"):
+        if "{version}" not in t.raw().get(key, "{version}"):
+            raise ManifestError(f"{t._ctx}.{key}: must contain {{version}}")
     install_as = t.get_str("install_as")
     if install_as.startswith("/") or ".." in Path(install_as).parts:
         raise ManifestError(f"{t._ctx}.install_as: must be a relative path inside the payload")
@@ -178,6 +191,9 @@ def _parse_upstream(t: _Table, arches: tuple[str, ...]) -> Upstream:
         signing_key_url=t.get_str("signing_key_url"),
         install_as=install_as,
         assets=assets,
+        releases_api=t.get_str("releases_api"),
+        tag_format=t.get_str("tag_format"),
+        source_url=t.get_str("source_url"),
     )
     t.finish()
     return upstream
@@ -214,12 +230,17 @@ def _parse_channel(name: str, t: _Table) -> Channel:
     if revision < 1:
         raise ManifestError(f"{t._ctx}.revision: must be >= 1")
 
+    track = t.get_str("track")
+    if track not in SUPPORTED_TRACKS:
+        raise ManifestError(f"{t._ctx}.track: must be one of {SUPPORTED_TRACKS}")
+
     channel = Channel(
         name=name,
         id=t.get_str("id", _ID_RE),
         displayname=_info_safe(t.get_str("displayname"), f"{t._ctx}.displayname"),
         version=t.get_str("version", _VERSION_RE),
         revision=revision,
+        track=track,
         changelog=_info_safe(t.get_str("changelog"), f"{t._ctx}.changelog"),
         admin_port=admin_port,
         ports=ports,

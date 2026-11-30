@@ -4,6 +4,7 @@ SHELL := /bin/sh
 UV ?= uv
 SPKBUILD := $(UV) run --frozen spkbuild
 SCRIPTS := $(wildcard packages/*/src/scripts/*)
+CI_SCRIPTS := $(wildcard .github/scripts/*.sh)
 
 PKG ?=
 CHANNEL ?=
@@ -27,6 +28,7 @@ lint: ## ruff + shellcheck
 	$(UV) run --frozen ruff check src
 	$(UV) run --frozen ruff format --check src
 	shellcheck -s sh -x $(SCRIPTS)
+	shellcheck -s bash $(CI_SCRIPTS)
 
 format: ## Apply ruff formatting
 	$(UV) run --frozen ruff check --fix src

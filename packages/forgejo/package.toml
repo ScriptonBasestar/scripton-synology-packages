@@ -26,6 +26,11 @@ checksum_suffix = ".sha256"
 signing_key_fpr = "EB114F5E6C0DC2BCDD183550A4B61A2DC5923710"
 signing_key_url = "https://keys.openpgp.org/vks/v1/by-fingerprint/EB114F5E6C0DC2BCDD183550A4B61A2DC5923710"
 install_as = "bin/forgejo"
+# Gitea/Forgejo/GitHub-compatible release list; drafts and pre-releases are ignored.
+releases_api = "https://codeberg.org/api/v1/repos/forgejo/forgejo/releases"
+tag_format = "v{version}"
+# Corresponding source for GPL compliance, linked from every GitHub release.
+source_url = "https://codeberg.org/forgejo/forgejo/src/tag/v{version}"
 
 [upstream.assets]
 x86_64 = "forgejo-{version}-linux-amd64.xz"
@@ -36,6 +41,7 @@ id = "scripton-forgejo"
 displayname = "Forgejo"
 version = "17.0.2"
 revision = 1
+track = "latest"
 changelog = "Forgejo 17.0.2 (latest stable)."
 admin_port = "http"
 ports = { http = 8630, ssh = 8631 }
@@ -46,6 +52,7 @@ id = "scripton-forgejo-lts"
 displayname = "Forgejo LTS"
 version = "15.0.12"
 revision = 1
+track = "major"
 changelog = "Forgejo 15.0.12 (long-term support)."
 admin_port = "http"
 ports = { http = 8635, ssh = 8636 }

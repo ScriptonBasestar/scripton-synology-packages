@@ -61,6 +61,9 @@ Forgejo 웹 설치 화면은 **열지 않는다**. `INSTALL_LOCK = false`인 채
 
 ## 업스트림 버전 올리기
 
+같은 메이저 안의 핫픽스는 `upstream-update` 워크플로가 매일 감지해 PR을 연다. 머지하면 릴리스가 발행된다([release.md](release.md)).
+stable 채널에 새 메이저가 나오면 이슈만 열린다. 수동으로 올릴 때는 다음 순서를 따른다.
+
 1. `package.toml`에서 채널 `version`을 바꾸고 `revision = 1`, `changelog` 갱신
 2. `make lock PKG=forgejo` (GPG 서명 검증 포함) → `make validate` → `make build PKG=forgejo`
 3. 메이저 업그레이드는 Forgejo 릴리스 노트의 마이그레이션 주의 사항을 확인한다

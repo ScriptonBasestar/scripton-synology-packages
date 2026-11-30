@@ -1,0 +1,40 @@
+name: Release
+
+# Every push to master publishes a GitHub release for each channel whose
+# <id>-v<version>-<revision> release does not exist yet (.github/scripts/publish-releases.sh).
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    # workflow_dispatch can target any ref; only master commits are released.
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-24.04
+    steps:
+      # The HEAD commit time is the build's SOURCE_DATE_EPOCH, so the released
+      # SPKs are byte-identical to a local `make build` of the same commit.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      - run: make sync
+      - run: make lint
+      - run: make validate
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/cache
+          key: upstream-${{ hashFiles('packages/*/upstream.lock.json') }}
+          restore-keys: upstream-
+      - name: Publish missing releases
+        run: .github/scripts/publish-releases.sh
+        env:
+          GH_TOKEN: ${{ github.token }}

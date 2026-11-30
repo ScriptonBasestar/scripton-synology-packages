@@ -31,7 +31,16 @@ make lint                               # ruff + shellcheck
 
 ## NAS에 설치 (수동, 현재 단계)
 
-1. `dist/`의 SPK 중 NAS CPU에 맞는 것(`x86_64` 또는 `aarch64`)을 고릅니다.
+1. [Releases](https://github.com/ScriptonBasestar/scripton-synology-packages/releases)에서 원하는 채널의 SPK를 받습니다.
+   NAS에 SSH로 접속해 `uname -m`을 실행하고, 결과와 같은 아키텍처 파일을 고릅니다.
+
+   | `uname -m` | CPU | 예시 모델 | 파일 |
+   | --- | --- | --- | --- |
+   | `x86_64` | Intel/AMD | DS920+, DS224+, DS1522+ | `*_x86_64-*.spk` |
+   | `aarch64` | ARM 64비트 | DS223, DS124, DS223j | `*_aarch64-*.spk` |
+
+   32비트 ARM(`armv7l`) 모델은 지원하지 않습니다. 아키텍처가 맞지 않으면 패키지 센터가
+   "DiskStation의 플랫폼에서 지원되지 않거나 현재 DSM 버전과 호환되지 않습니다"라며 설치를 거부합니다.
 2. DSM `패키지 센터 → 수동 설치`로 업로드합니다. 서명되지 않은 서드파티 패키지라는 경고가 나옵니다.
 3. 마법사에서 데이터용 **전용** 공유 폴더와 관리자 계정(사용자 이름·이메일·비밀번호 10자 이상)을 입력합니다.
    설정·DB·저장소·LFS·로그가 모두 이 폴더에 저장됩니다.
@@ -44,6 +53,7 @@ make lint                               # ruff + shellcheck
 - [docs/architecture.md](docs/architecture.md) — 구조, 설계 결정, 로드맵
 - [docs/package-manifest.md](docs/package-manifest.md) — `package.toml`·소스 트리 계약, 새 패키지 추가 방법
 - [docs/forgejo.md](docs/forgejo.md) — Forgejo 패키지 운영(채널, 업그레이드, 백업, 검증 상태)
+- [docs/release.md](docs/release.md) — GitHub Release 발행, 업스트림 핫픽스 자동 업데이트
 
 ## 라이선스
 

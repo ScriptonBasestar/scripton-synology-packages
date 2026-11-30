@@ -40,9 +40,9 @@ dist/                               빌드 산출물 SPK (git 무시)
 ## 로드맵
 
 1. 현재: Forgejo stable/LTS SPK, 수동 설치
-2. CI에서 `validate`·`build` 실행, 커밋 SHA 기준 산출물 보관
+2. (완료) CI에서 `lint`·`validate`·`build`, `master` push마다 채널별 GitHub Release 발행
 3. spkrepo 호환 패키지 피드 공개 호스팅 + 패키지 센터 소스 등록, SPK 코드 서명
-4. 업스트림 새 릴리스 감지 → lock 갱신 변경 자동 제안
+4. (완료) 업스트림 새 릴리스 매일 감지 → 같은 메이저는 lock 갱신 PR, 새 메이저는 이슈 ([release.md](release.md))
 5. 자체 제품(nd-stack, gitrump, sigdock) 추가 — 각 제품 CI가 서명된 정적 바이너리를 릴리스하면 Forgejo와 같은 방식으로 들어온다
 
 ## 검증 상태

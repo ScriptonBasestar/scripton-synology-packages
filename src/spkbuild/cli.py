@@ -1,16 +1,32 @@
-"""spkbuild command line: validate, lock, build and list Synology packages."""
+"""spkbuild command line: validate, lock, build, update and release Synology packages."""
 
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import subprocess
 import sys
 from pathlib import Path
 
-from .assemble import AssembleError, build_spk, firewall_sc, icon_paths, render_templates
+from .assemble import (
+    AssembleError,
+    build_spk,
+    firewall_sc,
+    icon_paths,
+    render_templates,
+    spk_filename,
+)
 from .manifest import ManifestError, Package, discover_packages, find_package
-from .upstream import UpstreamError, fetch_locked, lock_package, lock_problems, read_lock
+from .updates import apply_version, plan, release_versions, write_report
+from .upstream import (
+    UpstreamError,
+    fetch_locked,
+    lock_package,
+    lock_problems,
+    read_lock,
+    sha256_file,
+)
 
 _ERRORS = (ManifestError, UpstreamError, AssembleError)
 
@@ -86,7 +102,24 @@ def cmd_validate(args: argparse.Namespace) -> int:
 
 
 def cmd_list(args: argparse.Namespace) -> int:
-    for pkg in discover_packages(_repo_root()):
+    packages = discover_packages(_repo_root())
+    if args.json:
+        rows = [
+            {
+                "package": pkg.name,
+                "channel": ch.name,
+                "id": ch.id,
+                "version": ch.version,
+                "spk_version": ch.spk_version,
+                "displayname": ch.displayname,
+                "arches": list(pkg.arches),
+            }
+            for pkg in packages
+            for ch in pkg.channels.values()
+        ]
+        print(json.dumps(rows, indent=2))
+        return 0
+    for pkg in packages:
         for ch in pkg.channels.values():
             ports = ", ".join(f"{name}={port}" for name, port in ch.ports.items())
             print(
@@ -133,18 +166,117 @@ def cmd_build(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_update(args: argparse.Namespace) -> int:
+    repo_root = _repo_root()
+    found = []
+    for pkg in _selected(repo_root, args.package):
+        updates = plan(pkg, release_versions(pkg))
+        for update in updates:
+            where = f"{update.package}/{update.channel}"
+            if update.patch:
+                print(f"{where}: {update.current} -> {update.patch}")
+                if args.apply:
+                    pkg = apply_version(pkg, update.channel, update.patch)
+            if update.major:
+                print(f"{where}: new major {update.major} available (not applied)")
+        found.extend(updates)
+    if not found:
+        print("all channels are up to date")
+    if args.report:
+        write_report(Path(args.report), found)
+    if args.apply and any(u.patch for u in found):
+        print("next: make lock, then make validate and build the changed packages")
+    return 0
+
+
+# Human-facing release notes are Korean (repository documentation language).
+_ARCH_LABELS = {"x86_64": "Intel/AMD 64비트", "aarch64": "ARM 64비트"}
+
+
+def cmd_release_notes(args: argparse.Namespace) -> int:
+    repo_root = _repo_root()
+    pkg = find_package(repo_root, args.package)
+    if args.channel not in pkg.channels:
+        raise ManifestError(f"{pkg.name}: unknown channel '{args.channel}' {sorted(pkg.channels)}")
+    ch = pkg.channels[args.channel]
+    dist = Path(args.dist).resolve()
+    lock = read_lock(pkg).get(ch.version, {})
+    spks = {arch: dist / spk_filename(pkg, ch, arch) for arch in pkg.arches}
+    for arch, path in spks.items():
+        if not path.is_file():
+            raise AssembleError(f"{path}: not built (run 'make build PKG={pkg.name}')")
+        if arch not in lock:
+            raise UpstreamError(f"{pkg.name}: {ch.version}/{arch} is not locked")
+
+    lines = [
+        f"## {ch.displayname} {ch.spk_version} (`{ch.id}`)",
+        "",
+        ch.changelog,
+        "",
+        "### 어떤 파일을 받나요",
+        "",
+        "NAS에 SSH로 접속해 `uname -m` 결과와 같은 아키텍처를 고릅니다.",
+        "",
+        "| `uname -m` | CPU | 파일 |",
+        "| --- | --- | --- |",
+    ]
+    lines += [f"| `{a}` | {_ARCH_LABELS[a]} | `{p.name}` |" for a, p in spks.items()]
+    lines += [
+        "",
+        "그 밖의 아키텍처(32비트 ARM `armv7l` 등)는 지원하지 않습니다.",
+        f"DSM {pkg.os_min_ver} 이상, 패키지 센터 → 수동 설치.",
+        "",
+        "### 업스트림",
+        "",
+        f"- 소스 코드 ({pkg.license}): {pkg.upstream.source(ch.version)}",
+        "- 서명 검증을 거쳐 고정된 업스트림 바이너리:",
+        "",
+        "| 아키텍처 | 파일 | SHA-256 | 서명 키 |",
+        "| --- | --- | --- | --- |",
+    ]
+    for arch in pkg.arches:
+        entry = lock[arch]
+        lines.append(
+            f"| `{arch}` | [{entry.asset}]({entry.url}) | `{entry.sha256}` | `{entry.signed_by}` |"
+        )
+    lines += ["", "### SPK SHA-256", "", "```"]
+    lines += [f"{sha256_file(p)}  {p.name}" for p in spks.values()]
+    lines += [
+        "```",
+        "",
+        "같은 커밋에서 아래 명령으로 빌드하면 바이트까지 같은 파일이 나옵니다.",
+        "",
+        f"`make build PKG={pkg.name} CHANNEL={ch.name}`",
+    ]
+    print("\n".join(lines))
+    return 0
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="spkbuild", description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
 
     sub.add_parser("validate", help="validate manifests, templates and lock files (no network)")
-    sub.add_parser("list", help="list packages and channels")
+    list_p = sub.add_parser("list", help="list packages and channels")
+    list_p.add_argument("--json", action="store_true", help="machine-readable output")
 
     lock = sub.add_parser("lock", help="verify upstream artifacts and update upstream.lock.json")
     lock.add_argument("package", nargs="?", help="package name (default: all)")
     lock.add_argument(
         "--refresh", action="store_true", help="re-download and re-verify existing entries"
     )
+
+    update = sub.add_parser("update", help="check upstream for newer releases (network)")
+    update.add_argument("package", nargs="?", help="package name (default: all)")
+    update.add_argument(
+        "--apply", action="store_true", help="bump channels to the newest release of their major"
+    )
+    update.add_argument("--report", help="write the findings as JSON to this file")
+
+    notes = sub.add_parser("release-notes", help="print Markdown release notes for built SPKs")
+    notes.add_argument("package")
+    notes.add_argument("--channel", required=True)
+    notes.add_argument("--dist", default="dist", help="directory holding the built SPKs")
 
     build = sub.add_parser("build", help="build .spk files from locked artifacts")
     build.add_argument("package")
@@ -156,7 +288,14 @@ def _parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
-    handler = {"validate": cmd_validate, "list": cmd_list, "lock": cmd_lock, "build": cmd_build}
+    handler = {
+        "validate": cmd_validate,
+        "list": cmd_list,
+        "lock": cmd_lock,
+        "build": cmd_build,
+        "update": cmd_update,
+        "release-notes": cmd_release_notes,
+    }
     try:
         return handler[args.command](args)
     except _ERRORS as exc:

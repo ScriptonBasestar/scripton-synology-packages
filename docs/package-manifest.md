@@ -29,6 +29,9 @@ checksum_suffix = ".sha256"                # 업스트림 체크섬 = url + suff
 signing_key_fpr = "<40자리 대문자 주 키 지문>"
 signing_key_url = "https://..."            # 공개 키 다운로드 위치
 install_as = "bin/forgejo"                 # package.tgz 안 경로 (상대 경로)
+releases_api = "https://.../releases"      # Gitea/Forgejo/GitHub 호환 릴리스 목록 API
+tag_format = "v{version}"                  # 릴리스 태그 → 버전 ({version} 필수)
+source_url = "https://.../src/tag/v{version}" # 해당 버전 소스 (릴리스 노트에 링크)
 
 [upstream.assets]
 x86_64 = "forgejo-{version}-linux-amd64.xz"
@@ -39,6 +42,7 @@ id = "scripton-forgejo"           # 저장소 전체에서 고유, 소문자·�
 displayname = "Forgejo"
 version = "17.0.2"                # 업스트림 버전
 revision = 1                      # 패키징 개정; SPK 버전 = <version>-<revision>
+track = "latest"                  # latest: 새 메이저를 이슈로 알림 | major: 메이저 라인 고정 (LTS)
 changelog = "..."
 admin_port = "http"               # ports 중 하나; DSM 바로가기 대상
 ports = { http = 8630, ssh = 8631 } # 1024–65535, 저장소 전체에서 고유
@@ -46,6 +50,7 @@ vars = { SHARE_DEFAULT = "forgejo" } # 채널별 템플릿 변수 (대문자)
 ```
 
 업스트림 버전을 바꾸면 `revision`을 1로 되돌리고 `make lock PKG=<name>`을 실행한다.
+같은 메이저 안의 새 릴리스는 `upstream-update` 워크플로가 이 작업을 PR로 대신 올린다([release.md](release.md)).
 패키징만 바꾸면(스크립트, 설정) `revision`을 올린다. DSM은 버전 문자열이 커져야 업그레이드로 인식한다.
 
 ## src/ 트리
