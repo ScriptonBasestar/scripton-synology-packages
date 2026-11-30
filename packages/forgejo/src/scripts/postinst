@@ -1,5 +1,8 @@
 #!/bin/sh
-# Prepare the data share and create app.ini on first install.
+# Prepare the data share and, on first install, create a locked app.ini with
+# generated secrets plus the administrator account entered in the wizard.
+# Forgejo's web installer is never exposed: with INSTALL_LOCK=false anyone who
+# reached the port first could claim the instance.
 # An existing app.ini (reinstall onto a kept share) is never modified.
 
 # shellcheck source-path=SCRIPTDIR source=common
@@ -9,37 +12,90 @@ share=$(share_path) || exit 1
 for dir in custom/conf data log repositories; do
     mkdir -p "${share}/${dir}" || { fail "cannot create ${share}/${dir}"; exit 1; }
 done
+# Configuration and database hold secrets: keep them private to the package user.
+chmod 700 "${share}/custom/conf" "${share}/data" || { fail "cannot restrict ${share}"; exit 1; }
 
 app_ini=$(app_ini_path "${share}")
 if [ -f "${app_ini}" ]; then
-    echo "keeping existing ${app_ini}"
+    echo "keeping existing ${app_ini}; administrator fields from the wizard are not used"
     exit 0
 fi
 
-# Address shown to clients; the Forgejo web installer lets the admin correct it.
+# DSM exports install wizard fields to the scripts as environment variables.
+admin_user="${wizard_admin_username:-}"
+admin_email="${wizard_admin_email:-}"
+admin_password="${wizard_admin_password:-}"
+if [ -z "${admin_user}" ] || [ -z "${admin_email}" ] || [ -z "${admin_password}" ]; then
+    fail "administrator username, email and password are required for a new installation"
+    exit 1
+fi
+
+# Address shown to clients; change DOMAIN/ROOT_URL in app.ini for a DNS name or reverse proxy.
 domain=$(ip route get 1 2>/dev/null | awk '{for (i = 1; i < NF; i++) if ($i == "src") { print $(i + 1); exit }}')
 if [ -z "${domain}" ]; then
     domain=$(hostname)
-    echo "could not detect the LAN address; using hostname '${domain}' (adjust in the web installer)"
+    echo "could not detect the LAN address; using hostname '${domain}' (adjust DOMAIN in ${app_ini})"
 fi
 
 run_user=$(id -un) || { fail "cannot determine package user"; exit 1; }
 
-# Values are shell-generated; escape the sed replacement delimiter and specials.
+generate() {
+    value=$("${FORGEJO_BIN}" generate secret "$1") && [ -n "${value}" ] || {
+        fail "forgejo generate secret $1 failed"
+        return 1
+    }
+    printf '%s\n' "${value}"
+}
+secret_key=$(generate SECRET_KEY) || exit 1
+jwt_secret=$(generate JWT_SECRET) || exit 1
+lfs_jwt_secret=$(generate LFS_JWT_SECRET) || exit 1
+
+# Escape the sed replacement delimiter and specials.
 escape() { printf '%s' "$1" | sed -e 's/[|&\\]/\\&/g'; }
 
-sed -e "s|%%WORK_PATH%%|$(escape "${share}")|g" \
+# Everything is prepared against app.ini.new; app.ini appears only after the
+# database is migrated and the administrator exists, so a failed install can be
+# retried and never leaves an unlocked or admin-less instance behind.
+staged="${app_ini}.new"
+cleanup_staged() { rm -f "${staged}"; }
+
+umask 077
+if ! sed -e "s|%%WORK_PATH%%|$(escape "${share}")|g" \
     -e "s|%%RUN_USER%%|$(escape "${run_user}")|g" \
     -e "s|%%DOMAIN%%|$(escape "${domain}")|g" \
-    "${APP_INI_TEMPLATE}" >"${app_ini}.new" || { fail "cannot render ${app_ini}"; exit 1; }
-
-if grep -q '%%[A-Z_]*%%' "${app_ini}.new"; then
-    rm -f "${app_ini}.new"
+    -e "s|%%SECRET_KEY%%|$(escape "${secret_key}")|g" \
+    -e "s|%%JWT_SECRET%%|$(escape "${jwt_secret}")|g" \
+    -e "s|%%LFS_JWT_SECRET%%|$(escape "${lfs_jwt_secret}")|g" \
+    "${APP_INI_TEMPLATE}" >"${staged}"; then
+    cleanup_staged
+    fail "cannot render ${staged}"
+    exit 1
+fi
+if grep -q '%%[A-Z_]*%%' "${staged}"; then
+    cleanup_staged
     fail "unresolved placeholder in rendered app.ini"
     exit 1
 fi
-if ! chmod 600 "${app_ini}.new" || ! mv "${app_ini}.new" "${app_ini}"; then
+
+export HOME="${VAR_DIR}"
+if ! "${FORGEJO_BIN}" migrate --config "${staged}" --work-path "${share}"; then
+    cleanup_staged
+    fail "database migration failed"
+    exit 1
+fi
+# The password is passed as an argument because the CLI has no stdin option;
+# it is visible to local process listings only for the duration of this call.
+if ! "${FORGEJO_BIN}" admin user create --config "${staged}" --work-path "${share}" \
+    --admin --username "${admin_user}" --email "${admin_email}" \
+    --password "${admin_password}" --must-change-password=false; then
+    cleanup_staged
+    fail "cannot create administrator '${admin_user}'"
+    exit 1
+fi
+
+if ! chmod 600 "${staged}" || ! mv "${staged}" "${app_ini}"; then
+    cleanup_staged
     fail "cannot install ${app_ini}"
     exit 1
 fi
-echo "created ${app_ini}"
+echo "created ${app_ini} and administrator '${admin_user}'"

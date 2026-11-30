@@ -17,6 +17,7 @@ Human docs are Korean (`README.md`, `docs/`); agent-facing text is English.
 - Never edit `upstream.lock.json` by hand; regenerate it with `make lock`. Never weaken signature verification.
 - Package scripts are POSIX `sh` (DSM busybox/ash), run as the package user, and must fail visibly with a clear message.
 - Data belongs in the wizard-selected shared folder; `var/` holds only pid and console log. Never overwrite an existing `app.ini`.
+- Never ship an unlocked web installer (`INSTALL_LOCK = false`) or `port_forward="yes"`; first-install secrets and the admin account are created by `postinst`.
 - Package ids and ports must stay unique across the repository (`make validate` enforces it).
 - Bump `revision` for packaging-only changes; reset it to 1 when the upstream `version` changes.
 - Layout and contracts: `docs/architecture.md`, `docs/package-manifest.md`.

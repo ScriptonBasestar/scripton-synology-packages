@@ -21,10 +21,59 @@
         ]
       },
       {
-        "desc": "다른 볼륨에 두려면 먼저 제어판에서 공유 폴더를 만든 뒤 그 이름을 입력하세요. 패키지를 제거해도 이 폴더는 유지되며, 같은 폴더로 재설치하면 기존 데이터를 그대로 사용합니다."
+        "desc": "전용 폴더를 사용하세요. 이 폴더에 쓰기 권한이 있는 사람은 설정과 저장소를 바꿔 패키지 권한으로 코드를 실행할 수 있습니다. 접근 권한은 관리자에게만 주세요."
       },
       {
-        "desc": "설치 후 http://&lt;NAS&gt;:@PORT_HTTP@/ 에 접속해 초기 설정과 관리자 계정 생성을 마치세요. SSH를 통한 Git 접속은 @PORT_SSH@ 포트를 사용합니다."
+        "desc": "다른 볼륨에 두려면 먼저 제어판에서 공유 폴더를 만든 뒤 그 이름을 입력하세요. 패키지를 제거해도 이 폴더는 유지되며, 같은 폴더로 재설치하면 기존 데이터와 설정을 그대로 사용합니다."
+      }
+    ]
+  },
+  {
+    "step_title": "@DISPLAYNAME@ 관리자",
+    "items": [
+      {
+        "type": "textfield",
+        "desc": "최초 설치 때 만들 관리자 계정입니다. 폴더에 기존 설정이 있으면 사용하지 않습니다.",
+        "subitems": [
+          {
+            "key": "wizard_admin_username",
+            "desc": "사용자 이름",
+            "validator": {
+              "allowBlank": false,
+              "regex": {
+                "expr": "/^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$/",
+                "errorText": "영문, 숫자, '.', '_', '-'만 쓰고 영문이나 숫자로 시작하세요."
+              }
+            }
+          },
+          {
+            "key": "wizard_admin_email",
+            "desc": "이메일",
+            "validator": {
+              "allowBlank": false,
+              "regex": {
+                "expr": "/^[^\\s@]+@[^\\s@]+$/",
+                "errorText": "이메일 주소를 입력하세요."
+              }
+            }
+          }
+        ]
+      },
+      {
+        "type": "password",
+        "subitems": [
+          {
+            "key": "wizard_admin_password",
+            "desc": "비밀번호",
+            "validator": {
+              "allowBlank": false,
+              "minLength": 10
+            }
+          }
+        ]
+      },
+      {
+        "desc": "설치 후 http://&lt;NAS&gt;:@PORT_HTTP@/ 에 접속해 로그인하세요. SSH를 통한 Git 접속은 @PORT_SSH@ 포트를 사용합니다."
       }
     ]
   }

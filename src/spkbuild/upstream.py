@@ -134,6 +134,12 @@ def _gnupg_home() -> Iterator[Path]:
         shutil.rmtree(home)
 
 
+# Per-signature verdicts other than GOODSIG (gnupg doc/DETAILS emits exactly one
+# per signature). KEYEXPIRED/KEYREVOKED are not used: gpg prints them for any
+# expired subkey in the keyring, and the Forgejo key carries retired subkeys.
+_REJECTED_GPG_STATUS = frozenset({"BADSIG", "ERRSIG", "EXPSIG", "EXPKEYSIG", "REVKEYSIG"})
+
+
 def _gpg(home: Path, *args: str) -> subprocess.CompletedProcess[str]:
     gpg = shutil.which("gpg")
     if gpg is None:
@@ -151,21 +157,30 @@ def verify_signature(home: Path, artifact: Path, signature: Path, primary_fpr: s
 
     The signature must be valid and made by a key whose primary fingerprint is
     primary_fpr; trust-db state is irrelevant because the fingerprint is pinned.
+    gpg reports VALIDSIG for cryptographically correct signatures even when the key
+    is expired or revoked, so the exit status, GOODSIG and the absence of every
+    expiry/revocation status are all required as well (gnupg doc/DETAILS).
     """
     result = _gpg(home, "--status-fd", "1", "--verify", str(signature), str(artifact))
-    for line in result.stdout.splitlines():
-        fields = line.split()
-        # [GNUPG:] VALIDSIG <fpr> <date> <ts> <expire> <ver> <reserved> <pk> <hash> <class>
-        #          <primary-fpr>   (gnupg doc/DETAILS; field 11 after the tag)
-        if len(fields) >= 12 and fields[1] == "VALIDSIG":
-            if fields[11] != primary_fpr:
-                raise UpstreamError(
-                    f"{artifact.name}: signed by primary key {fields[11]}, expected {primary_fpr}"
-                )
-            return fields[2]
-    raise UpstreamError(
-        f"{artifact.name}: no valid signature from {primary_fpr}\n{result.stderr.strip()}"
-    )
+    statuses = [line.split() for line in result.stdout.splitlines() if line.startswith("[GNUPG:]")]
+    keywords = {fields[1] for fields in statuses if len(fields) > 1}
+    rejected = sorted(keywords & _REJECTED_GPG_STATUS)
+    if result.returncode != 0 or rejected or "GOODSIG" not in keywords:
+        reason = ", ".join(rejected) or f"gpg exit status {result.returncode}"
+        raise UpstreamError(
+            f"{artifact.name}: signature not accepted ({reason})\n{result.stderr.strip()}"
+        )
+    valid = [fields for fields in statuses if len(fields) >= 12 and fields[1] == "VALIDSIG"]
+    if len(valid) != 1:
+        raise UpstreamError(f"{artifact.name}: expected exactly one VALIDSIG, got {len(valid)}")
+    # [GNUPG:] VALIDSIG <fpr> <date> <ts> <expire> <ver> <reserved> <pk> <hash> <class>
+    #          <primary-fpr>   (field 11 after the tag)
+    fields = valid[0]
+    if fields[11] != primary_fpr:
+        raise UpstreamError(
+            f"{artifact.name}: signed by primary key {fields[11]}, expected {primary_fpr}"
+        )
+    return fields[2]
 
 
 def _upstream_checksum(path: Path, asset: str) -> str:

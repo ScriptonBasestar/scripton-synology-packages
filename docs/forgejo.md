@@ -34,9 +34,25 @@
 
 ## 최초 설정
 
-`app.ini`는 `INSTALL_LOCK = false`로 생성된다. 첫 접속 때 Forgejo 웹 설치 화면에서 DB(이미 SQLite로 채워짐),
-도메인·URL, **관리자 계정**을 확인하고 설치를 누르면 비밀 키가 생성되고 설치가 잠긴다.
-`postinst`는 LAN 주소를 `ip route get 1`로 추정해 `DOMAIN`/`ROOT_URL`에 넣는다. 역방향 프록시나 도메인을 쓰면 이 화면이나 `app.ini`에서 고친다.
+Forgejo 웹 설치 화면은 **열지 않는다**. `INSTALL_LOCK = false`인 채로 포트가 열려 있으면 먼저 접속한 사람이
+관리자를 차지할 수 있기 때문이다. 대신 최초 설치 때 `postinst`가 다음을 한 번에 처리한다.
+
+1. `forgejo generate secret`으로 `SECRET_KEY`, `JWT_SECRET`, `LFS_JWT_SECRET` 생성
+2. `INSTALL_LOCK = true`인 `app.ini`를 임시 파일(`app.ini.new`)로 렌더링
+3. `forgejo migrate`로 DB 생성, `forgejo admin user create --admin`으로 마법사에서 받은 관리자 계정 생성
+4. 모두 성공했을 때만 `app.ini`로 확정. 중간에 실패하면 임시 파일을 지우므로 다시 설치하면 처음부터 진행된다
+
+`INTERNAL_TOKEN`은 Forgejo가 첫 실행 때 만들어 `app.ini`에 기록한다. `postinst`는 LAN 주소를 `ip route get 1`로
+추정해 `DOMAIN`/`ROOT_URL`에 넣는다. 도메인이나 역방향 프록시를 쓰면 `app.ini`에서 고치고 패키지를 재시작한다.
+
+관리자 비밀번호는 Forgejo CLI에 stdin 입력 옵션이 없어 명령 인자로 넘긴다. 그 명령이 실행되는 짧은 동안 NAS의 로컬 프로세스 목록에서 보일 수 있다.
+
+## 보안 경계
+
+공유 폴더에 쓸 수 있는 사람은 `app.ini`나 저장소의 git hook을 바꿔 패키지 사용자 권한으로 코드를 실행할 수 있다.
+그래서 **전용 공유 폴더**를 쓰고, 접근 권한은 패키지 사용자와 관리자에게만 준다. `postinst`는 `custom/conf`와 `data`를 `chmod 700`으로 만든다.
+다만 DSM 공유 폴더 ACL은 POSIX 모드보다 우선할 수 있으므로 제어판에서 권한을 직접 확인해야 한다.
+방화벽 정의(`.sc`)는 `port_forward="no"`라서 라우터 포트 포워딩 마법사에 제안되지 않는다.
 
 ## 백업
 
@@ -63,4 +79,7 @@
 | `postinst` 시점에 공유 폴더 링크(`/var/packages/<id>/shares/`)가 존재하는지 | 미검증 (DSM 7 resource worker 동작에 의존) |
 | Git Server의 git 경로 `/var/packages/Git/target/bin` | 미검증 (없으면 시작 시 명확한 오류) |
 | `.sc` 파일의 쉼표 구분 다중 포트 표기 | 미검증 (spksrc 관례를 따름) |
+| 마법사 값이 `wizard_*` 환경 변수로 `postinst`에 전달되는지, `password` 항목 표시 | 미검증 (DSM 7 마법사 관례를 따름; 비어 있으면 설치가 명확한 오류로 실패) |
+| `postinst`의 `migrate`·`admin user create` 실제 실행 | 미검증 (명령·옵션은 Forgejo CLI 문서로 확인) |
+| GPG 판정: 종료 코드 0, `GOODSIG` 존재, 만료·폐기·오류 상태 거부, `VALIDSIG` 주 키 지문 일치 | 코드 반영, 실제 서명으로 `make lock --refresh` 재검증 |
 | 로고 라이선스(CC BY-SA 4.0) | 공식 출처 재확인 필요 (`src/icons/ATTRIBUTION.md`) |

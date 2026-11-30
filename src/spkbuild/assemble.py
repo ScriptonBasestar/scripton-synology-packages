@@ -144,7 +144,9 @@ def firewall_sc(ch: Channel) -> bytes:
         f"[{ch.id}]",
         f'title="{title}"',
         f'desc="{ch.displayname}"',
-        'port_forward="yes"',
+        # Never suggest router port forwarding; exposing a forge to the internet is
+        # the administrator's explicit decision.
+        'port_forward="no"',
         f'dst.ports="{ports}/tcp"',
     ]
     return ("\n".join(lines) + "\n").encode("utf-8")

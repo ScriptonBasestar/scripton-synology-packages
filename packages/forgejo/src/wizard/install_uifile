@@ -21,10 +21,59 @@
         ]
       },
       {
-        "desc": "To place the data on another volume, create the shared folder in Control Panel first and enter its name here. Uninstalling the package keeps this folder; reinstalling with the same folder reuses the existing data."
+        "desc": "Use a dedicated folder: anyone with write access to it can change the configuration and repositories, which amounts to running code as the package. Grant access only to administrators."
       },
       {
-        "desc": "After installation open http://&lt;NAS&gt;:@PORT_HTTP@/ to finish setup and create the administrator account. Git over SSH uses port @PORT_SSH@."
+        "desc": "To place the data on another volume, create the shared folder in Control Panel first and enter its name here. Uninstalling the package keeps this folder; reinstalling with the same folder reuses the existing data and configuration."
+      }
+    ]
+  },
+  {
+    "step_title": "@DISPLAYNAME@ administrator",
+    "items": [
+      {
+        "type": "textfield",
+        "desc": "Administrator account created on first installation. Ignored when the folder already contains a configuration.",
+        "subitems": [
+          {
+            "key": "wizard_admin_username",
+            "desc": "Username",
+            "validator": {
+              "allowBlank": false,
+              "regex": {
+                "expr": "/^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$/",
+                "errorText": "Letters, digits, '.', '_' and '-', starting with a letter or digit."
+              }
+            }
+          },
+          {
+            "key": "wizard_admin_email",
+            "desc": "Email",
+            "validator": {
+              "allowBlank": false,
+              "regex": {
+                "expr": "/^[^\\s@]+@[^\\s@]+$/",
+                "errorText": "Enter an email address."
+              }
+            }
+          }
+        ]
+      },
+      {
+        "type": "password",
+        "subitems": [
+          {
+            "key": "wizard_admin_password",
+            "desc": "Password",
+            "validator": {
+              "allowBlank": false,
+              "minLength": 10
+            }
+          }
+        ]
+      },
+      {
+        "desc": "After installation open http://&lt;NAS&gt;:@PORT_HTTP@/ and sign in. Git over SSH uses port @PORT_SSH@."
       }
     ]
   }

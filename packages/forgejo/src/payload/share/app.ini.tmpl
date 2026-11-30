@@ -17,6 +17,7 @@ SSH_DOMAIN = %%DOMAIN%%
 SSH_PORT = @PORT_SSH@
 SSH_LISTEN_PORT = @PORT_SSH@
 LFS_START_SERVER = true
+LFS_JWT_SECRET = %%LFS_JWT_SECRET%%
 
 [repository]
 ROOT = %%WORK_PATH%%/repositories
@@ -33,5 +34,10 @@ MODE = file
 ROOT_PATH = %%WORK_PATH%%/log
 
 [security]
-; The web installer creates secrets and the admin account, then locks itself.
-INSTALL_LOCK = false
+; postinst generated the secrets and the administrator; the web installer stays disabled.
+INSTALL_LOCK = true
+SECRET_KEY = %%SECRET_KEY%%
+MIN_PASSWORD_LENGTH = 10
+
+[oauth2]
+JWT_SECRET = %%JWT_SECRET%%
