@@ -202,6 +202,11 @@ def cmd_update(args: argparse.Namespace) -> int:
                 print(f"{where}: rebuild needed: {d.arch} {d.package} {d.locked} -> {d.offered}")
             if update.drift and args.apply:
                 pkg = apply_revision(pkg, update.channel, update.drift)
+            if update.pending:
+                print(
+                    f"{where}: waiting: {update.current} is replaced only in part "
+                    f"({', '.join(update.pending)}); bundled packages are not checked"
+                )
             if update.major:
                 print(f"{where}: new major {update.major} available (not applied)")
         found.extend(updates)

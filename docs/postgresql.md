@@ -61,6 +61,7 @@ NAS에 SSH로 접속한 계정에서 실행하는 것을 전제로 한다(실행
 | `data`에 18 클러스터가 있음 | 그대로 사용. **마법사 비밀번호는 무시하고 기존 비밀번호가 유지된다** |
 | `data`에 다른 메이저의 클러스터가 있음 | 설치 실패 |
 | `data`에 클러스터가 아닌 파일이 있음 | 설치 실패 |
+| `data`를 패키지 사용자가 읽을 수 없고 비어 있지 않음 | 설치 실패. 안의 내용은 바꾸지 않는다. 소유자·권한을 확인한다 |
 | `data.new`가 남아 있음 (중단된 설치) | 설치 실패. 확인 후 직접 지운다 |
 
 - 기존 클러스터를 재사용할 때도 마법사의 비밀번호 칸은 채워야 설치가 진행된다.
@@ -200,6 +201,7 @@ Postgres, PostgreSQL, Slonik 로고는 PostgreSQL Community Association of Canad
 4. `initdb`의 `--pwfile=/dev/stdin`과 로캘 옵션, `locale -a` 관련 경고
 5. `pg_ctl`·`initdb`가 띄우는 DSM `/bin/sh`가 번들 `LD_LIBRARY_PATH`를 물려받아도 동작하는지
 6. 중지·시작·업그레이드 후, 그리고 같은 폴더로 재설치한 뒤 데이터 유지
-7. aarch64: `ls -l /lib/ld-linux-aarch64.so.1`과 glibc 버전
+7. 재설치한 패키지 사용자가 이전 `data/`의 소유자(UID)와 같은지(다르면 0700인 클러스터를 읽지 못한다)
+8. aarch64: `ls -l /lib/ld-linux-aarch64.so.1`과 glibc 버전
 
 설치를 확인한 아키텍처는 `package.toml`의 `unverified_arches`에서 뺀다.

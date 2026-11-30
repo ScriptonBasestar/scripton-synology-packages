@@ -51,6 +51,9 @@ class ChannelUpdate:
     # Changed bundled packages of the current version (apt); empty when patch is set,
     # because locking the new version resolves every package again.
     drift: tuple[Drift, ...] = ()
+    # Why drift could not be checked: a newer release is only partly published
+    # (apt). Nothing is applied for it; the run waits for the remaining packages.
+    pending: tuple[str, ...] = ()
 
 
 def _version_key(version: str) -> tuple[int, ...]:
@@ -147,8 +150,33 @@ def apt_versions(up: AptUpstream, candidates: dict[str, list[Candidate]]) -> lis
     return sorted(releases, key=_version_key, reverse=True)
 
 
+def superseded(up: AptUpstream, version: str, candidates: dict[str, list[Candidate]]) -> list[str]:
+    """Where a newer release of the same major has already replaced ``version``.
+
+    The suites keep only the newest version of a package, so while a release is
+    partly published some arch can no longer supply the current one. A version
+    that is gone without such a successor is not listed: that stays an error.
+    """
+    found: list[str] = []
+    for arch, offered in candidates.items():
+        for name in up.versioned_packages:
+            releases = {upstream_part(c.version) for c in offered if c.package == name}
+            if version in releases:
+                continue
+            newer = [
+                v
+                for v in releases
+                if _RELEASE_VERSION_RE.fullmatch(v)
+                and _major(v) == _major(version)
+                and _version_key(v) > _version_key(version)
+            ]
+            if newer:
+                found.append(f"{arch} {name} {max(newer, key=_version_key)}")
+    return found
+
+
 def plan_apt(pkg: Package) -> list[ChannelUpdate]:
-    """Like plan, plus drift for the channels that get no new release."""
+    """Like plan, plus drift (or the reason to wait) for channels without a new release."""
     up = pkg.upstream
     if not isinstance(up, AptUpstream):
         raise UpstreamError(f"{pkg.name}: not an apt upstream")
@@ -160,18 +188,23 @@ def plan_apt(pkg: Package) -> list[ChannelUpdate]:
     for ch in pkg.channels.values():
         update = planned.get(ch.name)
         if update is None or update.patch is None:
-            drift: list[Drift] = []
-            for arch in pkg.arches:
-                entries = lock.get(ch.version, {}).get(arch, ())
+            locked = {arch: lock.get(ch.version, {}).get(arch, ()) for arch in pkg.arches}
+            for arch, entries in locked.items():
                 if not entries or entry_problems(pkg, ch.version, arch, entries):
                     raise UpstreamError(
                         f"{pkg.name}: {ch.version}/{arch} lock does not match the manifest; "
                         f"run 'make lock PKG={pkg.name}'"
                     )
-                drift.extend(find_drift(up, ch.version, arch, entries, candidates[arch]))
-            if drift:
+            # A rebuild resolves every arch again, so it is impossible while any
+            # arch has already dropped the current version.
+            pending = superseded(up, ch.version, candidates)
+            drift: list[Drift] = []
+            if not pending:
+                for arch, entries in locked.items():
+                    drift.extend(find_drift(up, ch.version, arch, entries, candidates[arch]))
+            if drift or pending:
                 base = update or ChannelUpdate(pkg.name, ch.name, ch.id, ch.version, None, None)
-                update = replace(base, drift=tuple(drift))
+                update = replace(base, drift=tuple(drift), pending=tuple(pending))
         if update is not None:
             updates.append(update)
     return updates

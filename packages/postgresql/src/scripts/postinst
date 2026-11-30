@@ -16,7 +16,12 @@ fi
 
 if [ -e "${data}" ]; then
     rmdir "${data}" 2>/dev/null || {
-        fail "${data} exists, is not empty and is not a PostgreSQL cluster; move it away and install again"
+        # Without access, the PG_VERSION test above cannot see a kept cluster.
+        if [ -d "${data}" ] && ! ls -A "${data}/." >/dev/null 2>&1; then
+            fail "cannot read ${data}; nothing in it was changed. Check its owner and permissions for the package user and install again"
+        else
+            fail "${data} exists, is not empty and is not a PostgreSQL cluster; move it away and install again"
+        fi
         exit 1
     }
 fi
