@@ -155,7 +155,7 @@ def superseded(up: AptUpstream, version: str, candidates: dict[str, list[Candida
 
     The suites keep only the newest version of a package, so while a release is
     partly published some arch can no longer supply the current one. A version
-    that is gone without such a successor is not listed: that stays an error.
+    that is gone without such a successor, on any arch, is an error.
     """
     found: list[str] = []
     for arch, offered in candidates.items():
@@ -170,8 +170,9 @@ def superseded(up: AptUpstream, version: str, candidates: dict[str, list[Candida
                 and _major(v) == _major(version)
                 and _version_key(v) > _version_key(version)
             ]
-            if newer:
-                found.append(f"{arch} {name} {max(newer, key=_version_key)}")
+            if not newer:
+                raise UpstreamError(f"not published: {name} {version} ({arch})")
+            found.append(f"{arch} {name} {max(newer, key=_version_key)}")
     return found
 
 

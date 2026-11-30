@@ -50,6 +50,10 @@ EOF
   )"
 done <<<"$majors"
 
+# A waiting channel changes nothing and does not fail the run, so show it on the
+# run page: its bundled packages stay unchecked until every arch has caught up.
+jq -r '.[] | select((.pending | length) > 0) | "::warning::\(.package)/\(.channel) waiting for a partly published release: \(.pending | join(", "))"' "$report"
+
 if git diff --quiet -- packages; then
   echo "no updates to apply"
   exit 0
