@@ -74,6 +74,10 @@ class Candidate:
     signed_by: str
 
 
+# ERRSIG is judged separately: an unpinned co-signer legitimately produces it.
+_REJECTING_MULTI_STATUS = frozenset({"BADSIG", "EXPSIG", "EXPKEYSIG", "REVKEYSIG"})
+
+
 def accepted_signers(status: list[list[str]], pinned: frozenset[str]) -> frozenset[str]:
     """Decide which pinned primary keys vouch for a possibly multi-signed file.
 
@@ -96,8 +100,27 @@ def accepted_signers(status: list[list[str]], pinned: frozenset[str]) -> frozens
        fingerprint ([8], "-" or absent when gpg does not know it) is not pinned.
        Any other ERRSIG rejects the file.
     """
-    # TODO(contribution): implement the three rules above (about 10-15 lines).
-    raise UpstreamError("apt signature verdict is not implemented yet (accepted_signers)")
+    good = {f[2] for f in status if f[1] == "GOODSIG" and len(f) > 2}
+    signers: set[str] = set()
+    for index, fields in enumerate(status):
+        keyword = fields[1]
+        line = " ".join(fields[1:])
+        if keyword in _REJECTING_MULTI_STATUS:
+            raise UpstreamError(f"signature rejected: {line}")
+        if keyword == "ERRSIG":
+            missing_key = (
+                len(fields) > 7
+                and fields[7] == "9"
+                and any(f[1:3] == ["NO_PUBKEY", fields[2]] for f in status[index + 1 :])
+            )
+            if not missing_key or (len(fields) > 8 and fields[8] in pinned):
+                raise UpstreamError(f"signature cannot be checked: {line}")
+        pinned_valid = keyword == "VALIDSIG" and len(fields) > 11 and fields[11] in pinned
+        if pinned_valid and any(fields[2].endswith(key_id) for key_id in good):
+            signers.add(fields[11])
+    if not signers:
+        raise UpstreamError("no good signature from a pinned key")
+    return frozenset(signers)
 
 
 def verify_detached_multi(
