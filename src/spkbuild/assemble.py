@@ -24,10 +24,17 @@ import shutil
 import tarfile
 import time
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
-from .manifest import Channel, Package, ReleaseUpstream
+from .deb import DebError, Symlink, read_debs
+from .elf import ElfError, load_problems
+from .manifest import AptUpstream, Channel, Package
 
+# A file to put into package.tgz: path, content (inline, on disk or a link), mode.
+PayloadItem = tuple[str, bytes | Path | Symlink, int]
+
+# Debian's library directory name per DSM arch.
+MULTIARCH = {"x86_64": "x86_64-linux-gnu", "aarch64": "aarch64-linux-gnu"}
 ICON_SIZES = (16, 24, 32, 48, 64, 72, 256)
 TEMPLATE_DIRS = {"scripts": "scripts", "conf": "conf", "wizard": "WIZARD_UIFILES"}
 REQUIRED_SCRIPTS = (
@@ -53,8 +60,9 @@ class BuildResult:
     spk_name: str
 
 
-def template_values(pkg: Package, ch: Channel) -> dict[str, str]:
+def template_values(pkg: Package, ch: Channel, arch: str) -> dict[str, str]:
     values = {
+        "MULTIARCH": MULTIARCH[arch],
         "PKG_ID": ch.id,
         "PKG_NAME": pkg.name,
         "DISPLAYNAME": ch.displayname,
@@ -91,13 +99,13 @@ def _files(directory: Path) -> list[Path]:
     return sorted(p for p in directory.rglob("*") if p.is_file())
 
 
-def render_templates(pkg: Package, ch: Channel) -> dict[str, tuple[bytes, int]]:
+def render_templates(pkg: Package, ch: Channel, arch: str) -> dict[str, tuple[bytes, int]]:
     """Render every template; returns SPK-relative or payload-relative path -> (data, mode).
 
     Payload entries are keyed with a 'payload/' prefix.
     """
     src = pkg.src_dir
-    values = template_values(pkg, ch)
+    values = template_values(pkg, ch, arch)
     rendered: dict[str, tuple[bytes, int]] = {}
 
     scripts_dir = src / "scripts"
@@ -270,6 +278,13 @@ class _DeterministicTar:
         with path.open("rb") as fh:
             self._tar.addfile(info, fh)
 
+    def add_symlink(self, name: str, target: str) -> None:
+        """Store a link that read_debs has already confined to the payload."""
+        self._parents(name)
+        info = self._info(name, tarfile.SYMTYPE, 0o777)
+        info.linkname = target
+        self._tar.addfile(info)
+
 
 def _decompress(artifact: Path, compression: str, dest: Path) -> None:
     if compression == "xz":
@@ -281,12 +296,34 @@ def _decompress(artifact: Path, compression: str, dest: Path) -> None:
         raise AssembleError(f"unsupported compression '{compression}'")
 
 
+def _apt_payload(pkg: Package, up: AptUpstream, arch: str, debs: list[Path]) -> list[PayloadItem]:
+    """Merge the locked .debs and refuse a payload that could not load on the NAS."""
+    # The package scripts put exactly these directories on LD_LIBRARY_PATH.
+    library_dirs = {f"usr/lib/{MULTIARCH[arch]}", f"lib/{MULTIARCH[arch]}"}
+    try:
+        members = read_debs(debs, up.payload)
+        bundled = {
+            PurePosixPath(path).name
+            for path in members
+            if str(PurePosixPath(path).parent) in library_dirs
+        }
+        files = {p: m.content for p, m in members.items() if isinstance(m.content, bytes)}
+        problems = load_problems(files, bundled, arch, up.host_libs, up.host_glibc)
+    except (DebError, ElfError) as exc:
+        raise AssembleError(f"{pkg.name}/{arch}: {exc}") from exc
+    if problems:
+        raise AssembleError(
+            f"{pkg.name}/{arch}: the payload cannot load on DSM:\n  " + "\n  ".join(problems)
+        )
+    return [(path, member.content, member.mode) for path, member in sorted(members.items())]
+
+
 def _upstream_payload(
-    pkg: Package, artifacts: list[Path], work: Path
-) -> list[tuple[str, bytes | Path, int]]:
+    pkg: Package, arch: str, artifacts: list[Path], work: Path
+) -> list[PayloadItem]:
     up = pkg.upstream
-    if not isinstance(up, ReleaseUpstream):
-        raise AssembleError(f"{pkg.name}: assembling apt upstreams is not implemented yet")
+    if isinstance(up, AptUpstream):
+        return _apt_payload(pkg, up, arch, artifacts)
     (artifact,) = artifacts
     binary = work / "upstream-binary"
     _decompress(artifact, up.compression, binary)
@@ -297,7 +334,7 @@ def _build_package_tgz(
     pkg: Package,
     ch: Channel,
     rendered: dict[str, tuple[bytes, int]],
-    upstream_payload: list[tuple[str, bytes | Path, int]],
+    upstream_payload: list[PayloadItem],
     dest: Path,
     epoch: int,
 ) -> int:
@@ -319,6 +356,10 @@ def _build_package_tgz(
     duplicates = sorted({n for n in names if names.count(n) > 1})
     if duplicates:
         raise AssembleError(f"payload path collision: {', '.join(duplicates)}")
+    links = {name for name, content, _ in payload if isinstance(content, Symlink)}
+    shadowed = [n for n in names if any(str(p) in links for p in PurePosixPath(n).parents)]
+    if shadowed:
+        raise AssembleError(f"payload paths below a symlink: {', '.join(sorted(shadowed))}")
 
     total = 0
     with (
@@ -331,6 +372,8 @@ def _build_package_tgz(
             if isinstance(content, Path):
                 writer.add_file(name, content, mode)
                 total += content.stat().st_size
+            elif isinstance(content, Symlink):
+                writer.add_symlink(name, content.target)
             else:
                 writer.add_bytes(name, content, mode)
                 total += len(content)
@@ -364,7 +407,7 @@ def build_spk(
     if not pkg.license_path.is_file():
         raise AssembleError(f"{pkg.license_path}: upstream license text is required")
 
-    rendered = render_templates(pkg, ch)
+    rendered = render_templates(pkg, ch, arch)
     icons = icon_paths(pkg)
 
     work = work_dir / ch.id / arch
@@ -372,7 +415,7 @@ def build_spk(
         shutil.rmtree(work)
     work.mkdir(parents=True)
 
-    upstream_payload = _upstream_payload(pkg, artifacts, work)
+    upstream_payload = _upstream_payload(pkg, arch, artifacts, work)
     package_tgz = work / "package.tgz"
     extract_bytes = _build_package_tgz(pkg, ch, rendered, upstream_payload, package_tgz, epoch)
     info = info_file(pkg, ch, arch, md5_file(package_tgz), -(-extract_bytes // 1024), epoch)

@@ -85,7 +85,8 @@ def _check(repo_root: Path) -> list[str]:
                     problems.append(f"{owner}: port {port} already used by {seen_ports[port]}")
                 seen_ports[port] = owner
             try:
-                render_templates(pkg, ch)
+                for arch in pkg.arches:
+                    render_templates(pkg, ch, arch)
             except AssembleError as exc:
                 problems.append(str(exc))
     return problems
