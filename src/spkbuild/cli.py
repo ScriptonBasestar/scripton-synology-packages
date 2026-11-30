@@ -15,10 +15,10 @@ from .assemble import (
     build_spk,
     icon_paths,
     render_templates,
-    spk_filename,
 )
 from .catalog import write_catalog
 from .manifest import AptUpstream, ManifestError, Package, discover_packages, find_package
+from .notes import release_notes
 from .updates import (
     apply_revision,
     apply_version,
@@ -33,7 +33,6 @@ from .upstream import (
     lock_problems,
     lock_release_package,
     read_lock,
-    sha256_file,
 )
 
 _ERRORS = (ManifestError, UpstreamError, AssembleError)
@@ -217,66 +216,11 @@ def cmd_update(args: argparse.Namespace) -> int:
     return 0
 
 
-# Human-facing release notes are Korean (repository documentation language).
-_ARCH_LABELS = {"x86_64": "Intel/AMD 64비트", "aarch64": "ARM 64비트"}
-
-
 def cmd_release_notes(args: argparse.Namespace) -> int:
-    repo_root = _repo_root()
-    pkg = find_package(repo_root, args.package)
+    pkg = find_package(_repo_root(), args.package)
     if args.channel not in pkg.channels:
         raise ManifestError(f"{pkg.name}: unknown channel '{args.channel}' {sorted(pkg.channels)}")
-    ch = pkg.channels[args.channel]
-    dist = Path(args.dist).resolve()
-    lock = read_lock(pkg).get(ch.version, {})
-    spks = {arch: dist / spk_filename(pkg, ch, arch) for arch in pkg.arches}
-    for arch, path in spks.items():
-        if not path.is_file():
-            raise AssembleError(f"{path}: not built (run 'make build PKG={pkg.name}')")
-        if arch not in lock:
-            raise UpstreamError(f"{pkg.name}: {ch.version}/{arch} is not locked")
-
-    lines = [
-        f"## {ch.displayname} {ch.spk_version} (`{ch.id}`)",
-        "",
-        ch.changelog,
-        "",
-        "### 어떤 파일을 받나요",
-        "",
-        "NAS에 SSH로 접속해 `uname -m` 결과와 같은 아키텍처를 고릅니다.",
-        "",
-        "| `uname -m` | CPU | 파일 |",
-        "| --- | --- | --- |",
-    ]
-    lines += [f"| `{a}` | {_ARCH_LABELS[a]} | `{p.name}` |" for a, p in spks.items()]
-    lines += [
-        "",
-        "그 밖의 아키텍처(32비트 ARM `armv7l` 등)는 지원하지 않습니다.",
-        f"DSM {pkg.os_min_ver} 이상, 패키지 센터 → 수동 설치.",
-        "",
-        "### 업스트림",
-        "",
-        f"- 소스 코드 ({pkg.license}): {pkg.upstream.source(ch.version)}",
-        "- 서명 검증을 거쳐 고정된 업스트림 바이너리:",
-        "",
-        "| 아키텍처 | 파일 | SHA-256 | 서명 키 |",
-        "| --- | --- | --- | --- |",
-    ]
-    for arch in pkg.arches:
-        lines += [
-            f"| `{arch}` | [{e.asset}]({e.url}) | `{e.sha256}` | `{e.signed_by}` |"
-            for e in lock[arch]
-        ]
-    lines += ["", "### SPK SHA-256", "", "```"]
-    lines += [f"{sha256_file(p)}  {p.name}" for p in spks.values()]
-    lines += [
-        "```",
-        "",
-        "같은 커밋에서 아래 명령으로 빌드하면 바이트까지 같은 파일이 나옵니다.",
-        "",
-        f"`make build PKG={pkg.name} CHANNEL={ch.name}`",
-    ]
-    print("\n".join(lines))
+    print(release_notes(pkg, pkg.channels[args.channel], Path(args.dist).resolve()))
     return 0
 
 

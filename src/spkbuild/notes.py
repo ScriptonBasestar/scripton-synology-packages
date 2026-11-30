@@ -1,0 +1,132 @@
+"""Markdown release notes for the built SPKs of one channel."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from urllib.parse import quote
+
+from .assemble import AssembleError, spk_filename
+from .manifest import AptUpstream, Channel, Package
+from .upstream import LockEntry, UpstreamError, read_lock, sha256_file
+
+# Human-facing release notes are Korean (repository documentation language).
+_ARCH_LABELS = {"x86_64": "Intel/AMD 64비트", "aarch64": "ARM 64비트"}
+
+
+def _release_artifacts(pkg: Package, ch: Channel, lock: dict[str, tuple]) -> list[str]:
+    lines = [
+        "### 업스트림",
+        "",
+        f"- 소스 코드 ({pkg.license}): {pkg.upstream.source(ch.version)}",
+        "- 서명 검증을 거쳐 고정된 업스트림 바이너리:",
+        "",
+        "| 아키텍처 | 파일 | SHA-256 | 서명 키 |",
+        "| --- | --- | --- | --- |",
+    ]
+    for arch in pkg.arches:
+        lines += [
+            f"| `{arch}` | [{e.asset}]({e.url}) | `{e.sha256}` | `{e.signed_by}` |"
+            for e in lock[arch]
+        ]
+    return lines
+
+
+def _source_link(up: AptUpstream, entry: LockEntry) -> str:
+    origin = entry.apt
+    source = up.sources[origin.repository]
+    pool_dir = entry.url.removeprefix(source.url + "/").rsplit("/", 1)[0]
+    return source.source_page.format(
+        source=origin.source,
+        source_version=quote(origin.source_version, safe="+~"),
+        pool_dir=pool_dir,
+    )
+
+
+def _apt_artifacts(pkg: Package, ch: Channel, lock: dict[str, tuple]) -> list[str]:
+    up = pkg.upstream
+    lines = [
+        "### 업스트림",
+        "",
+        f"- {pkg.license} 소스 코드: {up.source(ch.version)}",
+        "- 이 SPK는 아래 Debian 패키지를 다시 포장한 것입니다. 저장소 서명(`Release.gpg`)을",
+        "  고정한 키로 검증하고, 서명된 색인의 SHA-256과 일치하는 파일만 씁니다.",
+        "- 동봉한 패키지는 각자의 라이선스를 따릅니다(GPL·LGPL 포함). 라이선스 전문은 SPK 안",
+        "  `usr/share/doc/<패키지>/copyright`에 있고, 대응 소스 코드는 아래 표에 있습니다.",
+    ]
+    for arch in pkg.arches:
+        lines += [
+            "",
+            f"<details><summary><code>{arch}</code> 구성 패키지 {len(lock[arch])}개</summary>",
+            "",
+            "| 패키지 | 버전 | 저장소 | SHA-256 | 서명 키 |",
+            "| --- | --- | --- | --- | --- |",
+        ]
+        lines += [
+            f"| [{e.apt.package}]({e.url}) | `{e.apt.deb_version}` | {e.apt.repository} "
+            f"| `{e.sha256}` | `{e.signed_by}` |"
+            for e in lock[arch]
+        ]
+        lines += ["", "</details>"]
+
+    # One row per source package; arches share them unless their versions differ.
+    sources = {
+        (e.apt.source, e.apt.source_version, _source_link(up, e))
+        for arch in pkg.arches
+        for e in lock[arch]
+    }
+    lines += [
+        "",
+        f"<details><summary>대응 소스 패키지 {len(sources)}개</summary>",
+        "",
+        "| 소스 패키지 | 버전 | 위치 |",
+        "| --- | --- | --- |",
+    ]
+    lines += [f"| {name} | `{version}` | <{link}> |" for name, version, link in sorted(sources)]
+    lines += ["", "</details>"]
+    return lines
+
+
+def release_notes(pkg: Package, ch: Channel, dist: Path) -> str:
+    """Notes for the SPKs of ch in dist, which must all be built and locked."""
+    lock = read_lock(pkg).get(ch.version, {})
+    spks = {arch: dist / spk_filename(pkg, ch, arch) for arch in pkg.arches}
+    for arch, path in spks.items():
+        if not path.is_file():
+            raise AssembleError(f"{path}: not built (run 'make build PKG={pkg.name}')")
+        if arch not in lock:
+            raise UpstreamError(f"{pkg.name}: {ch.version}/{arch} is not locked")
+
+    lines = [
+        f"## {ch.displayname} {ch.spk_version} (`{ch.id}`)",
+        "",
+        ch.changelog,
+        "",
+        "### 어떤 파일을 받나요",
+        "",
+        "NAS에 SSH로 접속해 `uname -m` 결과와 같은 아키텍처를 고릅니다.",
+        "",
+        "| `uname -m` | CPU | 파일 |",
+        "| --- | --- | --- |",
+    ]
+    lines += [f"| `{a}` | {_ARCH_LABELS[a]} | `{p.name}` |" for a, p in spks.items()]
+    lines += [
+        "",
+        "그 밖의 아키텍처(32비트 ARM `armv7l` 등)는 지원하지 않습니다.",
+        f"DSM {pkg.os_min_ver} 이상, 패키지 센터 → 수동 설치.",
+        "",
+    ]
+    if pkg.unverified_arches:
+        names = ", ".join(f"`{arch}`" for arch in pkg.unverified_arches)
+        lines += [f"**실장비 미검증:** {names} 파일은 실제 NAS에 설치해 확인하지 않았습니다.", ""]
+    artifacts = _apt_artifacts if isinstance(pkg.upstream, AptUpstream) else _release_artifacts
+    lines += artifacts(pkg, ch, lock)
+    lines += ["", "### SPK SHA-256", "", "```"]
+    lines += [f"{sha256_file(p)}  {p.name}" for p in spks.values()]
+    lines += [
+        "```",
+        "",
+        "같은 커밋에서 아래 명령으로 빌드하면 바이트까지 같은 파일이 나옵니다.",
+        "",
+        f"`make build PKG={pkg.name} CHANNEL={ch.name}`",
+    ]
+    return "\n".join(lines)
