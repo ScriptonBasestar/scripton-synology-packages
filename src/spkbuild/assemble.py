@@ -25,7 +25,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from .manifest import Channel, Package
+from .manifest import Channel, Package, ReleaseUpstream
 
 ICON_SIZES = (16, 24, 32, 48, 64, 72, 256)
 TEMPLATE_DIRS = {"scripts": "scripts", "conf": "conf", "wizard": "WIZARD_UIFILES"}
@@ -59,8 +59,9 @@ def template_values(pkg: Package, ch: Channel) -> dict[str, str]:
         "DISPLAYNAME": ch.displayname,
         "UPSTREAM_VERSION": ch.version,
         "SPK_VERSION": ch.spk_version,
-        "ADMIN_PORT": str(ch.ports[ch.admin_port]),
     }
+    if ch.admin_port is not None:
+        values["ADMIN_PORT"] = str(ch.ports[ch.admin_port])
     values.update({f"PORT_{name.upper()}": str(port) for name, port in ch.ports.items()})
     clashes = sorted(set(values) & set(ch.vars))
     if clashes:
@@ -153,6 +154,8 @@ def firewall_sc(ch: Channel) -> bytes:
 
 
 def dsm_ui_config(pkg: Package, ch: Channel) -> bytes:
+    if ch.admin_port is None:
+        raise AssembleError(f"{pkg.name}/{ch.name}: a DSM shortcut needs admin_port")
     config = {
         ".url": {
             f"com.scripton.packages.{ch.id}": {
@@ -193,11 +196,16 @@ def info_file(
         ("startable", "yes"),
         ("ctl_stop", "yes"),
         ("thirdparty", "yes"),
-        ("dsmuidir", _DSM_UI_DIR),
-        ("dsmappname", f"com.scripton.packages.{ch.id}"),
-        ("adminport", str(ch.ports[ch.admin_port])),
-        ("adminprotocol", "http"),
-        ("adminurl", "/"),
+    ]
+    if ch.admin_port is not None:
+        fields += [
+            ("dsmuidir", _DSM_UI_DIR),
+            ("dsmappname", f"com.scripton.packages.{ch.id}"),
+            ("adminport", str(ch.ports[ch.admin_port])),
+            ("adminprotocol", "http"),
+            ("adminurl", "/"),
+        ]
+    fields += [
         ("checksum", checksum),
         ("extractsize", str(extractsize_kb)),
         ("create_time", time.strftime("%Y%m%d-%H:%M:%S", time.gmtime(epoch))),
@@ -254,22 +262,35 @@ def _decompress(artifact: Path, compression: str, dest: Path) -> None:
         raise AssembleError(f"unsupported compression '{compression}'")
 
 
+def _upstream_payload(
+    pkg: Package, artifacts: list[Path], work: Path
+) -> list[tuple[str, bytes | Path, int]]:
+    up = pkg.upstream
+    if not isinstance(up, ReleaseUpstream):
+        raise AssembleError(f"{pkg.name}: assembling apt upstreams is not implemented yet")
+    (artifact,) = artifacts
+    binary = work / "upstream-binary"
+    _decompress(artifact, up.compression, binary)
+    return [(up.install_as, binary, 0o755)]
+
+
 def _build_package_tgz(
     pkg: Package,
     ch: Channel,
     rendered: dict[str, tuple[bytes, int]],
-    binary: Path,
+    upstream_payload: list[tuple[str, bytes | Path, int]],
     dest: Path,
     epoch: int,
 ) -> int:
     """Write package.tgz; return the uncompressed payload size in bytes."""
-    payload: list[tuple[str, bytes | Path, int]] = [(pkg.upstream.install_as, binary, 0o755)]
+    payload = list(upstream_payload)
     payload += [
         (name.removeprefix("payload/"), data, mode)
         for name, (data, mode) in sorted(rendered.items())
         if name.startswith("payload/")
     ]
-    payload.append((f"{_DSM_UI_DIR}/config", dsm_ui_config(pkg, ch), 0o644))
+    if ch.admin_port is not None:
+        payload.append((f"{_DSM_UI_DIR}/config", dsm_ui_config(pkg, ch), 0o644))
     payload.append((f"{_DSM_UI_DIR}/{ch.id}.sc", firewall_sc(ch), 0o644))
     for size, icon in icon_paths(pkg).items():
         payload.append((f"{_DSM_UI_DIR}/images/{ch.id}-{size}.png", icon, 0o644))
@@ -313,7 +334,7 @@ def build_spk(
     pkg: Package,
     ch: Channel,
     arch: str,
-    artifact: Path,
+    artifacts: list[Path],
     work_dir: Path,
     out_dir: Path,
     epoch: int,
@@ -331,10 +352,9 @@ def build_spk(
         shutil.rmtree(work)
     work.mkdir(parents=True)
 
-    binary = work / "upstream-binary"
-    _decompress(artifact, pkg.upstream.compression, binary)
+    upstream_payload = _upstream_payload(pkg, artifacts, work)
     package_tgz = work / "package.tgz"
-    extract_bytes = _build_package_tgz(pkg, ch, rendered, binary, package_tgz, epoch)
+    extract_bytes = _build_package_tgz(pkg, ch, rendered, upstream_payload, package_tgz, epoch)
     info = info_file(pkg, ch, arch, md5_file(package_tgz), -(-extract_bytes // 1024), epoch)
 
     out_dir.mkdir(parents=True, exist_ok=True)

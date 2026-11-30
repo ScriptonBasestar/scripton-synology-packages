@@ -15,6 +15,7 @@ from typing import Any
 SCHEMA_VERSION = 1
 SUPPORTED_ARCHES = ("x86_64", "aarch64")
 SUPPORTED_COMPRESSION = ("xz", "none")
+SUPPORTED_UPSTREAM_KINDS = ("release", "apt")
 # How a channel follows upstream: "latest" also reports newer major versions,
 # "major" stays on its major line silently (e.g. an LTS line).
 SUPPORTED_TRACKS = ("latest", "major")
@@ -26,6 +27,10 @@ _DSM_VERSION_RE = re.compile(r"^\d+\.\d+-\d+$")
 _PORT_NAME_RE = re.compile(r"^[a-z][a-z0-9]*$")
 _VAR_NAME_RE = re.compile(r"^[A-Z][A-Z0-9_]*$")
 _FPR_RE = re.compile(r"^[0-9A-F]{40}$")
+_DEB_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9+.-]+$")
+_GLIBC_VERSION_RE = re.compile(r"^\d+\.\d+$")
+_HTTPS_RE = re.compile(r"^https://[^\s]+$")
+_ARCHIVE_FIELDS = ("{filename}", "{sha1}")
 # INFO values are written as key="value"; these characters would break the format.
 _INFO_UNSAFE_RE = re.compile(r'["\n\r\\]')
 
@@ -35,7 +40,9 @@ class ManifestError(Exception):
 
 
 @dataclass(frozen=True)
-class Upstream:
+class ReleaseUpstream:
+    """One signed binary per arch, published as a versioned release."""
+
     url: str
     compression: str
     signature_suffix: str
@@ -59,6 +66,65 @@ class Upstream:
 
 
 @dataclass(frozen=True)
+class SigningKey:
+    fpr: str
+    url: str
+
+
+@dataclass(frozen=True)
+class AptSource:
+    """One apt repository: where it lives and which primary keys may sign it."""
+
+    name: str
+    url: str
+    suites: tuple[str, ...]
+    component: str
+    signing_keys: tuple[SigningKey, ...]
+    # Durable download fallback for pool files the repository later drops.
+    archive_url: str
+
+    @property
+    def pinned_fprs(self) -> frozenset[str]:
+        return frozenset(key.fpr for key in self.signing_keys)
+
+
+@dataclass(frozen=True)
+class AptUpstream:
+    """An explicit set of Debian packages pinned through signed repository metadata."""
+
+    sources: dict[str, AptSource]
+    # Packages whose upstream version must equal the channel version; the first
+    # one also defines which upstream releases exist.
+    versioned_source: str
+    versioned_packages: tuple[str, ...]
+    # Shared libraries and data: the highest version across these sources.
+    library_sources: tuple[str, ...]
+    library_packages: tuple[str, ...]
+    arch_map: dict[str, str]
+    # DSM provides these; every other needed library must be in the payload.
+    host_glibc: str
+    host_libs: tuple[str, ...]
+    # Glob patterns (``*`` stays within one path segment, ``**`` does not).
+    payload: tuple[str, ...]
+    source_url: str
+
+    @property
+    def package_names(self) -> tuple[str, ...]:
+        return self.versioned_packages + self.library_packages
+
+    def allowed_sources(self, package: str) -> tuple[str, ...]:
+        if package in self.versioned_packages:
+            return (self.versioned_source,)
+        return self.library_sources
+
+    def source(self, version: str) -> str:
+        return self.source_url.format(version=version)
+
+
+Upstream = ReleaseUpstream | AptUpstream
+
+
+@dataclass(frozen=True)
 class Channel:
     name: str
     id: str
@@ -67,7 +133,7 @@ class Channel:
     revision: int
     track: str
     changelog: str
-    admin_port: str
+    admin_port: str | None  # None: no web UI, so no DSM shortcut
     ports: dict[str, int]
     vars: dict[str, str]
 
@@ -150,6 +216,22 @@ class _Table:
     def get_table(self, key: str) -> _Table:
         return _Table(self._get(key, dict, required=True), f"{self._ctx}.{key}")
 
+    def get_str_list(self, key: str, pattern: re.Pattern[str] | None = None) -> tuple[str, ...]:
+        values = self.get_list(key)
+        if not values or not all(isinstance(v, str) and v for v in values):
+            raise ManifestError(f"{self._ctx}.{key}: expected a non-empty list of strings")
+        if len(set(values)) != len(values):
+            raise ManifestError(f"{self._ctx}.{key}: must not contain duplicates")
+        for value in values:
+            if pattern is not None and not pattern.fullmatch(value):
+                raise ManifestError(
+                    f"{self._ctx}.{key}: '{value}' does not match {pattern.pattern}"
+                )
+        return tuple(values)
+
+    def has(self, key: str) -> bool:
+        return key in self._data
+
     def raw(self) -> dict[str, Any]:
         return self._data
 
@@ -166,6 +248,96 @@ def _info_safe(value: str, ctx: str) -> str:
 
 
 def _parse_upstream(t: _Table, arches: tuple[str, ...]) -> Upstream:
+    kind = t.get_str("kind")
+    if kind not in SUPPORTED_UPSTREAM_KINDS:
+        raise ManifestError(f"{t._ctx}.kind: must be one of {SUPPORTED_UPSTREAM_KINDS}")
+    if kind == "apt":
+        return _parse_apt_upstream(t, arches)
+    return _parse_release_upstream(t, arches)
+
+
+def _parse_apt_source(name: str, t: _Table) -> AptSource:
+    if not _NAME_RE.fullmatch(name):
+        raise ManifestError(f"{t._ctx}: invalid source name '{name}'")
+    keys: list[SigningKey] = []
+    for index, raw in enumerate(t.get_list("signing_keys")):
+        key_t = _Table(raw, f"{t._ctx}.signing_keys[{index}]")
+        keys.append(
+            SigningKey(fpr=key_t.get_str("fpr", _FPR_RE), url=key_t.get_str("url", _HTTPS_RE))
+        )
+        key_t.finish()
+    if not keys:
+        raise ManifestError(f"{t._ctx}.signing_keys: at least one key is required")
+    archive_url = t.get_str("archive_url", _HTTPS_RE)
+    placeholders = re.findall(r"\{[^{}]*\}", archive_url)
+    if not placeholders or any(p not in _ARCHIVE_FIELDS for p in placeholders):
+        raise ManifestError(f"{t._ctx}.archive_url: must use only {_ARCHIVE_FIELDS}")
+    source = AptSource(
+        name=name,
+        url=t.get_str("url", _HTTPS_RE).rstrip("/"),
+        suites=t.get_str_list("suites", _NAME_RE),
+        component=t.get_str("component", _NAME_RE),
+        signing_keys=tuple(keys),
+        archive_url=archive_url,
+    )
+    t.finish()
+    return source
+
+
+def _parse_apt_upstream(t: _Table, arches: tuple[str, ...]) -> AptUpstream:
+    sources_t = t.get_table("sources")
+    sources = {
+        name: _parse_apt_source(name, sources_t.get_table(name)) for name in list(sources_t.raw())
+    }
+    sources_t.finish()
+
+    select_t = t.get_table("select")
+    versioned_t = select_t.get_table("versioned")
+    versioned_source = versioned_t.get_str("source")
+    versioned = versioned_t.get_str_list("packages", _DEB_NAME_RE)
+    versioned_t.finish()
+    libraries_t = select_t.get_table("libraries")
+    library_sources = libraries_t.get_str_list("sources")
+    libraries = libraries_t.get_str_list("packages", _DEB_NAME_RE)
+    libraries_t.finish()
+    select_t.finish()
+    unknown = sorted({versioned_source, *library_sources} - set(sources))
+    if unknown:
+        raise ManifestError(f"{select_t._ctx}: unknown source(s) {', '.join(unknown)}")
+    unused = sorted(set(sources) - {versioned_source, *library_sources})
+    if unused:
+        raise ManifestError(f"{sources_t._ctx}: unused source(s) {', '.join(unused)}")
+    overlap = sorted(set(versioned) & set(libraries))
+    if overlap:
+        raise ManifestError(f"{select_t._ctx}: selected twice: {', '.join(overlap)}")
+
+    arch_t = t.get_table("arch_map")
+    arch_map = {arch: arch_t.get_str(arch, _NAME_RE) for arch in arches}
+    arch_t.finish()
+    payload = t.get_str_list("payload")
+    for pattern in payload:
+        if pattern.startswith("/") or ".." in pattern.split("/"):
+            raise ManifestError(f"{t._ctx}.payload: '{pattern}' must be a relative path pattern")
+    source_url = t.get_str("source_url", _HTTPS_RE)
+    if "{version}" not in source_url:
+        raise ManifestError(f"{t._ctx}.source_url: must contain {{version}}")
+    upstream = AptUpstream(
+        sources=sources,
+        versioned_source=versioned_source,
+        versioned_packages=versioned,
+        library_sources=library_sources,
+        library_packages=libraries,
+        arch_map=arch_map,
+        host_glibc=t.get_str("host_glibc", _GLIBC_VERSION_RE),
+        host_libs=t.get_str_list("host_libs"),
+        payload=payload,
+        source_url=source_url,
+    )
+    t.finish()
+    return upstream
+
+
+def _parse_release_upstream(t: _Table, arches: tuple[str, ...]) -> ReleaseUpstream:
     compression = t.get_str("compression")
     if compression not in SUPPORTED_COMPRESSION:
         raise ManifestError(f"{t._ctx}.compression: must be one of {SUPPORTED_COMPRESSION}")
@@ -187,7 +359,7 @@ def _parse_upstream(t: _Table, arches: tuple[str, ...]) -> Upstream:
     install_as = t.get_str("install_as")
     if install_as.startswith("/") or ".." in Path(install_as).parts:
         raise ManifestError(f"{t._ctx}.install_as: must be a relative path inside the payload")
-    upstream = Upstream(
+    upstream = ReleaseUpstream(
         url=url,
         compression=compression,
         signature_suffix=t.get_str("signature_suffix"),
@@ -219,8 +391,8 @@ def _parse_channel(name: str, t: _Table) -> Channel:
     if not ports:
         raise ManifestError(f"{ports_t._ctx}: at least one port is required")
 
-    admin_port = t.get_str("admin_port")
-    if admin_port not in ports:
+    admin_port = t.get_str("admin_port") if t.has("admin_port") else None
+    if admin_port is not None and admin_port not in ports:
         raise ManifestError(f"{t._ctx}.admin_port: '{admin_port}' is not a declared port")
 
     vars_t = t.get_table("vars")

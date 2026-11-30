@@ -9,6 +9,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+from .apt import lock_apt_package
 from .assemble import (
     AssembleError,
     build_spk,
@@ -18,13 +19,13 @@ from .assemble import (
     spk_filename,
 )
 from .catalog import write_catalog
-from .manifest import ManifestError, Package, discover_packages, find_package
+from .manifest import AptUpstream, ManifestError, Package, discover_packages, find_package
 from .updates import apply_version, plan, release_versions, write_report
 from .upstream import (
     UpstreamError,
     fetch_locked,
-    lock_package,
     lock_problems,
+    lock_release_package,
     read_lock,
     sha256_file,
 )
@@ -143,7 +144,8 @@ def cmd_lock(args: argparse.Namespace) -> int:
     repo_root = _repo_root()
     for pkg in _selected(repo_root, args.package):
         cache = repo_root / "build" / "cache" / pkg.name
-        changes = lock_package(pkg, cache, refresh=args.refresh)
+        locker = lock_apt_package if isinstance(pkg.upstream, AptUpstream) else lock_release_package
+        changes = locker(pkg, cache, refresh=args.refresh)
         for change in changes or ["already up to date"]:
             print(f"{pkg.name}: {change}")
     return 0
@@ -165,9 +167,9 @@ def cmd_build(args: argparse.Namespace) -> int:
 
     for ch in channels:
         for arch in arches:
-            artifact = fetch_locked(pkg, ch.version, arch, cache)
+            artifacts = fetch_locked(pkg, ch.version, arch, cache)
             result = build_spk(
-                pkg, ch, arch, artifact, repo_root / "build" / "work", out_dir, epoch
+                pkg, ch, arch, artifacts, repo_root / "build" / "work", out_dir, epoch
             )
             print(f"built {result.path}")
     return 0
@@ -242,10 +244,10 @@ def cmd_release_notes(args: argparse.Namespace) -> int:
         "| --- | --- | --- | --- |",
     ]
     for arch in pkg.arches:
-        entry = lock[arch]
-        lines.append(
-            f"| `{arch}` | [{entry.asset}]({entry.url}) | `{entry.sha256}` | `{entry.signed_by}` |"
-        )
+        lines += [
+            f"| `{arch}` | [{e.asset}]({e.url}) | `{e.sha256}` | `{e.signed_by}` |"
+            for e in lock[arch]
+        ]
     lines += ["", "### SPK SHA-256", "", "```"]
     lines += [f"{sha256_file(p)}  {p.name}" for p in spks.values()]
     lines += [

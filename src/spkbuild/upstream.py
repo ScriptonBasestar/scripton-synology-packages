@@ -1,11 +1,12 @@
-"""Fetch upstream release artifacts, verify them and maintain the lock file.
+"""Maintain the lock file, fetch locked artifacts and lock release upstreams.
 
 Trust model:
-- ``lock`` downloads each artifact, verifies its OpenPGP signature against the
-  pinned *primary* key fingerprint, cross-checks the upstream checksum file and
-  records the SHA-256 in ``upstream.lock.json``.
+- ``lock`` verifies each artifact against pinned *primary* key fingerprints and
+  records its SHA-256 in ``upstream.lock.json``. A release upstream signs every
+  artifact (checked here, with the upstream checksum file as a cross-check); an
+  apt upstream signs repository metadata (checked in ``apt``).
 - ``build`` only accepts an artifact whose SHA-256 matches the lock entry, so
-  builds are reproducible and need no network trust beyond the pinned hash.
+  builds are reproducible and every download location stays untrusted.
 """
 
 from __future__ import annotations
@@ -18,12 +19,15 @@ import tempfile
 import urllib.request
 from collections.abc import Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from .manifest import Package
+from .debversion import upstream_part
+from .manifest import AptUpstream, Package, ReleaseUpstream
 
-LOCK_SCHEMA = 1
+LOCK_SCHEMA = 2
+# Schema 1 (one entry per version and arch) is read only by ``lock``, to migrate it.
+_MIGRATABLE_SCHEMA = 1
 _CHUNK = 1 << 20
 _TIMEOUT_SECONDS = 120
 _USER_AGENT = "spkbuild (scripton-synology-packages)"
@@ -34,22 +38,51 @@ class UpstreamError(Exception):
 
 
 @dataclass(frozen=True)
+class AptOrigin:
+    """Where a locked .deb came from, for re-fetching, review and release notes."""
+
+    repository: str  # source name in the manifest
+    package: str
+    deb_version: str
+    source: str  # Debian source package
+    source_version: str
+    archive_url: str
+
+
+@dataclass(frozen=True)
 class LockEntry:
     asset: str
     url: str
     sha256: str
+    # Primary-verified signer fingerprint(s), comma separated.
     signed_by: str
+    apt: AptOrigin | None = None
 
     def to_json(self) -> dict[str, str]:
-        return {
+        data = {
             "asset": self.asset,
             "url": self.url,
             "sha256": self.sha256,
             "signed_by": self.signed_by,
         }
+        if self.apt is not None:
+            data.update(asdict(self.apt))
+        return data
+
+    @classmethod
+    def from_json(cls, data: dict[str, str]) -> LockEntry:
+        common = {"asset", "url", "sha256", "signed_by"}
+        if not all(isinstance(value, str) and value for value in data.values()):
+            raise ValueError("lock entry values must be non-empty strings")
+        origin = {key: value for key, value in data.items() if key not in common}
+        # Both constructors reject unknown and missing keys with TypeError.
+        return cls(
+            **{key: value for key, value in data.items() if key in common},
+            apt=AptOrigin(**origin) if origin else None,
+        )
 
 
-Lock = dict[str, dict[str, LockEntry]]  # version -> arch -> entry
+Lock = dict[str, dict[str, tuple[LockEntry, ...]]]  # version -> arch -> entries
 
 
 def download(url: str, dest: Path) -> None:
@@ -77,18 +110,30 @@ def sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
-def read_lock(pkg: Package) -> Lock:
+def read_lock(pkg: Package, *, migrate: bool = False) -> Lock:
+    """Load the lock file. Only ``lock`` passes migrate=True to accept schema 1."""
     if not pkg.lock_path.exists():
         return {}
     try:
         data = json.loads(pkg.lock_path.read_text(encoding="utf-8"))
-        if data.get("schema") != LOCK_SCHEMA:
-            raise UpstreamError(f"{pkg.lock_path}: unsupported schema (expected {LOCK_SCHEMA})")
-        return {
-            version: {arch: LockEntry(**entry) for arch, entry in arches.items()}
-            for version, arches in data["artifacts"].items()
-        }
-    except (KeyError, TypeError, ValueError) as exc:
+        schema = data.get("schema")
+        accepted = (LOCK_SCHEMA, _MIGRATABLE_SCHEMA) if migrate else (LOCK_SCHEMA,)
+        if schema not in accepted:
+            raise UpstreamError(
+                f"{pkg.lock_path}: unsupported schema {schema} (expected {LOCK_SCHEMA}); "
+                f"run 'make lock PKG={pkg.name} REFRESH=1'"
+            )
+        lock: Lock = {}
+        for version, arches in data["artifacts"].items():
+            for arch, value in arches.items():
+                entries = [value] if schema == _MIGRATABLE_SCHEMA else value
+                if not isinstance(entries, list) or not entries:
+                    raise ValueError(f"{version}/{arch}: expected a non-empty list")
+                lock.setdefault(version, {})[arch] = tuple(
+                    LockEntry.from_json(entry) for entry in entries
+                )
+        return lock
+    except (AttributeError, KeyError, TypeError, ValueError) as exc:
         raise UpstreamError(f"{pkg.lock_path}: malformed lock file: {exc}") from exc
 
 
@@ -96,7 +141,10 @@ def write_lock(pkg: Package, lock: Lock) -> None:
     data = {
         "schema": LOCK_SCHEMA,
         "artifacts": {
-            version: {arch: lock[version][arch].to_json() for arch in sorted(lock[version])}
+            version: {
+                arch: [entry.to_json() for entry in lock[version][arch]]
+                for arch in sorted(lock[version])
+            }
             for version in sorted(lock)
         },
     }
@@ -109,23 +157,83 @@ def required_artifacts(pkg: Package) -> list[tuple[str, str]]:
     return [(version, arch) for version in versions for arch in pkg.arches]
 
 
+def _release_problems(
+    up: ReleaseUpstream, version: str, arch: str, entries: tuple[LockEntry, ...]
+) -> list[str]:
+    if len(entries) != 1 or entries[0].apt is not None:
+        return ["expected exactly one release artifact"]
+    if entries[0].url != up.asset_url(arch, version):
+        return ["lock url differs from manifest"]
+    return []
+
+
+def _apt_problems(up: AptUpstream, version: str, entries: tuple[LockEntry, ...]) -> list[str]:
+    problems: list[str] = []
+    locked: list[str] = []
+    for entry in entries:
+        origin = entry.apt
+        if origin is None:
+            return [f"{entry.asset}: not an apt lock entry"]
+        locked.append(origin.package)
+        if origin.package not in up.package_names:
+            continue  # reported by the selection comparison below
+        repository = up.sources.get(origin.repository)
+        if repository is None or origin.repository not in up.allowed_sources(origin.package):
+            problems.append(f"{origin.package}: source '{origin.repository}' is not selected")
+            continue
+        if not entry.url.startswith(repository.url + "/"):
+            problems.append(f"{origin.package}: lock url differs from manifest")
+        if not set(entry.signed_by.split(",")) <= repository.pinned_fprs:
+            problems.append(f"{origin.package}: signer is not a pinned key")
+        versioned = origin.package in up.versioned_packages
+        if versioned and upstream_part(origin.deb_version) != version:
+            problems.append(f"{origin.package}: {origin.deb_version} is not {version}")
+    if sorted(locked) != sorted(up.package_names):
+        missing = sorted(set(up.package_names) - set(locked))
+        extra = sorted(set(locked) - set(up.package_names))
+        problems.append(f"locked packages differ from selection (missing {missing}, extra {extra})")
+    return problems
+
+
+def entry_problems(
+    pkg: Package, version: str, arch: str, entries: tuple[LockEntry, ...]
+) -> list[str]:
+    """Why the locked entries no longer satisfy the manifest; empty when they do."""
+    up = pkg.upstream
+    if isinstance(up, AptUpstream):
+        return _apt_problems(up, version, entries)
+    return _release_problems(up, version, arch, entries)
+
+
 def lock_problems(pkg: Package, lock: Lock) -> list[str]:
     """Differences between the manifest and its lock file; empty when in sync."""
     problems: list[str] = []
     required = required_artifacts(pkg)
     for version, arch in required:
-        entry = lock.get(version, {}).get(arch)
-        if entry is None:
+        entries = lock.get(version, {}).get(arch)
+        if entries is None:
             problems.append(f"{pkg.name}: {version}/{arch} is not locked")
-        elif entry.url != pkg.upstream.asset_url(arch, version):
-            problems.append(f"{pkg.name}: {version}/{arch} lock url differs from manifest")
+            continue
+        problems.extend(
+            f"{pkg.name}: {version}/{arch} {problem}"
+            for problem in entry_problems(pkg, version, arch, entries)
+        )
     stale = {(v, a) for v, arches in lock.items() for a in arches} - set(required)
     problems.extend(f"{pkg.name}: {v}/{a} is locked but unused" for v, a in sorted(stale))
     return problems
 
 
+def pruned_changes(old: Lock, new: Lock) -> list[str]:
+    return [
+        f"pruned unused {version}/{arch}"
+        for version, arches in sorted(old.items())
+        for arch in sorted(arches)
+        if arch not in new.get(version, {})
+    ]
+
+
 @contextmanager
-def _gnupg_home() -> Iterator[Path]:
+def gnupg_home() -> Iterator[Path]:
     home = Path(tempfile.mkdtemp(prefix="spkbuild-gnupg-"))
     try:
         home.chmod(0o700)
@@ -140,7 +248,7 @@ def _gnupg_home() -> Iterator[Path]:
 _REJECTED_GPG_STATUS = frozenset({"BADSIG", "ERRSIG", "EXPSIG", "EXPKEYSIG", "REVKEYSIG"})
 
 
-def _gpg(home: Path, *args: str) -> subprocess.CompletedProcess[str]:
+def run_gpg(home: Path, *args: str) -> subprocess.CompletedProcess[str]:
     gpg = shutil.which("gpg")
     if gpg is None:
         raise UpstreamError("gpg is required to verify upstream signatures but was not found")
@@ -161,7 +269,7 @@ def verify_signature(home: Path, artifact: Path, signature: Path, primary_fpr: s
     is expired or revoked, so the exit status, GOODSIG and the absence of every
     expiry/revocation status are all required as well (gnupg doc/DETAILS).
     """
-    result = _gpg(home, "--status-fd", "1", "--verify", str(signature), str(artifact))
+    result = run_gpg(home, "--status-fd", "1", "--verify", str(signature), str(artifact))
     statuses = [line.split() for line in result.stdout.splitlines() if line.startswith("[GNUPG:]")]
     keywords = {fields[1] for fields in statuses if len(fields) > 1}
     rejected = sorted(keywords & _REJECTED_GPG_STATUS)
@@ -194,29 +302,35 @@ def _upstream_checksum(path: Path, asset: str) -> str:
     raise UpstreamError(f"{path.name}: no checksum for {asset}")
 
 
-def lock_package(pkg: Package, cache_dir: Path, refresh: bool = False) -> list[str]:
-    """Bring the lock file in sync with the manifest; return change descriptions."""
-    lock = read_lock(pkg)
+def import_key(home: Path, url: str, dest: Path) -> None:
+    download(url, dest)
+    result = run_gpg(home, "--import", str(dest))
+    if result.returncode != 0:
+        raise UpstreamError(f"importing signing key {url} failed: {result.stderr.strip()}")
+
+
+def lock_release_package(pkg: Package, cache_dir: Path, refresh: bool = False) -> list[str]:
+    """Bring a release upstream's lock in sync with the manifest; return changes."""
+    up = pkg.upstream
+    if not isinstance(up, ReleaseUpstream):
+        raise UpstreamError(f"{pkg.name}: not a release upstream")
+    lock = read_lock(pkg, migrate=True)
     updated: Lock = {}
     changes: list[str] = []
-    up = pkg.upstream
 
-    with tempfile.TemporaryDirectory(prefix="spkbuild-lock-") as tmp_name, _gnupg_home() as home:
+    with tempfile.TemporaryDirectory(prefix="spkbuild-lock-") as tmp_name, gnupg_home() as home:
         tmp = Path(tmp_name)
         key_imported = False
         for version, arch in required_artifacts(pkg):
             url = up.asset_url(arch, version)
-            existing = lock.get(version, {}).get(arch)
+            previous = lock.get(version, {}).get(arch)
+            existing = previous[0] if previous else None
             if existing is not None and existing.url == url and not refresh:
-                updated.setdefault(version, {})[arch] = existing
+                updated.setdefault(version, {})[arch] = (existing,)
                 continue
 
             if not key_imported:
-                key_file = tmp / "signing-key.asc"
-                download(up.signing_key_url, key_file)
-                result = _gpg(home, "--import", str(key_file))
-                if result.returncode != 0:
-                    raise UpstreamError(f"importing signing key failed: {result.stderr.strip()}")
+                import_key(home, up.signing_key_url, tmp / "signing-key.asc")
                 key_imported = True
 
             asset = up.asset_name(arch, version)
@@ -243,34 +357,46 @@ def lock_package(pkg: Package, cache_dir: Path, refresh: bool = False) -> list[s
                 )
 
             entry = LockEntry(asset=asset, url=url, sha256=digest, signed_by=signed_by)
-            updated.setdefault(version, {})[arch] = entry
+            updated.setdefault(version, {})[arch] = (entry,)
             if existing is None or existing.url != url:
                 changes.append(f"locked {version}/{arch} sha256={digest}")
 
-    for version, arches in sorted(lock.items()):
-        for arch in sorted(arches):
-            if arch not in updated.get(version, {}):
-                changes.append(f"pruned unused {version}/{arch}")
-
+    changes.extend(pruned_changes(lock, updated))
     write_lock(pkg, updated)
     return changes
 
 
-def fetch_locked(pkg: Package, version: str, arch: str, cache_dir: Path) -> Path:
-    """Return a cached artifact path whose SHA-256 matches the lock entry."""
-    entry = read_lock(pkg).get(version, {}).get(arch)
-    if entry is None:
+def _fetch_entry(pkg: Package, entry: LockEntry, cache_dir: Path) -> Path:
+    artifact = cache_dir / entry.asset
+    if artifact.exists() and sha256_file(artifact) == entry.sha256:
+        return artifact
+    urls = [entry.url] if entry.apt is None else [entry.url, entry.apt.archive_url]
+    failures: list[str] = []
+    for url in urls:
+        try:
+            download(url, artifact)
+        except UpstreamError as exc:
+            failures.append(str(exc))
+            continue
+        digest = sha256_file(artifact)
+        if digest == entry.sha256:
+            return artifact
+        artifact.unlink()
+        failures.append(f"{url}: sha256 {digest} != locked {entry.sha256}")
+    raise UpstreamError(
+        f"{entry.asset}: no source delivers the locked bytes; if upstream dropped the file, "
+        f"re-lock with 'make lock PKG={pkg.name} REFRESH=1'\n  " + "\n  ".join(failures)
+    )
+
+
+def fetch_locked(pkg: Package, version: str, arch: str, cache_dir: Path) -> list[Path]:
+    """Return cached artifact paths whose SHA-256 match the lock, in lock order."""
+    entries = read_lock(pkg).get(version, {}).get(arch)
+    if entries is None:
         raise UpstreamError(
             f"{pkg.name}: {version}/{arch} is not locked; run 'make lock PKG={pkg.name}'"
         )
-    if entry.url != pkg.upstream.asset_url(arch, version):
-        raise UpstreamError(f"{pkg.name}: lock url for {version}/{arch} differs from manifest")
-
-    artifact = cache_dir / entry.asset
-    if not artifact.exists() or sha256_file(artifact) != entry.sha256:
-        download(entry.url, artifact)
-        digest = sha256_file(artifact)
-        if digest != entry.sha256:
-            artifact.unlink()
-            raise UpstreamError(f"{entry.asset}: sha256 {digest} != locked {entry.sha256}")
-    return artifact
+    problems = entry_problems(pkg, version, arch, entries)
+    if problems:
+        raise UpstreamError(f"{pkg.name}: {version}/{arch} {'; '.join(problems)}")
+    return [_fetch_entry(pkg, entry, cache_dir) for entry in entries]

@@ -9,6 +9,7 @@ CI_SCRIPTS := $(wildcard .github/scripts/*.sh)
 PKG ?=
 CHANNEL ?=
 ARCH ?=
+REFRESH ?=
 
 .PHONY: help sync list validate lint format lock build clean
 
@@ -41,8 +42,8 @@ format: ## Apply ruff formatting
 	$(UV) run --frozen ruff check --fix src
 	$(UV) run --frozen ruff format src
 
-lock: ## Verify upstream artifacts (GPG) and pin hashes: make lock [PKG=name]
-	$(SPKBUILD) lock $(PKG)
+lock: ## Verify upstream signatures and pin hashes: make lock [PKG=name] [REFRESH=1]
+	$(SPKBUILD) lock $(PKG) $(if $(REFRESH),--refresh)
 
 build: ## Build SPKs: make build PKG=name [CHANNEL=c] [ARCH=a]
 	@if [ -z "$(PKG)" ]; then \

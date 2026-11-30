@@ -17,6 +17,7 @@ arches = ["x86_64", "aarch64"]
 install_dep_packages = ["Git"]
 
 [upstream]
+kind = "release"
 url = "https://codeberg.org/forgejo/forgejo/releases/download/v{version}/{asset}"
 compression = "xz"
 signature_suffix = ".asc"

@@ -14,7 +14,7 @@ import urllib.request
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from .manifest import Channel, ManifestError, Package, load_package
+from .manifest import Channel, ManifestError, Package, ReleaseUpstream, load_package
 from .upstream import UpstreamError
 
 _TIMEOUT_SECONDS = 60
@@ -66,6 +66,8 @@ def release_versions(pkg: Package) -> list[str]:
     current version has been seen: older releases cannot be updates.
     """
     up = pkg.upstream
+    if not isinstance(up, ReleaseUpstream):
+        raise UpstreamError(f"{pkg.name}: update checks for apt upstreams are not implemented yet")
     prefix, _, suffix = up.tag_format.partition("{version}")
     wanted = {ch.version for ch in pkg.channels.values()}
     versions: list[str] = []
