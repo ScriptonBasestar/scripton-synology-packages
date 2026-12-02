@@ -84,7 +84,7 @@
     "items": [
       {
         "type": "textfield",
-        "desc": "Administrator account created on first installation. Ignored when the folder already contains a configuration.",
+        "desc": "Enter siteadmin or your own username. Forgejo reserves admin regardless of capitalization. The account you enter receives administrator privileges. Leave these fields blank when reusing an existing installation.",
         "subitems": [
           {
             "key": "wizard_admin_username",
@@ -92,7 +92,7 @@
             "validator": {
               "allowBlank": true,
               "regex": {
-                "expr": "/^(?!(?:api|metrics|v2|assets|attachments|avatars?|repo-avatars|captcha|login|org|repo|user|admin|explore|issues|pulls|milestones|notifications|report_abuse|favicon\\.ico|manifest\\.json|robots\\.txt|sitemap\\.xml|ssh_info|swagger\\.v1\\.json|ghost|gitea-actions|forgejo-actions|actor)$)(?!.*\\.(?:keys|gpg|rss|atom|png)$)(?!.*[._-]{2})[A-Za-z0-9](?:[A-Za-z0-9._-]{0,38}[A-Za-z0-9])?$/",
+                "expr": "/^(?!(?:api|metrics|v2|assets|attachments|avatars?|repo-avatars|captcha|login|org|repo|user|[aA][dD][mM][iI][nN]|explore|issues|pulls|milestones|notifications|report_abuse|favicon\\.ico|manifest\\.json|robots\\.txt|sitemap\\.xml|ssh_info|swagger\\.v1\\.json|ghost|gitea-actions|forgejo-actions|actor)$)(?!.*\\.(?:keys|gpg|rss|atom|png)$)(?!.*[._-]{2})[A-Za-z0-9](?:[A-Za-z0-9._-]{0,38}[A-Za-z0-9])?$/",
                 "errorText": "Up to 40 letters, digits, '.', '_' or '-'; start and end with a letter or digit, no repeated '.', '_' or '-'. Names reserved by Forgejo such as admin, user or api are not allowed."
               }
             }

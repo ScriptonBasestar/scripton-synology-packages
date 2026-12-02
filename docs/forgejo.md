@@ -123,7 +123,7 @@ Stable과 LTS는 각각 별도의 DB를 사용한다. 준비 절차와 연결 �
 - 예약어 금지(대소문자 무시): `admin`, `user`, `api`, `org`, `repo`, `login`, `explore`, `ghost`, `actor` 등.
   목록 전체는 `src/scripts/postinst`의 `username_problem`에 있다. `.keys`·`.gpg`·`.rss`·`.atom`·`.png`로 끝나는 이름도 금지
 - 마법사가 입력 단계에서 막고, `postinst`가 DB를 건드리기 전에 한 번 더 검사한다.
-  마법사 정규식은 대소문자 무시 플래그를 쓰지 않으므로 `Admin` 같은 이름은 `postinst`에서 걸린다
+  마법사는 `Admin`, `ADMIN` 등도 입력 단계에서 막는다. 다른 예약어의 대소문자 변형은 `postinst`에서 검사한다.
 - Forgejo 업스트림이 예약어를 추가하면 `postinst`와 두 마법사 파일(`install_uifile`, `install_uifile_krn`)을 함께 고친다
 
 관리자 비밀번호는 Forgejo CLI에 stdin 입력 옵션이 없어 명령 인자로 넘긴다. 그 명령이 실행되는 짧은 동안 NAS의 로컬 프로세스 목록에서 보일 수 있다.

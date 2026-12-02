@@ -84,7 +84,7 @@
     "items": [
       {
         "type": "textfield",
-        "desc": "최초 설치 때 만들 관리자 계정입니다. 폴더에 기존 설정이 있으면 사용하지 않습니다.",
+        "desc": "관리자 이름으로 siteadmin이나 본인의 사용자 이름을 입력하세요. admin은 Forgejo 예약어이며 대소문자를 바꿔도 사용할 수 없습니다. 입력한 계정에 관리자 권한이 부여됩니다. 기존 설치를 재사용할 때는 비워 두세요.",
         "subitems": [
           {
             "key": "wizard_admin_username",
@@ -92,7 +92,7 @@
             "validator": {
               "allowBlank": true,
               "regex": {
-                "expr": "/^(?!(?:api|metrics|v2|assets|attachments|avatars?|repo-avatars|captcha|login|org|repo|user|admin|explore|issues|pulls|milestones|notifications|report_abuse|favicon\\.ico|manifest\\.json|robots\\.txt|sitemap\\.xml|ssh_info|swagger\\.v1\\.json|ghost|gitea-actions|forgejo-actions|actor)$)(?!.*\\.(?:keys|gpg|rss|atom|png)$)(?!.*[._-]{2})[A-Za-z0-9](?:[A-Za-z0-9._-]{0,38}[A-Za-z0-9])?$/",
+                "expr": "/^(?!(?:api|metrics|v2|assets|attachments|avatars?|repo-avatars|captcha|login|org|repo|user|[aA][dD][mM][iI][nN]|explore|issues|pulls|milestones|notifications|report_abuse|favicon\\.ico|manifest\\.json|robots\\.txt|sitemap\\.xml|ssh_info|swagger\\.v1\\.json|ghost|gitea-actions|forgejo-actions|actor)$)(?!.*\\.(?:keys|gpg|rss|atom|png)$)(?!.*[._-]{2})[A-Za-z0-9](?:[A-Za-z0-9._-]{0,38}[A-Za-z0-9])?$/",
                 "errorText": "영문, 숫자, '.', '_', '-'로 40자 이내. 영문이나 숫자로 시작하고 끝나야 하며 '.', '_', '-'를 연달아 쓸 수 없습니다. admin, user, api처럼 Forgejo가 예약한 이름은 쓸 수 없습니다."
               }
             }
