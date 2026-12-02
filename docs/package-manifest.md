@@ -20,8 +20,11 @@ schema = 1
 name = "forgejo"                 # 디렉터리 이름과 같아야 함
 description = "..."              # INFO description (영문)
 description_krn = "..."          # INFO description_krn (한국어)
-maintainer = "ScriptonBasestar"
-maintainer_url = "https://..."
+maintainer = "archmagece"
+maintainer_url = "https://github.com/archmagece"
+# 게시자가 개발자와 다르면 아래 두 필드를 함께 지정한다. 생략하면 개발자 정보를 사용한다.
+distributor = "ScriptonBasestar"
+distributor_url = "https://github.com/ScriptonBasestar"
 support_url = "https://..."
 helpurl = "https://..."
 license = "GPL-3.0-or-later"

@@ -177,8 +177,11 @@ username_problem() {
     fi
     lower=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')
     case "${lower}" in
+        admin)
+            echo "is reserved for Forgejo's /admin site administration route (case-insensitive)"
+            ;;
         api | metrics | v2 | assets | attachments | avatar | avatars | repo-avatars | \
-            captcha | login | org | repo | user | admin | explore | issues | pulls | \
+            captcha | login | org | repo | user | explore | issues | pulls | \
             milestones | notifications | report_abuse | favicon.ico | manifest.json | \
             robots.txt | sitemap.xml | ssh_info | swagger.v1.json | ghost | \
             gitea-actions | forgejo-actions | actor)

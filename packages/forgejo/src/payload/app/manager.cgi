@@ -24,6 +24,30 @@ ROOT = "/var/packages/" + PACKAGE
 CONTROL = ROOT + "/scripts/instancectl"
 TOKEN_COOKIE = "forgejo_manager_csrf"
 MAX_BODY = 16384
+RESERVED_NAMES = (
+    "api", "metrics", "v2", "assets", "attachments", "avatar", "avatars",
+    "repo-avatars", "captcha", "login", "org", "repo", "user", "admin",
+    "explore", "issues", "pulls", "milestones", "notifications", "report_abuse",
+    "favicon.ico", "manifest.json", "robots.txt", "sitemap.xml", "ssh_info",
+    "swagger.v1.json", "ghost", "gitea-actions", "forgejo-actions", "actor",
+)
+RESERVED_SUFFIXES = ("keys", "gpg", "rss", "atom", "png")
+
+
+def case_insensitive_pattern(value):
+    return "".join(
+        "[" + char.lower() + char.upper() + "]"
+        if char.isalpha()
+        else "[.]" if char == "." else char
+        for char in value
+    )
+
+
+ADMIN_NAME_PATTERN = (
+    "(?!(?:" + "|".join(map(case_insensitive_pattern, RESERVED_NAMES)) + ")$)"
+    "(?!.*[.](?:" + "|".join(map(case_insensitive_pattern, RESERVED_SUFFIXES)) + ")$)"
+    r"(?!.*[._\-]{2})[A-Za-z0-9](?:[A-Za-z0-9._\-]{0,38}[A-Za-z0-9])?"
+)
 sys.path.insert(0, ROOT + "/target/lib")
 import domain_connection  # noqa: E402
 
@@ -198,7 +222,7 @@ def run_control(args, environment=None, pass_fds=()):
             ),
             "administrator password must be at least": "관리자 비밀번호는 10자 이상이어야 합니다.",
             "invalid administrator email": "관리자 이메일을 확인하세요.",
-            "administrator username": "관리자 이름을 확인하세요. admin은 예약어입니다. 예: siteadmin.",
+            "administrator username": "관리자 이름과 예약 이름 목록을 확인하세요. 예: siteadmin.",
         }
         detail = next((value for key, value in known.items() if "error: " + key in diagnostics), "")
         if (
@@ -757,8 +781,12 @@ button{padding:.5rem .9rem}li{padding:.5rem}li form{display:inline;margin-left:1
 <label>PostgreSQL 사용자 <input name="db_user"></label>
 <label>PostgreSQL 비밀번호 <input name="db_password" type="password"></label>
 <label>관리자 이름 <input name="admin_user" required placeholder="siteadmin"
- aria-describedby="admin-name-help" pattern="(?![aA][dD][mM][iI][nN]$).+"></label>
-<p id="admin-name-help">admin은 대소문자에 관계없이 사용할 수 없습니다. 입력한 계정에 관리자 권한이 부여됩니다.</p>
+ aria-describedby="admin-name-help" pattern='""" + safe(ADMIN_NAME_PATTERN, quote=True) + """'></label>
+<p id="admin-name-help">admin은 Forgejo의 /admin 사이트 관리 경로에 예약되어 있습니다.
+대소문자에 관계없이 사용할 수 없는 이름은 """ + safe(", ".join(RESERVED_NAMES)) + """입니다.
+""" + safe(", ".join("." + suffix for suffix in RESERVED_SUFFIXES)) + """로 끝나는 이름도 사용할 수 없습니다.
+영문과 숫자로 시작하고 끝나는 40자 이내 이름을 입력하세요. '.', '_', '-'는 연속해서 쓸 수 없습니다.
+입력한 계정에 관리자 권한이 부여됩니다.</p>
 <label>관리자 이메일 <input name="admin_email" type="email" required></label>
 <label>관리자 비밀번호 <input name="admin_password" type="password" minlength="10" required></label>
 <button>추가</button></fieldset></form></html>"""

@@ -91,6 +91,8 @@ class Package:
     description_krn: str
     maintainer: str
     maintainer_url: str
+    distributor: str
+    distributor_url: str
     support_url: str
     helpurl: str
     license: str
@@ -268,6 +270,12 @@ def load_package(root: Path) -> Package:
             "license",
         )
     }
+    if p.has("distributor") != p.has("distributor_url"):
+        raise ManifestError(f"{p.ctx}: distributor and distributor_url must be specified together")
+    for key, fallback in (("distributor", "maintainer"), ("distributor_url", "maintainer_url")):
+        fields[key] = (
+            _info_safe(p.get_str(key), f"{p.ctx}.{key}") if p.has(key) else fields[fallback]
+        )
     os_min_ver = p.get_str("os_min_ver", _DSM_VERSION_RE)
     p.finish()
 

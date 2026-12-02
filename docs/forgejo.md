@@ -120,11 +120,15 @@ Stable과 LTS는 각각 별도의 DB를 사용한다. 준비 절차와 연결 �
 관리자 사용자 이름 규칙(Forgejo 15.x·17.x 소스 `validation.IsValidUsername`, `user.IsUsableUsername` 기준):
 
 - 영문·숫자·`.`·`_`·`-`, 40자 이내, 영문이나 숫자로 시작하고 끝남, `.`·`_`·`-` 연속 금지
-- 예약어 금지(대소문자 무시): `admin`, `user`, `api`, `org`, `repo`, `login`, `explore`, `ghost`, `actor` 등.
-  목록 전체는 `src/scripts/postinst`의 `username_problem`에 있다. `.keys`·`.gpg`·`.rss`·`.atom`·`.png`로 끝나는 이름도 금지
+- 예약 이름은 대소문자를 구분하지 않는다. `api`, `metrics`, `v2`, `assets`, `attachments`, `avatar`,
+  `avatars`, `repo-avatars`, `captcha`, `login`, `org`, `repo`, `user`, `admin`, `explore`, `issues`,
+  `pulls`, `milestones`, `notifications`, `report_abuse`, `favicon.ico`, `manifest.json`, `robots.txt`,
+  `sitemap.xml`, `ssh_info`, `swagger.v1.json`, `ghost`, `gitea-actions`, `forgejo-actions`, `actor`
+- `admin`은 Forgejo의 사이트 관리 경로 `/admin`에 예약되어 있다. `siteadmin`처럼 다른 이름으로 만든 계정에
+  관리자 권한을 부여한다. `.keys`, `.gpg`, `.rss`, `.atom`, `.png`로 끝나는 이름도 사용할 수 없다
 - 마법사가 입력 단계에서 막고, `postinst`가 DB를 건드리기 전에 한 번 더 검사한다.
-  마법사는 `Admin`, `ADMIN` 등도 입력 단계에서 막는다. 다른 예약어의 대소문자 변형은 `postinst`에서 검사한다.
-- Forgejo 업스트림이 예약어를 추가하면 `postinst`와 두 마법사 파일(`install_uifile`, `install_uifile_krn`)을 함께 고친다
+  마법사는 예약 이름과 접미사의 대소문자 변형도 입력 단계에서 막는다.
+- Forgejo 업스트림이 예약어를 추가하면 `postinst`, 두 마법사 파일과 인스턴스 관리자 화면을 함께 고친다
 
 관리자 비밀번호는 Forgejo CLI에 stdin 입력 옵션이 없어 명령 인자로 넘긴다. 그 명령이 실행되는 짧은 동안 NAS의 로컬 프로세스 목록에서 보일 수 있다.
 
