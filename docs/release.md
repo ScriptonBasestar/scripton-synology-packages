@@ -61,13 +61,15 @@ PR은 `bot/upstream-update` 브랜치 하나로 모인다. 열린 PR이 있으�
 ## 패키지 센터 소스 (GitHub Pages)
 
 `release.yml`의 `package-source` 작업이 릴리스 발행 뒤 정적 패키지 소스를 다시 배포한다.
+안내 페이지는 별도 `pages-site` 브랜치의 루트 `index.html`에서 가져온다. 이 브랜치를 수정한 뒤에는
+다음 `master` 릴리스에서 반영되며, 즉시 반영하려면 `master`를 대상으로 `Release`를 수동 실행한다.
 
 | 경로 | 내용 |
 | --- | --- |
 | `https://synology.scripton.cloud/x86_64/index.json` | `x86_64` NAS용 색인 `{"packages": [...]}` |
 | `https://synology.scripton.cloud/aarch64/index.json` | `aarch64` NAS용 색인 |
 | `/icons/<패키지 ID>-64.png`, `-256.png` | 패키지 센터 썸네일 (릴리스 SPK의 아이콘) |
-| `/` | 등록 방법 안내 페이지 (`pages/index.html`) |
+| `/` | 등록 방법 안내 페이지 (`pages-site` 브랜치의 `index.html`) |
 
 - 색인 항목 형식은 SynoCommunity spkrepo가 내려주는 형식을 따른다(`spkbuild catalog`, `src/spkbuild/catalog.py`).
 - 정적 호스팅은 DSM이 요청에 담아 보내는 아키텍처로 걸러 줄 수 없어서 아키텍처마다 색인을 따로 둔다.
