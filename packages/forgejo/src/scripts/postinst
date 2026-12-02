@@ -63,6 +63,8 @@ db_user=""
 db_password_uri=""
 db_ssl_mode="disable"
 db_password_file=""
+domain_staged=""
+domain_published=""
 HOME="${VAR_DIR}"
 if [ -n "${INSTANCE_WORK_PATH:-}" ]; then
     HOME="${share}/home"
@@ -128,6 +130,12 @@ esac
 cleanup_password() {
     if [ -n "${db_password_file}" ]; then
         rm -f "${db_password_file}"
+    fi
+    if [ -n "${domain_staged}" ]; then
+        rm -f "${domain_staged}"
+    fi
+    if [ -n "${domain_published}" ]; then
+        rm -f "${domain_published}"
     fi
 }
 trap cleanup_password EXIT
@@ -197,6 +205,28 @@ http_bind="${INSTANCE_BIND:-${wizard_bind:-0.0.0.0}}"
 http_port="${INSTANCE_HTTP_PORT:-@PORT_HTTP@}"
 ssh_port="${INSTANCE_SSH_PORT:-@PORT_SSH@}"
 root_url="${INSTANCE_ROOT_URL:-${wizard_root_url:-http://${domain}:${http_port}/}}"
+access_mode="${wizard_access_mode:-lan}"
+case "${access_mode}" in
+    lan)
+        if [ -n "${wizard_access_mode+x}" ]; then
+            http_bind="${INSTANCE_BIND:-0.0.0.0}"
+            root_url="${INSTANCE_ROOT_URL:-http://${domain}:${http_port}/}"
+        fi
+        ;;
+    ddns)
+        if ! hosts=$(/usr/bin/python3 -I "${TARGET_DIR}/lib/domain_connection.py" normalize-pair \
+            "${wizard_public_host:-}" "${wizard_ddns_host:-}"); then
+            fail "invalid public or DDNS hostname"
+            exit 1
+        fi
+        public_host=$(printf '%s\n' "${hosts}" | sed -n '1p')
+        ddns_host=$(printf '%s\n' "${hosts}" | sed -n '2p')
+        http_bind="127.0.0.1"
+        domain="127.0.0.1"
+        root_url="http://127.0.0.1:${http_port}/"
+        ;;
+    *) fail "access mode must be lan or ddns"; exit 1 ;;
+esac
 valid_ipv4 "${http_bind}" || { fail "bind address must be an IPv4 address"; exit 1; }
 case "${root_url}" in
     http://* | https://*) ;;
@@ -217,7 +247,8 @@ case "${url_authority}" in
         fi
         ;;
 esac
-if [ -n "${INSTANCE_ROOT_URL:-${wizard_root_url:-}}" ]; then
+if [ "${access_mode}" = lan ] && { [ -n "${INSTANCE_ROOT_URL:-}" ] ||
+    { [ -z "${wizard_access_mode+x}" ] && [ -n "${wizard_root_url:-}" ]; }; }; then
     domain="${url_host}"
 fi
 
@@ -254,6 +285,16 @@ if [ "${db_type}" = postgres ]; then
     fi
     db_password_uri="file:${db_password_file}"
     unset db_password
+fi
+if [ "${access_mode}" = ddns ]; then
+    domain_staged=$(mktemp "${share}/custom/conf/domain-connection.XXXXXXXX") || {
+        fail "cannot stage domain connection settings"
+        exit 1
+    }
+    if ! printf '{"mode":"ddns","public_host":"%s","ddns_host":"%s"}\n' "${public_host}" "${ddns_host}" >"${domain_staged}"; then
+        fail "cannot write domain connection settings"
+        exit 1
+    fi
 fi
 
 # Escape the sed replacement delimiter and specials.
@@ -316,11 +357,21 @@ fi
 # Do not let a signal remove the password between publishing app.ini and
 # transferring ownership of the password file to the installed config.
 trap '' HUP INT TERM
+if [ -n "${domain_staged}" ]; then
+    domain_published="${share}/custom/conf/domain-connection.json"
+    if ! mv "${domain_staged}" "${domain_published}"; then
+        domain_published=""
+        fail "cannot install domain connection settings"
+        exit 1
+    fi
+    domain_staged=""
+fi
 if ! mv "${staged}" "${app_ini}"; then
     cleanup_staged
     fail "cannot install ${app_ini}; the database may contain partial changes and must be recovered before retrying"
     exit 1
 fi
 db_password_file=""
+domain_published=""
 trap 'exit 1' HUP INT TERM
 echo "created ${app_ini} and administrator '${admin_user}'"

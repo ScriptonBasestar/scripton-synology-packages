@@ -41,9 +41,9 @@ aarch64 = "forgejo-{version}-linux-arm64.xz"
 id = "scripton-forgejo"
 displayname = "Forgejo"
 version = "17.0.2"
-revision = 5
+revision = 6
 track = "latest"
-changelog = "Manage multiple Forgejo instances and configure their public URLs from DSM."
+changelog = "Choose LAN access or connect a custom domain through DDNS and DSM reverse proxy."
 admin_port = "http"
 ports = { http = 8630, ssh = 8631 }
 vars = {}
@@ -52,9 +52,9 @@ vars = {}
 id = "scripton-forgejo-lts"
 displayname = "Forgejo LTS"
 version = "15.0.12"
-revision = 5
+revision = 6
 track = "major"
-changelog = "Manage multiple Forgejo LTS instances and configure their public URLs from DSM."
+changelog = "Choose LAN access or connect a custom domain through DDNS and DSM reverse proxy."
 admin_port = "http"
 ports = { http = 8635, ssh = 8636 }
 vars = {}

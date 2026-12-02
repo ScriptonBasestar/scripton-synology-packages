@@ -9,6 +9,7 @@ import hashlib
 import hmac
 import html
 import http.cookies
+import ipaddress
 import os
 import pwd
 import re
@@ -23,6 +24,8 @@ ROOT = "/var/packages/" + PACKAGE
 CONTROL = ROOT + "/scripts/instancectl"
 TOKEN_COOKIE = "forgejo_manager_csrf"
 MAX_BODY = 16384
+sys.path.insert(0, ROOT + "/target/lib")
+import domain_connection  # noqa: E402
 
 
 class UserError(Exception):
@@ -220,10 +223,68 @@ def config_path(name):
     if name not in names:
         raise UserError("인스턴스를 찾을 수 없습니다.")
     share = shared_folder()
+    return share, instance_config(share, name)
+
+
+def instance_config(share, name):
+    if name != "primary" and not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", name):
+        raise UserError("인스턴스 이름이 올바르지 않습니다.")
     relative = (
         "custom/conf/app.ini" if name == "primary" else "instances/" + name + "/custom/conf/app.ini"
     )
-    return share, os.path.join(share, relative)
+    return os.path.join(share, relative)
+
+
+def work_path(config):
+    return os.path.dirname(os.path.dirname(os.path.dirname(config)))
+
+
+@contextlib.contextmanager
+def instance_lock(share):
+    descriptor = os.open(
+        os.path.join(share, ".forgejo-instances.lock"), os.O_CREAT | os.O_RDWR, 0o600
+    )
+    try:
+        fcntl.flock(descriptor, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(descriptor)
+
+
+def domain_action(action, name, form):
+    share, path = config_path(name)
+    work = work_path(path)
+    with instance_lock(share):
+        with open(path, encoding="utf-8", newline="") as stream:
+            digest = hashlib.sha256(stream.read().encode()).hexdigest()
+        if action == "domain-configure":
+            public = domain_connection.normalize_host(form.get("public_host", ""))
+            ddns = domain_connection.normalize_host(form.get("ddns_host", ""))
+            domain_connection.ensure_unique(share, work, public)
+            domain_connection.init_pending(work, public, ddns)
+            return "도메인 설정을 저장했습니다. DNS와 프록시를 확인하세요."
+        state = domain_connection.load_state(work)
+        if state.get("mode") != "ddns":
+            raise UserError("먼저 공개 도메인과 DDNS 이름을 저장하세요.")
+        public = state["public_host"]
+        ddns = state["ddns_host"]
+        if action == "domain-dns":
+            status, detail = domain_connection.dns_status(public, ddns)
+            domain_connection.record_dns(work, status, detail)
+            return "DNS " + status + " — " + detail
+        if action == "domain-challenge":
+            status, detail = domain_connection.dns_status(public, ddns)
+            domain_connection.record_dns(work, status, detail)
+            if status != "matched":
+                raise UserError("DNS " + status + " — " + detail)
+            domain_connection.ensure_unique(share, work, public)
+            domain_connection.issue_challenge(work, public, digest)
+            return "외부 연결 확인 주소를 만들었습니다. 모바일 데이터에서 열어 코드를 입력하세요."
+        if action == "domain-confirm":
+            if not domain_connection.confirm_challenge(work, public, digest, form.get("code", "")):
+                raise UserError("확인 코드가 틀렸거나 만료됐습니다. 새 확인 주소를 만드세요.")
+            return "외부 연결을 사용자가 확인했습니다. 설정 변경을 검토하고 적용하세요."
+        raise UserError("지원하지 않는 요청입니다.")
 
 
 def server_values(config):
@@ -340,6 +401,42 @@ def apply_settings(form):
             hashlib.sha256(original.encode()).hexdigest(), form.get("config_hash", "")
         ):
             raise UserError("설정이 변경됐습니다. 다시 확인하세요.")
+        digest = hashlib.sha256(original.encode()).hexdigest()
+        work = work_path(path)
+        domain = domain_connection.load_state(work)
+        hostname = changes["DOMAIN"]
+        try:
+            ipaddress.ip_address(hostname)
+        except ValueError:
+            if "." in hostname:
+                domain_connection.ensure_unique(share, work, hostname)
+                old_root = server_values(original).get("ROOT_URL", "")
+                old_host = urllib.parse.urlsplit(old_root).hostname or ""
+                local_suffix = hostname.endswith(
+                    (".local", ".internal", ".localhost", ".home.arpa")
+                )
+                if (
+                    domain.get("mode") != "ddns"
+                    and not local_suffix
+                    and hostname.lower() != old_host.lower()
+                ):
+                    raise UserError(
+                        "새 공개 도메인은 도메인 연결 준비에서 확인한 뒤 적용하세요."
+                    ) from None
+        if domain.get("mode") == "ddns":
+            public = domain["public_host"]
+            if (
+                changes["ROOT_URL"] != "https://" + public + "/"
+                or changes["HTTP_ADDR"] != "127.0.0.1"
+            ):
+                raise UserError("준비 중인 도메인과 로컬 프록시 주소로만 적용할 수 있습니다.")
+            domain_connection.ensure_unique(share, work, public)
+            if not domain_connection.is_confirmed(work, public, digest):
+                raise UserError("현재 설정에서 외부 연결을 먼저 확인하세요.")
+            dns_status, detail = domain_connection.dns_status(public, domain["ddns_host"])
+            domain_connection.record_dns(work, dns_status, detail)
+            if dns_status != "matched":
+                raise UserError("DNS " + dns_status + " — " + detail)
         updated = update_server(original, changes)
         env = {"INSTANCE_LOCK_HELD": "1"}
         status = subprocess.run(
@@ -360,7 +457,11 @@ def apply_settings(form):
             atomic_config(path, updated)
             if running:
                 run_control(["volatile-start", name], env, (lock_fd,))
-        except (OSError, RuntimeError, UserError, subprocess.SubprocessError) as error:
+            if domain.get("mode") == "ddns":
+                domain_connection.mark_applied(
+                    work, public, digest, hashlib.sha256(updated.encode()).hexdigest()
+                )
+        except (OSError, RuntimeError, UserError, ValueError, subprocess.SubprocessError) as error:
             try:
                 if running:
                     run_control(["volatile-stop", name], env, (lock_fd,))
@@ -382,7 +483,9 @@ def apply_settings(form):
 def page(token, message="", preview=None):
     safe = html.escape
     result = run_control(["list"])
+    share = shared_folder()
     rows = []
+    domain_sections = []
     for name in result.splitlines():
         if not name:
             continue
@@ -409,6 +512,111 @@ def page(token, message="", preview=None):
             + '<button name="action" value="start">시작</button> '
             '<button name="action" value="stop">중지</button></form></li>'
         )
+        config = instance_config(share, name)
+        domain = domain_connection.load_state(work_path(config))
+        if domain.get("mode") == "ddns":
+            public = domain_connection.normalize_host(domain["public_host"])
+            ddns = domain_connection.normalize_host(domain["ddns_host"])
+            with open(config, encoding="utf-8", newline="") as stream:
+                config_text = stream.read()
+            digest = hashlib.sha256(config_text.encode()).hexdigest()
+            values = server_values(config_text)
+            port = values.get("HTTP_PORT", "")
+            if not port.isdecimal() or not 1 <= int(port) <= 65535:
+                raise UserError("인스턴스 HTTP 포트를 확인할 수 없습니다.")
+            item = "<fieldset><legend>" + safe(name) + " 도메인 연결</legend>"
+            item += "<p>CNAME " + safe(public) + " → " + safe(ddns) + "</p>"
+            dns = domain.get("dns", {})
+            if isinstance(dns, dict) and isinstance(dns.get("checked_at"), (int, float)):
+                checked = time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime(dns["checked_at"]))
+                item += "<p>최근 DNS 확인 " + safe(checked) + " · "
+                item += safe(str(dns.get("status", ""))) + " · "
+                item += safe(str(dns.get("message", ""))) + "</p>"
+            else:
+                item += "<p>DNS 상태: 확인 전</p>"
+            item += "<p>DSM 역방향 프록시 원본 <code>https://" + safe(public) + ":443</code><br>"
+            item += "대상 <code>http://127.0.0.1:" + safe(port) + "</code></p>"
+            item += "<p>DSM 인증서에 공개 도메인을 연결하고, 외부 접근에 필요한 443 포트를 "
+            item += "NAS로 연결하세요. 인증서 발급 방식에 따라 80 포트도 필요할 수 있습니다.</p>"
+            item += "<p>브라우저에서 인증서 경고가 보이면 인증서와 도메인 연결을 확인하세요. "
+            item += "다른 서비스나 다른 인스턴스가 열리면 프록시의 대상 포트를 확인하세요.</p>"
+            item += (
+                '<form method="post"><input type="hidden" name="token" value="' + safe(token) + '">'
+            )
+            item += '<input type="hidden" name="instance" value="' + safe(name) + '">'
+            item += '<button name="action" value="domain-dns">DNS 확인</button> '
+            item += (
+                '<button name="action" value="domain-challenge">외부 확인 주소 생성</button></form>'
+            )
+            challenge = domain.get("challenge", {})
+            confirmation = domain.get("confirmed", {})
+            matching_confirmation = (
+                isinstance(confirmation, dict)
+                and confirmation.get("host") == public
+                and confirmation.get("config_hash") == digest
+            )
+            if matching_confirmation and confirmation.get("applied_at"):
+                item += "<p>상태: 적용됨</p>"
+            elif matching_confirmation:
+                item += "<p>상태: 외부 연결 확인됨, 적용 전</p>"
+            elif isinstance(confirmation, dict) and confirmation:
+                item += "<p>상태: 설정이 변경되어 재확인이 필요합니다.</p>"
+            elif isinstance(challenge, dict) and challenge:
+                expires = challenge.get("expires_at", 0)
+                if challenge.get("config_hash") != digest:
+                    item += "<p>상태: 설정이 변경되어 새 확인 주소가 필요합니다.</p>"
+                elif not isinstance(expires, (int, float)) or expires <= time.time():
+                    item += "<p>상태: 확인 주소가 만료되었습니다. 새 주소를 만드세요.</p>"
+                else:
+                    item += "<p>상태: 외부 확인 대기 중</p>"
+                    item += (
+                        "<p>확인 주소 만료 시각 "
+                        + safe(time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime(expires)))
+                        + "</p>"
+                    )
+            else:
+                item += "<p>상태: 외부 연결을 확인하지 않았습니다.</p>"
+            filename = challenge.get("filename", "") if isinstance(challenge, dict) else ""
+            if (
+                re.fullmatch(r"scripton-check-[a-f0-9]{48}\.txt", filename)
+                and challenge.get("config_hash") == digest
+                and isinstance(challenge.get("expires_at"), (int, float))
+                and challenge["expires_at"] > time.time()
+            ):
+                url = "https://" + public + "/assets/" + filename
+                item += "<p>모바일 데이터 등 외부 네트워크에서 다음 주소를 열고 "
+                item += "표시된 코드를 입력하세요. "
+                item += (
+                    '<a href="'
+                    + safe(url, quote=True)
+                    + '" rel="noreferrer">'
+                    + safe(url)
+                    + "</a></p>"
+                )
+                item += (
+                    '<form method="post"><input type="hidden" name="token" value="'
+                    + safe(token)
+                    + '">'
+                )
+                item += '<input type="hidden" name="instance" value="' + safe(name) + '">'
+                item += '<label>외부에서 확인한 코드 <input name="code" required></label>'
+                item += (
+                    '<button name="action" value="domain-confirm">외부 연결 확인</button></form>'
+                )
+            if matching_confirmation and not confirmation.get("applied_at"):
+                item += "<p>외부 연결을 사용자가 확인했습니다.</p>"
+                item += (
+                    '<form method="post"><input type="hidden" name="token" value="'
+                    + safe(token)
+                    + '">'
+                )
+                item += '<input type="hidden" name="instance" value="' + safe(name) + '">'
+                item += (
+                    '<input type="hidden" name="root_url" value="https://' + safe(public) + '/">'
+                )
+                item += '<input type="hidden" name="bind" value="127.0.0.1">'
+                item += '<button name="action" value="preview">도메인 적용 검토</button></form>'
+            domain_sections.append(item + "</fieldset>")
     body = """<!doctype html><html lang="ko"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Forgejo 인스턴스</title><style>
@@ -421,6 +629,7 @@ button{padding:.5rem .9rem}li{padding:.5rem}li form{display:inline;margin-left:1
     if message:
         body += '<p role="status">' + safe(message) + "</p>"
     body += "<ul>" + "".join(rows) + "</ul>"
+    body += "".join(domain_sections)
     if preview:
         name, changes, config_hash, port, previous = preview
         body += "<fieldset><legend>변경 내용 확인</legend><p>인스턴스 " + safe(name) + "</p><ul>"
@@ -497,6 +706,20 @@ button{padding:.5rem .9rem}li{padding:.5rem}li form{display:inline;margin-left:1
         if name
     )
     body += (
+        '''<form method="post"><fieldset><legend>도메인 연결 준비 또는 변경</legend>
+<input type="hidden" name="token" value="'''
+        + safe(token)
+        + """">
+<input type="hidden" name="action" value="domain-configure">
+<label>인스턴스 <select name="instance">"""
+        + options
+        + """</select></label>
+<label>공개 도메인 <input name="public_host" required></label>
+<label>NAS의 DDNS 호스트 <input name="ddns_host" required></label>
+<p>DNS 확인을 선택하면 공개 도메인과 CNAME 조회가 Cloudflare 공개 DNS로 전송됩니다.</p>
+<button>도메인 저장</button></fieldset></form>"""
+    )
+    body += (
         '''<form method="post"><fieldset><legend>외부 주소와 프록시</legend>
 <input type="hidden" name="token" value="'''
         + safe(token)
@@ -510,6 +733,7 @@ button{padding:.5rem .9rem}li{padding:.5rem}li form{display:inline;margin-left:1
 <option value="0.0.0.0">외부 프록시 또는 직접 접속</option></select></label>
 <p>프록시 대상은 선택한 인스턴스의 HTTP 포트입니다.
 같은 NAS의 프록시는 127.0.0.1을 사용하고, 외부 프록시는 NAS 주소를 사용하세요.</p>
+<p>새 공개 도메인은 먼저 도메인 연결 준비에서 외부 연결을 확인하세요.</p>
 <button>변경 내용 확인</button></fieldset></form>"""
     )
     body += (
@@ -521,9 +745,10 @@ button{padding:.5rem .9rem}li{padding:.5rem}li form{display:inline;margin-left:1
 <label>이름 <input name="instance" required pattern="[a-z][a-z0-9-]*"></label>
 <label>HTTP 포트 <input name="http_port" type="number" min="1" max="65535" required></label>
 <label>SSH 포트 <input name="ssh_port" type="number" min="1" max="65535" required></label>
-<label>외부 URL <input name="root_url" type="url" required></label>
-<label>접속 방식 <select name="bind"><option value="127.0.0.1">같은 NAS의 프록시</option>
-<option value="0.0.0.0">외부 프록시 또는 직접 접속</option></select></label>
+<label>접속 방식 <select name="access_mode"><option value="lan">로컬 네트워크</option>
+<option value="ddns">공개 도메인과 DDNS</option></select></label>
+<label>공개 도메인 (DDNS 선택 시) <input name="public_host"></label>
+<label>NAS의 DDNS 호스트 (DDNS 선택 시) <input name="ddns_host"></label>
 <label>데이터베이스 <select name="db_type"><option value="sqlite3">SQLite</option>
 <option value="postgres">PostgreSQL</option></select></label>
 <label>PostgreSQL 호스트 <input name="db_host" value="127.0.0.1"></label>
@@ -561,13 +786,26 @@ def main():
         if action in ("start", "stop"):
             run_control([action, name])
             message = "요청을 완료했습니다."
+        elif action in ("domain-configure", "domain-dns", "domain-challenge", "domain-confirm"):
+            try:
+                message = domain_action(action, name, form)
+            except ValueError as error:
+                allowed = {
+                    "다른 인스턴스에서 이미 이 도메인을 사용합니다.",
+                    "도메인 이름이 올바르지 않습니다.",
+                    "서비스 도메인과 DDNS 이름은 달라야 합니다.",
+                }
+                detail = str(error) if str(error) in allowed else "도메인 설정을 확인하세요."
+                raise UserError(detail) from error
         elif action == "create":
-            changes = validated_settings(form)
+            mode = form.get("access_mode", "lan")
+            if mode not in ("lan", "ddns"):
+                raise UserError("접속 방식을 확인하세요.")
             fields = {
                 "INSTANCE_HTTP_PORT": "http_port",
                 "INSTANCE_SSH_PORT": "ssh_port",
-                "INSTANCE_ROOT_URL": "root_url",
-                "INSTANCE_BIND": "bind",
+                "wizard_public_host": "public_host",
+                "wizard_ddns_host": "ddns_host",
                 "wizard_db_type": "db_type",
                 "wizard_db_host": "db_host",
                 "wizard_db_port": "db_port",
@@ -579,7 +817,8 @@ def main():
                 "wizard_admin_password": "admin_password",
             }
             environment = {key: form.get(value, "") for key, value in fields.items()}
-            environment["INSTANCE_ROOT_URL"] = changes["ROOT_URL"]
+            environment["wizard_access_mode"] = mode
+            environment["INSTANCE_BIND"] = "127.0.0.1" if mode == "ddns" else "0.0.0.0"
             run_control(["create", name], environment)
             message = "인스턴스를 추가했습니다."
         elif action == "preview":

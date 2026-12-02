@@ -124,19 +124,33 @@
         ]
       },
       {
-        "desc": "After installation open http://&lt;NAS&gt;:@PORT_HTTP@/ and sign in. Git over SSH uses port @PORT_SSH@."
+        "desc": "For LAN access, open http://&lt;NAS&gt;:@PORT_HTTP@/ after installation. DDNS access requires reverse proxy setup and connection verification. Git over SSH uses port @PORT_SSH@."
       }
     ]
   },
   {
-    "step_title": "Access and reverse proxy",
-    "items": [{
-      "type": "textfield",
-      "desc": "Optional on a new installation. For a proxy on this NAS, use 127.0.0.1. For an external proxy, enter the NAS LAN IPv4 address. Leave both fields blank for the usual LAN setup. Existing installations keep their settings.",
-      "subitems": [
-        {"key": "wizard_root_url", "desc": "Public URL (e.g. https://git.example.net/)", "validator": {"allowBlank": true}},
-        {"key": "wizard_bind", "desc": "HTTP listen address", "validator": {"allowBlank": true}}
-      ]
-    }]
+    "step_title": "Access",
+    "items": [
+      {
+        "type": "combobox",
+        "desc": "LAN works without a domain. DDNS uses a reverse proxy on this NAS; public access is configured after its connection is verified. Reused installations keep their settings.",
+        "subitems": [{
+          "key": "wizard_access_mode",
+          "desc": "Access mode",
+          "defaultValue": "lan",
+          "editable": false,
+          "store": [["lan", "LAN"], ["ddns", "DDNS with reverse proxy"]],
+          "validator": {"allowBlank": false}
+        }]
+      },
+      {
+        "type": "textfield",
+        "desc": "For DDNS, enter the public hostname and DDNS hostname without a scheme or path. Leave these blank for LAN.",
+        "subitems": [
+          {"key": "wizard_public_host", "desc": "Public hostname", "validator": {"allowBlank": true}},
+          {"key": "wizard_ddns_host", "desc": "DDNS hostname", "validator": {"allowBlank": true}}
+        ]
+      }
+    ]
   }
 ]

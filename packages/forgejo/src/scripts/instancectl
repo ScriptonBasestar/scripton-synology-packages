@@ -149,9 +149,23 @@ create_instance() {
         fail "HTTP and SSH ports must differ"
         return 1
     fi
-    valid_ipv4 "${INSTANCE_BIND:-}" || { fail "bind address must be an IPv4 address"; return 1; }
-    case "${INSTANCE_ROOT_URL:-}" in http://* | https://*) ;; *) fail "root URL must start with http:// or https://"; return 1 ;; esac
-    case "${INSTANCE_ROOT_URL}" in *[!A-Za-z0-9:/._~-]*) fail "invalid root URL"; return 1 ;; esac
+    case "${wizard_access_mode:-}" in
+        lan) ;;
+        ddns)
+            public_host=$(printf '%s' "${wizard_public_host:-}" | tr '[:upper:]' '[:lower:]')
+            if ! /usr/bin/python3 -I "${TARGET_DIR}/lib/domain_connection.py" ensure-unique \
+                "${share}" "${instances}/${instance}" "${public_host}"; then
+                fail "cannot use the requested public hostname"
+                return 1
+            fi
+            ;;
+        '')
+            valid_ipv4 "${INSTANCE_BIND:-}" || { fail "bind address must be an IPv4 address"; return 1; }
+            case "${INSTANCE_ROOT_URL:-}" in http://* | https://*) ;; *) fail "root URL must start with http:// or https://"; return 1 ;; esac
+            case "${INSTANCE_ROOT_URL}" in *[!A-Za-z0-9:/._~-]*) fail "invalid root URL"; return 1 ;; esac
+            ;;
+        *) fail "access mode must be lan or ddns"; return 1 ;;
+    esac
     check_ports || return 1
     [ ! -L "${instances}" ] || { fail "instance directory must not be a symlink"; return 1; }
     mkdir -p "${instances}" || { fail "cannot create instances directory"; return 1; }
