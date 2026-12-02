@@ -147,6 +147,31 @@
         }]
       },
       {
+        "type": "combobox",
+        "desc": "Choose whether to retain existing access settings or connect an existing installation to DDNS using the hostnames below.",
+        "subitems": [
+          {
+            "key": "wizard_existing_access",
+            "desc": "Existing installation access",
+            "defaultValue": "keep",
+            "editable": false,
+            "store": [
+              [
+                "keep",
+                "Keep existing settings"
+              ],
+              [
+                "ddns",
+                "Connect DDNS"
+              ]
+            ],
+            "validator": {
+              "allowBlank": false
+            }
+          }
+        ]
+      },
+      {
         "type": "textfield",
         "desc": "For a new DDNS installation open DSM Control Panel → Login Portal → Advanced → Reverse Proxy in another tab. Source: HTTPS / the public hostname entered below / 443. Destination: HTTP / 127.0.0.1 / @PORT_HTTP@. Point the public CNAME to the NAS DDNS hostname and assign its TLS certificate. Installation verifies HTTPS from the NAS before applying the public URL. Choose LAN if DNS or the proxy is not ready.",
         "subitems": [

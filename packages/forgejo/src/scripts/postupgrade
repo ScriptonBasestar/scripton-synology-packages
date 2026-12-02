@@ -1,4 +1,17 @@
 #!/bin/sh
-# postupgrade for @PKG_ID@: no action required.
-# All state lives in the data share, which DSM keeps on upgrade and uninstall.
-exit 0
+# DSM stops the old service before upgrade and restarts it after this hook.
+# shellcheck source-path=SCRIPTDIR source=common
+. "$(dirname "$0")/common"
+
+case "${wizard_upgrade_access:-keep}" in
+    keep) echo "keeping existing configuration" ;;
+    ddns)
+        share=$(share_path) || exit 1
+        result=$(/usr/bin/python3 -I "${TARGET_DIR}/lib/config_upgrade.py" \
+            "${share}" "${wizard_upgrade_public_host:-}" "${wizard_upgrade_ddns_host:-}" 2>&1) || {
+            fail "${result}"
+            exit 1
+        }
+        echo "${result}" ;;
+    *) fail "invalid upgrade access mode"; exit 1 ;;
+esac

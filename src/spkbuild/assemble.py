@@ -122,13 +122,15 @@ def render_templates(pkg: Package, ch: Channel, arch: str) -> dict[str, tuple[by
         for path in _files(directory):
             rel = path.relative_to(directory).as_posix()
             data = _read_template(path, values, src)
-            if src_name in ("conf", "wizard"):
+            if src_name == "conf" or (src_name == "wizard" and not rel.endswith(".sh")):
                 try:
                     json.loads(data)
                 except json.JSONDecodeError as exc:
                     raise AssembleError(f"{path}: rendered file is not valid JSON: {exc}") from exc
-            mode = 0o755 if src_name == "scripts" else 0o644
+            mode = 0o755 if src_name == "scripts" or rel.endswith(".sh") else 0o644
             rendered[f"{spk_name}/{rel}"] = (data, mode)
+            if src_name == "wizard" and rel in ("uninstall_uifile.sh", "upgrade_uifile.sh"):
+                rendered[f"{spk_name}/{rel[:-3]}_krn.sh"] = (data, mode)
 
     payload_dir = src / "payload"
     if payload_dir.is_dir():
@@ -142,6 +144,14 @@ def render_templates(pkg: Package, ch: Channel, arch: str) -> dict[str, tuple[by
                 except json.JSONDecodeError as exc:
                     raise AssembleError(f"{path}: invalid desktop configuration: {exc}") from exc
             rendered[f"payload/{rel}"] = (data, mode)
+
+            # postuninst can run after DSM removes the target directory.
+            if pkg.name == "forgejo" and rel in (
+                "lib/lifecycle_backup.py",
+                "lib/domain_connection.py",
+                "lib/config_upgrade.py",
+            ):
+                rendered[f"scripts/{path.name}"] = (data, 0o644)
 
     port_config = _port_config(rendered)
     expected = {"protocol-file": _sc_path(ch)}

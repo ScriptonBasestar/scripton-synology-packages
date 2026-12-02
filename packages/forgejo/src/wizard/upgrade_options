@@ -1,0 +1,65 @@
+[
+  {
+    "step_title": "Update settings",
+    "items": [
+      {
+        "type": "textfield",
+        "desc": "Enter the absolute path to an existing writable backup directory. A backup is required when the Forgejo upstream version changes.",
+        "subitems": [
+          {
+            "key": "wizard_upgrade_backup",
+            "desc": "Backup folder",
+            "validator": {
+              "allowBlank": true
+            }
+          }
+        ]
+      },
+      {
+        "type": "combobox",
+        "desc": "Keep the primary instance configuration or connect it to DDNS. Prepare DNS, certificate and reverse proxy first. A failed DDNS check fails the upgrade. The original configuration is backed up before changes.",
+        "subitems": [
+          {
+            "key": "wizard_upgrade_access",
+            "desc": "Primary instance",
+            "defaultValue": "keep",
+            "editable": false,
+            "store": [
+              [
+                "keep",
+                "Keep current settings"
+              ],
+              [
+                "ddns",
+                "Connect DDNS"
+              ]
+            ],
+            "validator": {
+              "allowBlank": false
+            }
+          }
+        ]
+      },
+      {
+        "type": "textfield",
+        "desc": "For DDNS, point the public CNAME to the NAS DDNS name and assign a certificate. Set the DSM reverse proxy source to HTTPS public host port 443 and its destination to HTTP 127.0.0.1 and the existing Forgejo HTTP port.",
+        "subitems": [
+          {
+            "key": "wizard_upgrade_public_host",
+            "desc": "Public host",
+            "validator": {
+              "allowBlank": true
+            }
+          },
+          {
+            "key": "wizard_upgrade_ddns_host",
+            "desc": "NAS DDNS host",
+            "validator": {
+              "allowBlank": true
+            }
+          }
+        ]
+      }
+    ]
+  }
+]

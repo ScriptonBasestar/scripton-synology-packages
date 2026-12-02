@@ -1,4 +1,23 @@
 #!/bin/sh
-# preupgrade for @PKG_ID@: no action required.
-# All state lives in the data share, which DSM keeps on upgrade and uninstall.
-exit 0
+# shellcheck source-path=SCRIPTDIR source=common
+. "$(dirname "$0")/common"
+old="${SYNOPKG_OLD_PKGVER:-}"
+if [ "${old%-*}" != "@UPSTREAM_VERSION@" ] && [ -z "${wizard_upgrade_backup:-}" ]; then
+    fail "Forgejo 버전 변경 전 백업이 필요합니다. 업데이트 마법사에 별도 공유 폴더의 백업 경로를 입력하세요."
+    exit 1
+fi
+if [ -n "${wizard_upgrade_backup:-}" ]; then
+    folder=$(share_path) || exit 1
+    lifecycle_backup check-backup "${folder}" "${wizard_upgrade_backup}" || exit 1
+fi
+case "${wizard_upgrade_access:-keep}" in
+    keep) ;;
+    ddns)
+        folder=$(share_path) || exit 1
+        if ! result=$(/usr/bin/python3 -I "$(dirname "$0")/config_upgrade.py" preflight \
+            "${folder}" "${wizard_upgrade_public_host:-}" "${wizard_upgrade_ddns_host:-}" 2>&1); then
+            fail "${result}"
+            exit 1
+        fi ;;
+    *) fail "invalid upgrade access mode"; exit 1 ;;
+esac

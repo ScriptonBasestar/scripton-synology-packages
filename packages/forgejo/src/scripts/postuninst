@@ -1,4 +1,4 @@
 #!/bin/sh
-# postuninst for @PKG_ID@: no action required.
-# All state lives in the data share, which DSM keeps on upgrade and uninstall.
-exit 0
+# shellcheck source-path=SCRIPTDIR source=common
+. "$(dirname "$0")/common"
+remove_forgejo_data ""

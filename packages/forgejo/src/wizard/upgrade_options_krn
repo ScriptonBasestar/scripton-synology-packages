@@ -1,0 +1,65 @@
+[
+  {
+    "step_title": "업데이트 설정",
+    "items": [
+      {
+        "type": "textfield",
+        "desc": "백업을 저장할 폴더의 절대 경로를 입력하세요. 업스트림 Forgejo 버전 변경에는 필수입니다. 폴더는 미리 만들고 패키지 계정에 쓰기 권한을 주세요.",
+        "subitems": [
+          {
+            "key": "wizard_upgrade_backup",
+            "desc": "백업 폴더",
+            "validator": {
+              "allowBlank": true
+            }
+          }
+        ]
+      },
+      {
+        "type": "combobox",
+        "desc": "기본 인스턴스의 기존 설정을 유지하거나 DDNS로 변경합니다. DDNS 확인이 실패하면 업데이트가 실패하므로 먼저 DNS, 인증서와 역방향 프록시를 준비하세요. 기존 설정 파일은 변경 전에 백업됩니다.",
+        "subitems": [
+          {
+            "key": "wizard_upgrade_access",
+            "desc": "기본 인스턴스",
+            "defaultValue": "keep",
+            "editable": false,
+            "store": [
+              [
+                "keep",
+                "기존 설정 유지"
+              ],
+              [
+                "ddns",
+                "DDNS 연결"
+              ]
+            ],
+            "validator": {
+              "allowBlank": false
+            }
+          }
+        ]
+      },
+      {
+        "type": "textfield",
+        "desc": "DDNS 선택 시 공개 호스트의 CNAME을 NAS DDNS로 연결하고 인증서를 지정하세요. DSM 역방향 프록시 원본은 HTTPS 공개 호스트 443, 대상은 HTTP 127.0.0.1과 기존 Forgejo HTTP 포트입니다.",
+        "subitems": [
+          {
+            "key": "wizard_upgrade_public_host",
+            "desc": "공개 호스트",
+            "validator": {
+              "allowBlank": true
+            }
+          },
+          {
+            "key": "wizard_upgrade_ddns_host",
+            "desc": "NAS DDNS 호스트",
+            "validator": {
+              "allowBlank": true
+            }
+          }
+        ]
+      }
+    ]
+  }
+]

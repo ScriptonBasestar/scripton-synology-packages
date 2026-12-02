@@ -78,3 +78,52 @@ running_pid() {
     tr '\000' '\n' <"/proc/${pid}/cmdline" | grep -Fqx -- "${app_ini:-}" || return 1
     printf '%s\n' "${pid}"
 }
+
+# DSM stops the service before lifecycle hooks. Serialize the final operation
+# with manager actions and refuse to copy or remove a still-running instance.
+lifecycle_backup() (
+    operation=$1
+    work=$2
+    case "${operation}" in
+        check-*) ;;
+        *)
+            lock="${work}/.forgejo-instances.lock"
+            if [ -L "${lock}" ] || { [ -e "${lock}" ] && [ ! -f "${lock}" ]; }; then
+                fail "invalid Forgejo instance lock"
+                exit 1
+            fi
+            exec 9>>"${lock}" || exit 1
+            flock -x 9 || { fail "cannot lock Forgejo instance state"; exit 1; } ;;
+    esac
+    for pidfile in "${VAR_DIR}/forgejo.pid" "${VAR_DIR}"/instances/*/forgejo.pid; do
+        [ -e "${pidfile}" ] || continue
+        pid=$(cat "${pidfile}") || { fail "cannot read instance PID"; exit 1; }
+        case "${pid}" in '' | 0 | *[!0-9]*) fail "invalid instance PID"; exit 1 ;; esac
+        if kill -0 "${pid}" 2>/dev/null; then
+            fail "Forgejo must be stopped before backup or removal (${pidfile})"
+            exit 1
+        fi
+    done
+    helper="$(dirname "$0")/lifecycle_backup.py"
+    if result=$(/usr/bin/python3 -I "${helper}" "$@" 2>&1); then
+        printf '%s\n' "${result}"
+    else
+        fail "${result}"
+        exit 1
+    fi
+)
+
+remove_forgejo_data() {
+    [ "${SYNOPKG_PKG_STATUS:-}" = UNINSTALL ] || return 0
+    case "${wizard_remove_mode:-keep}" in
+        keep) return 0 ;;
+        purge | backup-purge) ;;
+        *) fail "unknown removal mode"; return 1 ;;
+    esac
+    folder=$(share_path) || return 1
+    if [ "${wizard_remove_mode}" = purge ]; then
+        lifecycle_backup "${1}purge" "${folder}" "${wizard_confirm_share:-}"
+    else
+        lifecycle_backup "${1}backup-purge" "${folder}" "${wizard_backup_dir:-}" "${wizard_confirm_share:-}"
+    fi
+}

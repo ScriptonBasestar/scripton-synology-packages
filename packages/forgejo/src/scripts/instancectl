@@ -61,7 +61,7 @@ start_instance() {
     mkdir -p "$(dirname "${PID_FILE}")" "${home}" || { fail "cannot prepare instance runtime"; return 1; }
     cd "${work}" || return 1
     ready_url=""
-    if [ "$1" != primary ] || [ "${command_name}" = volatile-start ]; then
+    if [ "$1" != primary ] || [ "${command_name}" = volatile-start ] || [ "${SYNOPKG_PKG_STATUS:-}" = UPGRADE ]; then
         bind=$(awk '/^HTTP_ADDR[[:space:]]*=/ {sub(/^[^=]*=[[:space:]]*/, ""); print; exit}' "${app_ini}")
         port=$(awk '/^HTTP_PORT[[:space:]]*=/ {sub(/^[^=]*=[[:space:]]*/, ""); print; exit}' "${app_ini}")
         root=$(awk '/^ROOT_URL[[:space:]]*=/ {sub(/^[^=]*=[[:space:]]*/, ""); print; exit}' "${app_ini}")

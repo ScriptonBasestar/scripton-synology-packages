@@ -3,7 +3,7 @@
 # generated secrets plus the administrator account entered in the wizard.
 # Forgejo's web installer is never exposed: with INSTALL_LOCK=false anyone who
 # reached the port first could claim the instance.
-# An existing app.ini (reinstall onto a kept share) is never modified.
+# An existing app.ini is changed only when the wizard explicitly requests DDNS.
 
 # shellcheck source-path=SCRIPTDIR source=common
 . "$(dirname "$0")/common"
@@ -17,15 +17,35 @@ if [ ! -r "${share}" ] || [ ! -x "${share}" ]; then
     fail "cannot read and search the shared folder ${share}; check its permissions"
     exit 1
 fi
+if [ "${SYNOPKG_PKG_STATUS:-}" = UPGRADE ] && [ -n "${wizard_upgrade_backup:-}" ]; then
+    lifecycle_backup backup "${share}" "${wizard_upgrade_backup}" || exit 1
+fi
 install_mode="${wizard_install_mode:-auto}"
 if [ "${SYNOPKG_PKG_STATUS:-}" = "UPGRADE" ]; then
     install_mode="reuse"
 fi
+reuse_configuration() {
+    if [ "${SYNOPKG_PKG_STATUS:-}" = UPGRADE ]; then
+        echo "keeping ${app_ini}; upgrade settings are handled after installation"
+        return 0
+    fi
+    case "${wizard_existing_access:-keep}" in
+        keep) echo "keeping existing ${app_ini} and database" ;;
+        ddns)
+            result=$(/usr/bin/python3 -I "${TARGET_DIR}/lib/config_upgrade.py" \
+                "${share}" "${wizard_public_host:-}" "${wizard_ddns_host:-}" 2>&1) || {
+                fail "${result}"
+                return 1
+            }
+            echo "${result}" ;;
+        *) fail "invalid existing installation access mode"; return 1 ;;
+    esac
+}
 case "${install_mode}" in
     auto)
         if [ -f "${app_ini}" ]; then
-            echo "keeping existing ${app_ini} and database; new account and database fields are ignored"
-            exit 0
+            reuse_configuration
+            exit $?
         fi
         install_mode="fresh"
         ;;
@@ -34,8 +54,8 @@ case "${install_mode}" in
             fail "reuse requires an existing Forgejo configuration at ${app_ini}; select the original shared folder"
             exit 1
         fi
-        echo "keeping existing ${app_ini} and database; new account and database fields are ignored"
-        exit 0
+        reuse_configuration
+        exit $?
         ;;
     fresh) ;;
     *) fail "invalid installation mode"; exit 1 ;;
@@ -47,6 +67,8 @@ case "${install_mode}" in
             [ -e "${entry}" ] || [ -L "${entry}" ] || continue
             case "${entry##*/}" in
                 '#recycle' | '@eaDir') continue ;;
+                '.forgejo-instances.lock')
+                    if [ -f "${entry}" ] && [ ! -L "${entry}" ]; then continue; fi ;;
                 '.disabled') [ -z "${INSTANCE_WORK_PATH:-}" ] || continue ;;
             esac
             fail "new installation requires an empty dedicated shared folder; choose a different empty folder or reuse the original configuration"
