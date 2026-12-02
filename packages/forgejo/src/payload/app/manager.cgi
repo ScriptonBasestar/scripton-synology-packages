@@ -16,6 +16,7 @@ import re
 import secrets
 import subprocess
 import sys
+import syslog
 import time
 import urllib.parse
 
@@ -48,6 +49,13 @@ ADMIN_NAME_PATTERN = (
     "(?!.*[.](?:" + "|".join(map(case_insensitive_pattern, RESERVED_SUFFIXES)) + ")$)"
     r"(?!.*[._\-]{2})[A-Za-z0-9](?:[A-Za-z0-9._\-]{0,38}[A-Za-z0-9])?"
 )
+def diagnostic(event):
+    # Only caller-supplied stage names, status codes and numeric IDs go to syslog.
+    syslog.syslog(syslog.LOG_NOTICE, "pid=%d %s" % (os.getpid(), event))
+
+
+syslog.openlog(PACKAGE + "-manager", facility=syslog.LOG_USER)
+diagnostic("stage=entry euid=%d web=%d" % (os.geteuid(), "REQUEST_METHOD" in os.environ))
 sys.path.insert(0, ROOT + "/target/lib")
 import domain_connection  # noqa: E402
 
@@ -66,6 +74,7 @@ def shared_folder():
 
 
 def response(status, body, headers=()):
+    diagnostic("stage=response status=" + status.split()[0])
     print("Status: " + status)
     print("Content-Type: text/html; charset=utf-8")
     print("Cache-Control: no-store")
@@ -81,15 +90,21 @@ def response(status, body, headers=()):
 
 
 def authenticated_admin():
-    if os.geteuid() != pwd.getpwnam(PACKAGE).pw_uid:
+    expected_uid = pwd.getpwnam(PACKAGE).pw_uid
+    diagnostic("stage=identity expected_uid=%d" % expected_uid)
+    if os.geteuid() != expected_uid:
         raise UserError("관리 도구의 실행 계정이 올바르지 않습니다.", "403 Forbidden")
+    diagnostic("stage=authenticate")
     result = subprocess.run(
         ["/usr/syno/synoman/webman/modules/authenticate.cgi"],
         stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,
-        check=True,
+        check=False,
         timeout=10,
     )
+    diagnostic("stage=authenticate-result exit=%d" % result.returncode)
+    if result.returncode != 0:
+        raise UserError("DSM 인증을 확인하지 못했습니다. DSM에 로그인한 뒤 다시 여세요.", "403 Forbidden")
     name = result.stdout.decode("utf-8").strip()
     if not name or "\n" in name:
         raise UserError("DSM에 로그인해야 합니다.", "403 Forbidden")
@@ -796,6 +811,7 @@ button{padding:.5rem .9rem}li{padding:.5rem}li form{display:inline;margin-left:1
 
 def main():
     user = authenticated_admin()
+    diagnostic("stage=authorized")
     cookies = cookie_values()
     session = session_value(cookies)
     method = os.environ.get("REQUEST_METHOD", "")
@@ -892,7 +908,8 @@ except UserError as error:
     )
 except (KeyError, ValueError, http.cookies.CookieError):
     response("400 Bad Request", "<h1>입력을 확인하세요</h1><p>입력 형식이 올바르지 않습니다.</p>")
-except (OSError, RuntimeError, subprocess.SubprocessError):
+except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+    diagnostic("stage=failure type=" + type(error).__name__)
     response(
         "500 Internal Server Error",
         "<h1>요청을 처리할 수 없습니다</h1><p>패키지 상태와 로그를 확인하세요.</p>",
