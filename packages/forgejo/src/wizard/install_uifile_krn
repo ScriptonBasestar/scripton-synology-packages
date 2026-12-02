@@ -148,10 +148,34 @@
       },
       {
         "type": "textfield",
-        "desc": "DDNS를 선택한 경우 외부 호스트 이름과 DDNS 호스트 이름을 프로토콜이나 경로 없이 입력하세요. LAN에서는 비워 둡니다.",
+        "desc": "DDNS 새 설치 시 다른 DSM 탭에서 제어판 → 로그인 포털 → 고급 → 역방향 프록시를 여세요. 원본은 HTTPS / 아래 외부 호스트 이름 / 443, 대상은 HTTP / 127.0.0.1 / @PORT_HTTP@ 입니다. 외부 호스트의 CNAME을 NAS의 DDNS 이름에 연결하고 인증서를 지정하세요. 설치 시 NAS에서 HTTPS 연결을 확인한 뒤 공개 주소를 적용합니다. 준비 전에는 LAN을 선택할 수 있습니다.",
         "subitems": [
-          {"key": "wizard_public_host", "desc": "외부 호스트 이름", "validator": {"allowBlank": true}},
+          {"key": "wizard_public_host", "desc": "원본 HTTPS 호스트 (443)", "validator": {"allowBlank": true}},
           {"key": "wizard_ddns_host", "desc": "DDNS 호스트 이름", "validator": {"allowBlank": true}}
+        ]
+      },
+      {
+        "type": "combobox",
+        "subitems": [
+          {
+            "key": "wizard_proxy_failure",
+            "desc": "DDNS 연결 확인 실패 시",
+            "defaultValue": "stop",
+            "editable": false,
+            "store": [
+              [
+                "stop",
+                "중단 후 다시 설치"
+              ],
+              [
+                "lan",
+                "LAN 주소로 설치하고 나중에 연결"
+              ]
+            ],
+            "validator": {
+              "allowBlank": false
+            }
+          }
         ]
       }
     ]

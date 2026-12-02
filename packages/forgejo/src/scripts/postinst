@@ -208,6 +208,7 @@ http_bind="${INSTANCE_BIND:-${wizard_bind:-0.0.0.0}}"
 http_port="${INSTANCE_HTTP_PORT:-@PORT_HTTP@}"
 ssh_port="${INSTANCE_SSH_PORT:-@PORT_SSH@}"
 root_url="${INSTANCE_ROOT_URL:-${wizard_root_url:-http://${domain}:${http_port}/}}"
+verified_install=no
 access_mode="${wizard_access_mode:-lan}"
 case "${access_mode}" in
     lan)
@@ -224,9 +225,23 @@ case "${access_mode}" in
         fi
         public_host=$(printf '%s\n' "${hosts}" | sed -n '1p')
         ddns_host=$(printf '%s\n' "${hosts}" | sed -n '2p')
-        http_bind="127.0.0.1"
-        domain="127.0.0.1"
-        root_url="http://127.0.0.1:${http_port}/"
+        if [ -n "${INSTANCE_WORK_PATH:-}" ]; then
+            # Additional instances use the manager's deferred verification flow.
+            http_bind="127.0.0.1"
+            domain="127.0.0.1"
+            root_url="http://127.0.0.1:${http_port}/"
+        elif /usr/bin/python3 -I "${TARGET_DIR}/lib/domain_connection.py" verify-install \
+            "${public_host}" "${ddns_host}" "${http_port}"; then
+            verified_install=yes
+            http_bind="127.0.0.1"
+            domain="${public_host}"
+            root_url="https://${public_host}/"
+        elif [ "${wizard_proxy_failure:-stop}" = lan ]; then
+            echo "DDNS verification pending; using LAN as selected in the wizard"
+        else
+            fail "DDNS 확인 실패: CNAME ${public_host} → ${ddns_host}, 인증서 및 DSM 역방향 프록시 HTTPS ${public_host}:443 → HTTP 127.0.0.1:${http_port} 확인 후 다시 설치하거나 LAN을 선택하세요."
+            exit 1
+        fi
         ;;
     *) fail "access mode must be lan or ddns"; exit 1 ;;
 esac
@@ -356,6 +371,14 @@ if ! chmod 600 "${staged}"; then
     cleanup_staged
     fail "cannot install ${app_ini}"
     exit 1
+fi
+if [ "${verified_install:-no}" = yes ]; then
+    if ! /usr/bin/python3 -I "${TARGET_DIR}/lib/domain_connection.py" install-state \
+        "${public_host}" "${ddns_host}" "${staged}" >"${domain_staged}"; then
+        cleanup_staged
+        fail "cannot record verified domain configuration"
+        exit 1
+    fi
 fi
 # Do not let a signal remove the password between publishing app.ini and
 # transferring ownership of the password file to the installed config.

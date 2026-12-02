@@ -8,12 +8,15 @@ import configparser
 import contextlib
 import hashlib
 import hmac
+import http.client
+import http.server
 import json
 import os
 import re
 import secrets
 import sys
 import tempfile
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -135,6 +138,43 @@ def dns_status(public_host, ddns_host):
         return "mismatch", "CNAME 연결이 너무 깁니다."
     except (OSError, ValueError, TypeError, KeyError, urllib.error.URLError):
         return "unavailable", "공개 DNS 조회에 실패했습니다. 네트워크 상태를 확인하세요."
+
+
+def verify_install_route(public_host, ddns_host, port):
+    """Prove that HTTPS reaches the exact loopback socket reserved for this install."""
+    host, target = normalize_pair(public_host, ddns_host)
+    status, detail = dns_status(host, target)
+    if status != "matched":
+        raise ValueError(detail)
+    path = "/assets/scripton-check-" + secrets.token_hex(24) + ".txt"
+    proof = secrets.token_hex(32).encode("ascii")
+
+    class Probe(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            if self.path != path:
+                self.send_error(404)
+                return
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(proof)))
+            self.end_headers()
+            self.wfile.write(proof)
+
+        def log_message(self, *args):
+            pass
+
+    with http.server.ThreadingHTTPServer(("127.0.0.1", int(port)), Probe) as server:
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        conn = http.client.HTTPSConnection(host, timeout=5)
+        try:
+            conn.request("GET", path)
+            response = conn.getresponse()
+            if response.status != 200 or response.read(len(proof) + 1) != proof:
+                raise ValueError("HTTPS did not reach the selected Forgejo port")
+        finally:
+            conn.close()
+            server.shutdown()
+            thread.join()
 
 
 def record_dns(work_path, status, message):
@@ -276,7 +316,21 @@ def ensure_unique(share, target_work, public_host):
 
 if __name__ == "__main__":
     try:
-        if len(sys.argv) == 5 and sys.argv[1] == "ensure-unique":
+        if len(sys.argv) == 5 and sys.argv[1] == "verify-install":
+            verify_install_route(*sys.argv[2:])
+        elif len(sys.argv) == 5 and sys.argv[1] == "install-state":
+            public, ddns = normalize_pair(sys.argv[2], sys.argv[3])
+            with open(sys.argv[4], "rb") as config:
+                digest = hashlib.sha256(config.read()).hexdigest()
+            now = int(time.time())
+            print(json.dumps({
+                "mode": "ddns", "public_host": public, "ddns_host": ddns,
+                "dns": {"status": "matched", "message": "CNAME 확인 완료", "checked_at": now,
+                        "public_host": public, "ddns_host": ddns},
+                "confirmed": {"host": public, "config_hash": digest,
+                              "verified_at": now, "applied_at": now},
+            }))
+        elif len(sys.argv) == 5 and sys.argv[1] == "ensure-unique":
             ensure_unique(*sys.argv[2:])
         elif len(sys.argv) == 4 and sys.argv[1] == "normalize-pair":
             print("\n".join(normalize_pair(*sys.argv[2:])))

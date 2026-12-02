@@ -148,10 +148,34 @@
       },
       {
         "type": "textfield",
-        "desc": "For DDNS, enter the public hostname and DDNS hostname without a scheme or path. Leave these blank for LAN.",
+        "desc": "For a new DDNS installation open DSM Control Panel → Login Portal → Advanced → Reverse Proxy in another tab. Source: HTTPS / the public hostname entered below / 443. Destination: HTTP / 127.0.0.1 / @PORT_HTTP@. Point the public CNAME to the NAS DDNS hostname and assign its TLS certificate. Installation verifies HTTPS from the NAS before applying the public URL. Choose LAN if DNS or the proxy is not ready.",
         "subitems": [
-          {"key": "wizard_public_host", "desc": "Public hostname", "validator": {"allowBlank": true}},
+          {"key": "wizard_public_host", "desc": "Source HTTPS host (443)", "validator": {"allowBlank": true}},
           {"key": "wizard_ddns_host", "desc": "DDNS hostname", "validator": {"allowBlank": true}}
+        ]
+      },
+      {
+        "type": "combobox",
+        "subitems": [
+          {
+            "key": "wizard_proxy_failure",
+            "desc": "If DDNS verification fails",
+            "defaultValue": "stop",
+            "editable": false,
+            "store": [
+              [
+                "stop",
+                "Stop and retry"
+              ],
+              [
+                "lan",
+                "Install with LAN access and connect later"
+              ]
+            ],
+            "validator": {
+              "allowBlank": false
+            }
+          }
         ]
       }
     ]
