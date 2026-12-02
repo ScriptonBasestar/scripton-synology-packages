@@ -19,6 +19,30 @@
 - DB: 기본 SQLite (`<share>/data/forgejo.db`), 최초 설치 마법사에서 PostgreSQL 선택 가능
 - 방화벽: DSM 방화벽 규칙에 "Forgejo (HTTP, SSH)" 항목으로 두 포트가 등록된다
 
+## 용도별 인스턴스와 외부 주소
+
+DSM 관리자 계정으로 로그인한 뒤 메인 메뉴에서 **Forgejo Instance Manager**를 연다.
+LTS는 **Forgejo LTS Instance Manager**를 사용한다. 기존 설치는 `primary`로 표시되며
+설정이나 저장소를 이동할 필요가 없다. 첫 설치 마법사의 외부 접속 URL과 HTTP 수신 주소를
+비워 두면 기존 LAN 접속 방식을 사용한다.
+
+1. 인스턴스 추가에서 `work`처럼 용도를 나타내는 이름, NAS에서 사용하지 않는 HTTP·SSH 포트,
+   외부 접속 URL과 관리자 계정을 입력한다. 예를 들어 업무용은 HTTP 8640, SSH 8641을 사용할 수 있다.
+2. SQLite를 선택하면 해당 인스턴스에 DB 파일을 만든다. PostgreSQL을 선택하면 해당
+   인스턴스 전용 DB와 계정을 먼저 준비한다. [PostgreSQL 준비 절차](postgresql.md)
+3. 인스턴스를 시작한다. 추가 인스턴스의 설정·저장소·LFS·SQLite DB는
+   `<share>/instances/<이름>/` 아래에 저장한다. 관리자와 사용자는 각 Forgejo에서 따로 관리한다.
+   한 패키지의 인스턴스들은 Forgejo 버전과 DSM 실행 계정을 공유하며 함께 업그레이드된다.
+4. 리버스 프록시가 같은 NAS에 있으면 HTTP 수신 주소로 `127.0.0.1`을 사용한다.
+   예를 들어 DSM 리버스 프록시의 원본은 `https://git.example.net:443`,
+   대상은 `http://127.0.0.1:8640`으로 설정한다. 프록시가 다른 장비에 있다면
+   대상에 NAS의 LAN 주소를 사용하고, NAS 방화벽에서 프록시가 해당 포트에 접근하도록 설정한다.
+   외부 DNS와 인증서는 프록시에서 관리한다. Git over SSH에는 인스턴스별 SSH 포트를 사용한다.
+
+기존 인스턴스의 외부 URL 또는 수신 주소를 변경할 때는 관리 화면에서 변경값을 미리 확인한다.
+추가 인스턴스 포트는 설치 시 등록하는 DSM 방화벽 서비스 정의에 포함되지 않는다.
+백업할 때는 인스턴스별 데이터와 PostgreSQL DB를 함께 확인한다.
+
 ## 공유 폴더 구조
 
 ```
@@ -108,6 +132,7 @@ stable 채널에 새 메이저가 나오면 이슈만 열린다. 수동으로 �
 | `postinst`의 `migrate` 실제 실행 | 확인으로 추정 (실패 지점이 그다음 단계인 관리자 생성) |
 | `postinst`의 `admin user create` 성공 | 미검증 (예약어가 아닌 이름으로 재설치 필요) |
 | PostgreSQL 선택 마법사, 연결 및 최초 설치 | 미검증 (DSM 장비에서 확인 필요) |
+| 인스턴스 관리자 로그인·생성·재시작, 프록시 연결, 설정 복원 | 미검증 (DSM 장비에서 확인 필요) |
 | Git Server의 git 경로 `/var/packages/Git/target/bin` | 미검증 (없으면 시작 시 명확한 오류) |
 | `.sc` 파일의 쉼표 구분 다중 포트 표기 | 미검증 (spksrc 관례를 따름) |
 | GPG 판정: 종료 코드 0, `GOODSIG` 존재, 만료·폐기·오류 상태 거부, `VALIDSIG` 주 키 지문 일치 | 코드 반영, 실제 서명으로 `make lock --refresh` 재검증 |

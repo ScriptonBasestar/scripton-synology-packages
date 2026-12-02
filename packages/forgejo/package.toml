@@ -41,9 +41,9 @@ aarch64 = "forgejo-{version}-linux-arm64.xz"
 id = "scripton-forgejo"
 displayname = "Forgejo"
 version = "17.0.2"
-revision = 4
+revision = 5
 track = "latest"
-changelog = "Forgejo 17.0.2 (latest stable)."
+changelog = "Manage multiple Forgejo instances and configure their public URLs from DSM."
 admin_port = "http"
 ports = { http = 8630, ssh = 8631 }
 vars = {}
@@ -52,9 +52,9 @@ vars = {}
 id = "scripton-forgejo-lts"
 displayname = "Forgejo LTS"
 version = "15.0.12"
-revision = 4
+revision = 5
 track = "major"
-changelog = "Forgejo 15.0.12 (long-term support)."
+changelog = "Manage multiple Forgejo LTS instances and configure their public URLs from DSM."
 admin_port = "http"
 ports = { http = 8635, ssh = 8636 }
 vars = {}

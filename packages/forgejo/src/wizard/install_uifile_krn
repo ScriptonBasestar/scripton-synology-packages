@@ -127,5 +127,16 @@
         "desc": "설치 후 http://&lt;NAS&gt;:@PORT_HTTP@/ 에 접속해 로그인하세요. SSH를 통한 Git 접속은 @PORT_SSH@ 포트를 사용합니다."
       }
     ]
+  },
+  {
+    "step_title": "접속 주소와 리버스 프록시",
+    "items": [{
+      "type": "textfield",
+      "desc": "새 설치에서만 적용합니다. 같은 NAS의 프록시는 127.0.0.1, 외부 장비의 프록시는 NAS의 LAN IPv4 주소를 입력하세요. 기존처럼 LAN에서 접속하려면 두 칸을 비워 두세요.",
+      "subitems": [
+        {"key": "wizard_root_url", "desc": "외부 접속 URL (예: https://git.example.net/)", "validator": {"allowBlank": true}},
+        {"key": "wizard_bind", "desc": "HTTP 수신 주소", "validator": {"allowBlank": true}}
+      ]
+    }]
   }
 ]

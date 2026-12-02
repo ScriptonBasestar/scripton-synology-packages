@@ -1,4 +1,5 @@
 #!/bin/sh
-# preinst for @PKG_ID@: no action required.
-# All state lives in the data share, which DSM keeps on upgrade and uninstall.
-exit 0
+if [ ! -x /usr/bin/python3 ]; then
+    echo "The Forgejo instance manager requires DSM's built-in /usr/bin/python3." >&2
+    exit 1
+fi

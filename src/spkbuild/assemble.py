@@ -135,7 +135,13 @@ def render_templates(pkg: Package, ch: Channel, arch: str) -> dict[str, tuple[by
         for path in _files(payload_dir):
             rel = path.relative_to(payload_dir).as_posix()
             mode = 0o755 if path.stat().st_mode & 0o111 else 0o644
-            rendered[f"payload/{rel}"] = (_read_template(path, values, src), mode)
+            data = _read_template(path, values, src)
+            if rel == f"{_DSM_UI_DIR}/config":
+                try:
+                    json.loads(data)
+                except json.JSONDecodeError as exc:
+                    raise AssembleError(f"{path}: invalid desktop configuration: {exc}") from exc
+            rendered[f"payload/{rel}"] = (data, mode)
 
     port_config = _port_config(rendered)
     expected = {"protocol-file": _sc_path(ch)}
@@ -345,7 +351,7 @@ def _build_package_tgz(
         for name, (data, mode) in sorted(rendered.items())
         if name.startswith("payload/")
     ]
-    if ch.admin_port is not None:
+    if ch.admin_port is not None and f"payload/{_DSM_UI_DIR}/config" not in rendered:
         payload.append((f"{_DSM_UI_DIR}/config", dsm_ui_config(pkg, ch), 0o644))
     if _port_config(rendered) is not None:
         payload.append((_sc_path(ch), firewall_sc(ch), 0o644))

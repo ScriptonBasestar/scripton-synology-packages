@@ -127,5 +127,16 @@
         "desc": "After installation open http://&lt;NAS&gt;:@PORT_HTTP@/ and sign in. Git over SSH uses port @PORT_SSH@."
       }
     ]
+  },
+  {
+    "step_title": "Access and reverse proxy",
+    "items": [{
+      "type": "textfield",
+      "desc": "Optional on a new installation. For a proxy on this NAS, use 127.0.0.1. For an external proxy, enter the NAS LAN IPv4 address. Leave both fields blank for the usual LAN setup. Existing installations keep their settings.",
+      "subitems": [
+        {"key": "wizard_root_url", "desc": "Public URL (e.g. https://git.example.net/)", "validator": {"allowBlank": true}},
+        {"key": "wizard_bind", "desc": "HTTP listen address", "validator": {"allowBlank": true}}
+      ]
+    }]
   }
 ]

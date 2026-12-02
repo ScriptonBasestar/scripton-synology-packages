@@ -9,6 +9,9 @@
 . "$(dirname "$0")/common"
 
 share=$(share_path) || exit 1
+if [ -n "${INSTANCE_WORK_PATH:-}" ]; then
+    share="${INSTANCE_WORK_PATH}"
+fi
 app_ini=$(app_ini_path "${share}")
 if [ ! -r "${share}" ] || [ ! -x "${share}" ]; then
     fail "cannot read and search the shared folder ${share}; check its permissions"
@@ -44,6 +47,7 @@ case "${install_mode}" in
             [ -e "${entry}" ] || [ -L "${entry}" ] || continue
             case "${entry##*/}" in
                 '#recycle' | '@eaDir') continue ;;
+                '.disabled') [ -z "${INSTANCE_WORK_PATH:-}" ] || continue ;;
             esac
             fail "new installation requires an empty dedicated shared folder; choose a different empty folder or reuse the original configuration"
             exit 1
@@ -59,7 +63,12 @@ db_user=""
 db_password_uri=""
 db_ssl_mode="disable"
 db_password_file=""
-export HOME="${VAR_DIR}"
+HOME="${VAR_DIR}"
+if [ -n "${INSTANCE_WORK_PATH:-}" ]; then
+    HOME="${share}/home"
+    mkdir -p "${HOME}" || { fail "cannot prepare instance home"; exit 1; }
+fi
+export HOME
 case "${db_type}" in
     sqlite3) ;;
     postgres)
@@ -184,6 +193,33 @@ if [ -z "${domain}" ]; then
     domain=$(hostname)
     echo "could not detect the LAN address; using hostname '${domain}' (adjust DOMAIN in ${app_ini})"
 fi
+http_bind="${INSTANCE_BIND:-${wizard_bind:-0.0.0.0}}"
+http_port="${INSTANCE_HTTP_PORT:-@PORT_HTTP@}"
+ssh_port="${INSTANCE_SSH_PORT:-@PORT_SSH@}"
+root_url="${INSTANCE_ROOT_URL:-${wizard_root_url:-http://${domain}:${http_port}/}}"
+valid_ipv4 "${http_bind}" || { fail "bind address must be an IPv4 address"; exit 1; }
+case "${root_url}" in
+    http://* | https://*) ;;
+    *) fail "root URL must start with http:// or https://"; exit 1 ;;
+esac
+case "${root_url}" in *[!A-Za-z0-9:/._~-]*) fail "invalid root URL"; exit 1 ;; esac
+url_authority="${root_url#*://}"
+url_authority="${url_authority%%/*}"
+url_host="${url_authority%%:*}"
+case "${url_host}" in '' | *[!A-Za-z0-9.-]*) fail "invalid root URL host"; exit 1 ;; esac
+case "${url_authority}" in
+    *:*)
+        url_port="${url_authority#*:}"
+        case "${url_port}" in '' | *[!0-9]*) fail "invalid root URL port"; exit 1 ;; esac
+        if [ "${#url_port}" -gt 5 ] || [ "${url_port}" -lt 1 ] || [ "${url_port}" -gt 65535 ]; then
+            fail "root URL port must be between 1 and 65535"
+            exit 1
+        fi
+        ;;
+esac
+if [ -n "${INSTANCE_ROOT_URL:-${wizard_root_url:-}}" ]; then
+    domain="${url_host}"
+fi
 
 run_user=$(id -un) || { fail "cannot determine package user"; exit 1; }
 
@@ -233,6 +269,10 @@ umask 077
 if ! sed -e "s|%%WORK_PATH%%|$(escape "${share}")|g" \
     -e "s|%%RUN_USER%%|$(escape "${run_user}")|g" \
     -e "s|%%DOMAIN%%|$(escape "${domain}")|g" \
+    -e "s|%%HTTP_BIND%%|$(escape "${http_bind}")|g" \
+    -e "s|%%HTTP_PORT%%|$(escape "${http_port}")|g" \
+    -e "s|%%SSH_PORT%%|$(escape "${ssh_port}")|g" \
+    -e "s|%%ROOT_URL%%|$(escape "${root_url}")|g" \
     -e "s|%%SECRET_KEY%%|$(escape "${secret_key}")|g" \
     -e "s|%%JWT_SECRET%%|$(escape "${jwt_secret}")|g" \
     -e "s|%%LFS_JWT_SECRET%%|$(escape "${lfs_jwt_secret}")|g" \

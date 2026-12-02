@@ -29,6 +29,7 @@ validate: ## Validate manifests, templates and lock files (offline)
 lint: ## ruff + shellcheck + CI script exec bits
 	$(UV) run --frozen ruff check src
 	$(UV) run --frozen ruff format --check src
+	$(UV) run --frozen python -c 'import ast, pathlib; p = pathlib.Path("packages/forgejo/src/payload/app/manager.cgi"); ast.parse(p.read_text(), filename=str(p), feature_version=(3, 8))'
 	shellcheck -s sh -x $(SCRIPTS)
 	shellcheck -s bash $(CI_SCRIPTS)
 	@# Workflows run CI scripts directly, so a 100644 mode fails there with exit 126.

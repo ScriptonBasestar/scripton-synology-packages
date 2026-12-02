@@ -7,15 +7,16 @@ WORK_PATH = %%WORK_PATH%%
 
 [server]
 PROTOCOL = http
-HTTP_PORT = @PORT_HTTP@
+HTTP_ADDR = %%HTTP_BIND%%
+HTTP_PORT = %%HTTP_PORT%%
 DOMAIN = %%DOMAIN%%
-ROOT_URL = http://%%DOMAIN%%:@PORT_HTTP@/
+ROOT_URL = %%ROOT_URL%%
 APP_DATA_PATH = %%WORK_PATH%%/data
 ; DSM's own sshd owns port 22; use Forgejo's built-in SSH server instead.
 START_SSH_SERVER = true
 SSH_DOMAIN = %%DOMAIN%%
-SSH_PORT = @PORT_SSH@
-SSH_LISTEN_PORT = @PORT_SSH@
+SSH_PORT = %%SSH_PORT%%
+SSH_LISTEN_PORT = %%SSH_PORT%%
 LFS_START_SERVER = true
 LFS_JWT_SECRET = %%LFS_JWT_SECRET%%
 

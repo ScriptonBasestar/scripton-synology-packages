@@ -1,0 +1,266 @@
+#!/bin/sh
+# shellcheck source-path=SCRIPTDIR source=common
+. "$(dirname "$0")/common"
+
+share=$(share_path) || exit 1
+[ -f "${share}/custom/conf/app.ini" ] || { fail "primary configuration is missing"; exit 1; }
+instances="${share}/instances"
+package_state="${share}/.forgejo-package-state"
+command_name="${1:-}"
+instance="${2:-}"
+
+valid_id() {
+    case "$1" in '' | primary | *[!a-z0-9-]* | -* | *- | *--*) return 1 ;; esac
+    [ "${#1}" -le 40 ]
+}
+
+select_instance() {
+    if [ "$1" = primary ]; then
+        work="${share}"
+        PID_FILE="${VAR_DIR}/forgejo.pid"
+        CONSOLE_LOG="${VAR_DIR}/forgejo-console.log"
+        home="${VAR_DIR}"
+        disabled="${share}/.primary-disabled"
+    else
+        valid_id "$1" || { fail "invalid instance ID: $1"; return 1; }
+        work="${instances}/$1"
+        if [ -L "${instances}" ] || [ -L "${work}" ] || [ -L "${work}/.registered" ] || [ ! -f "${work}/.registered" ]; then
+            fail "instance is not registered: $1"
+            return 1
+        fi
+        PID_FILE="${VAR_DIR}/instances/$1/forgejo.pid"
+        CONSOLE_LOG="${VAR_DIR}/instances/$1/forgejo-console.log"
+        home="${work}/home"
+        disabled="${work}/.disabled"
+    fi
+    app_ini=$(app_ini_path "${work}")
+}
+
+list_instances() {
+    if [ -e "${instances}" ] && { [ ! -r "${instances}" ] || [ ! -x "${instances}" ]; }; then
+        fail "cannot list instance directory"
+        return 1
+    fi
+    printf '%s\n' primary
+    for entry in "${instances}"/*; do
+        [ ! -L "${instances}" ] || { fail "instance directory must not be a symlink"; return 1; }
+        [ ! -L "${entry}" ] || continue
+        [ -d "${entry}" ] || continue
+        [ ! -L "${entry}/.registered" ] || continue
+        [ -f "${entry}/.registered" ] || continue
+        [ -f "${entry}/custom/conf/app.ini" ] || continue
+        printf '%s\n' "${entry##*/}"
+    done
+}
+
+start_instance() {
+    select_instance "$1" || return 1
+    [ -f "${app_ini}" ] || { fail "missing instance configuration: ${app_ini}"; return 1; }
+    if running_pid >/dev/null; then return 0; fi
+    require_git || return 1
+    mkdir -p "$(dirname "${PID_FILE}")" "${home}" || { fail "cannot prepare instance runtime"; return 1; }
+    cd "${work}" || return 1
+    ready_url=""
+    if [ "$1" != primary ] || [ "${command_name}" = volatile-start ]; then
+        bind=$(awk '/^HTTP_ADDR[[:space:]]*=/ {sub(/^[^=]*=[[:space:]]*/, ""); print; exit}' "${app_ini}")
+        port=$(awk '/^HTTP_PORT[[:space:]]*=/ {sub(/^[^=]*=[[:space:]]*/, ""); print; exit}' "${app_ini}")
+        root=$(awk '/^ROOT_URL[[:space:]]*=/ {sub(/^[^=]*=[[:space:]]*/, ""); print; exit}' "${app_ini}")
+        protocol=$(awk '/^PROTOCOL[[:space:]]*=/ {sub(/^[^=]*=[[:space:]]*/, ""); print; exit}' "${app_ini}")
+        case "${bind}" in '' | 0.0.0.0) bind=127.0.0.1 ;; esac
+        if [ "${protocol}" = http ] && valid_ipv4 "${bind}" && port_valid "${port}"; then
+            url_path=$(printf '%s' "${root}" | sed 's|^[a-z]*://[^/]*||')
+            ready_url="http://${bind}:${port}${url_path%/}/api/healthz"
+        fi
+    fi
+    HOME="${home}" USER="$(id -un)" nohup "${FORGEJO_BIN}" web \
+        --config "${app_ini}" --work-path "${work}" --pid "${PID_FILE}" \
+        >>"${CONSOLE_LOG}" 2>&1 </dev/null 9>&- &
+    waited=0
+    while [ "${waited}" -lt 20 ]; do
+        if running_pid >/dev/null; then
+            if [ -z "${ready_url}" ] || curl -fsS --max-time 2 "${ready_url}" >/dev/null 2>&1; then
+                return 0
+            fi
+        fi
+        sleep 1
+        waited=$((waited + 1))
+    done
+    if running_pid >/dev/null; then
+        stop_instance "$1" || { fail "instance $1 failed readiness and could not be stopped"; return 1; }
+    fi
+    fail "instance $1 did not start; see ${CONSOLE_LOG}"
+}
+
+stop_instance() {
+    select_instance "$1" || return 1
+    if ! pid=$(running_pid); then return 0; fi
+    kill -TERM "${pid}" || { fail "cannot signal instance $1"; return 1; }
+    waited=0
+    while running_pid >/dev/null; do
+        if [ "${waited}" -ge 70 ]; then
+            fail "instance $1 did not stop within 70 seconds"
+            return 1
+        fi
+        sleep 1
+        waited=$((waited + 1))
+    done
+}
+
+port_valid() {
+    case "$1" in '' | *[!0-9]*) return 1 ;; esac
+    [ "${#1}" -le 5 ] && [ "$1" -ge 1 ] && [ "$1" -le 65535 ]
+}
+
+check_ports() {
+    items=$(list_instances) || return 1
+    for item in ${items}; do
+        select_instance "${item}" || return 1
+        config="${app_ini}"
+        [ -f "${config}" ] || continue
+        [ -r "${config}" ] || { fail "cannot read ${config}"; return 1; }
+        used_ports=$(awk '
+            /^\[server\]/ { server=1; next }
+            /^\[/ { server=0 }
+            server && /^[[:space:]]*(HTTP_PORT|SSH_LISTEN_PORT)[[:space:]]*=/ {
+                sub(/^[^=]*=[[:space:]]*/, ""); sub(/[[:space:]]*$/, ""); print
+                count++
+            }
+            END { if (count != 2) exit 1 }' "${config}") || {
+            fail "cannot determine configured ports in ${config}"
+            return 1
+        }
+        for port in ${used_ports}; do
+            port_valid "${port}" || { fail "invalid configured port in ${config}"; return 1; }
+            if [ "${port}" -eq "${INSTANCE_HTTP_PORT}" ] || [ "${port}" -eq "${INSTANCE_SSH_PORT}" ]; then
+                fail "port ${port} is already configured by ${config}"
+                return 1
+            fi
+        done
+    done
+}
+
+create_instance() {
+    valid_id "${instance}" || { fail "invalid instance ID"; return 1; }
+    if ! port_valid "${INSTANCE_HTTP_PORT:-}" || ! port_valid "${INSTANCE_SSH_PORT:-}"; then
+        fail "HTTP and SSH ports must be between 1 and 65535"
+        return 1
+    fi
+    if [ "${INSTANCE_HTTP_PORT}" -eq "${INSTANCE_SSH_PORT}" ]; then
+        fail "HTTP and SSH ports must differ"
+        return 1
+    fi
+    valid_ipv4 "${INSTANCE_BIND:-}" || { fail "bind address must be an IPv4 address"; return 1; }
+    case "${INSTANCE_ROOT_URL:-}" in http://* | https://*) ;; *) fail "root URL must start with http:// or https://"; return 1 ;; esac
+    case "${INSTANCE_ROOT_URL}" in *[!A-Za-z0-9:/._~-]*) fail "invalid root URL"; return 1 ;; esac
+    check_ports || return 1
+    [ ! -L "${instances}" ] || { fail "instance directory must not be a symlink"; return 1; }
+    mkdir -p "${instances}" || { fail "cannot create instances directory"; return 1; }
+    work="${instances}/${instance}"
+    mkdir "${work}" || { fail "instance directory already exists or cannot be created: ${work}"; return 1; }
+    : >"${work}/.disabled" || { fail "cannot record instance state"; return 1; }
+    if ! INSTANCE_WORK_PATH="${work}" wizard_install_mode=fresh SYNOPKG_PKG_STATUS=INSTALL \
+        "$(dirname "$0")/postinst"; then
+        # An empty HOME can be created before validation and contains no data.
+        if [ -d "${work}/home" ] && [ ! -L "${work}/home" ]; then
+            rmdir "${work}/home" 2>/dev/null || :
+        fi
+        empty=1
+        for entry in "${work}"/* "${work}"/.[!.]* "${work}"/..?*; do
+            [ -e "${entry}" ] || [ -L "${entry}" ] || continue
+            [ "${entry}" = "${work}/.disabled" ] || empty=0
+        done
+        if [ "${empty}" -eq 1 ]; then
+            if rm -f "${work}/.disabled" && rmdir "${work}"; then
+                fail "instance creation failed before data was created; correct the inputs and retry"
+                return 1
+            fi
+        fi
+        fail "instance creation failed; retained ${work} and any partial database changes"
+        return 1
+    fi
+    : >"${work}/.registered" || { fail "cannot register instance"; return 1; }
+    echo "created ${instance}; start it explicitly"
+}
+
+case "${command_name}" in
+    list | status | start | stop | volatile-start | volatile-stop | create | package-start | package-stop | package-status) ;;
+    *) echo "usage: $0 {list|status|start|stop|create} [ID]" >&2; exit 1 ;;
+esac
+
+if [ "${INSTANCE_LOCK_HELD:-}" != 1 ]; then
+    exec 9>"${share}/.forgejo-instances.lock" || { fail "cannot open instance lock"; exit 1; }
+else
+    held=$(readlink "/proc/$$/fd/9") || { fail "missing inherited instance lock"; exit 1; }
+    expected=$(readlink -f "${share}/.forgejo-instances.lock") || exit 1
+    [ "${held}" = "${expected}" ] || { fail "incorrect inherited instance lock"; exit 1; }
+fi
+flock -x 9 || { fail "cannot lock instance state"; exit 1; }
+
+case "${command_name}" in
+    list) list_instances ;;
+    status)
+        select_instance "${instance}" || exit 1
+        [ -f "${app_ini}" ] || { fail "instance does not exist"; exit 1; }
+        if running_pid >/dev/null; then echo running; exit 0; fi
+        echo stopped
+        exit 3 ;;
+    start)
+        start_instance "${instance}" || exit 1
+        select_instance "${instance}" || exit 1
+        rm -f "${disabled}" || exit 1 ;;
+    stop)
+        select_instance "${instance}" || exit 1
+        [ -f "${app_ini}" ] || { fail "instance does not exist"; exit 1; }
+        : >"${disabled}" || exit 1
+        stop_instance "${instance}" ;;
+    volatile-start) start_instance "${instance}" ;;
+    volatile-stop) stop_instance "${instance}" ;;
+    create) create_instance ;;
+    package-start)
+        result=0
+        started=""
+        items=$(list_instances) || exit 1
+        for item in ${items}; do
+            select_instance "${item}" || { result=1; continue; }
+            [ ! -f "${disabled}" ] || continue
+            was_running=0
+            if running_pid >/dev/null; then was_running=1; fi
+            if start_instance "${item}"; then
+                if [ "${was_running}" -eq 0 ]; then
+                    started="${started} ${item}"
+                fi
+            else
+                result=1
+            fi
+        done
+        if [ "${result}" -eq 0 ] && ! cat /proc/sys/kernel/random/boot_id >"${package_state}"; then
+            fail "cannot record package state"
+            result=1
+        fi
+        if [ "${result}" -ne 0 ]; then
+            rm -f "${package_state}" || fail "cannot clear failed package state"
+            for item in ${started}; do
+                stop_instance "${item}" || fail "cannot stop partially started instance ${item}"
+            done
+            exit 1
+        fi ;;
+    package-stop)
+        result=0
+        items=$(list_instances) || exit 1
+        for item in ${items}; do
+            stop_instance "${item}" || result=1
+        done
+        [ "${result}" -eq 0 ] || exit "${result}"
+        rm -f "${package_state}" || { fail "cannot clear package state"; exit 1; } ;;
+    package-status)
+        [ -r "${package_state}" ] || exit 3
+        boot_id=$(cat /proc/sys/kernel/random/boot_id) || { fail "cannot read boot identity"; exit 1; }
+        recorded_boot=$(cat "${package_state}") || { fail "cannot read package state"; exit 1; }
+        [ "${boot_id}" = "${recorded_boot}" ] || exit 3
+        items=$(list_instances) || exit 1
+        for item in ${items}; do
+            select_instance "${item}" || exit 1
+            [ ! -f "${disabled}" ] || continue
+            running_pid >/dev/null || exit 3
+        done ;;
+esac
