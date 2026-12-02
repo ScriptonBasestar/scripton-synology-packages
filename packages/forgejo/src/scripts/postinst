@@ -9,17 +9,47 @@
 . "$(dirname "$0")/common"
 
 share=$(share_path) || exit 1
-for dir in custom/conf data log repositories; do
-    mkdir -p "${share}/${dir}" || { fail "cannot create ${share}/${dir}"; exit 1; }
-done
-# Configuration and database hold secrets: keep them private to the package user.
-chmod 700 "${share}/custom/conf" "${share}/data" || { fail "cannot restrict ${share}"; exit 1; }
-
 app_ini=$(app_ini_path "${share}")
-if [ -f "${app_ini}" ]; then
-    echo "keeping existing ${app_ini}; administrator fields from the wizard are not used"
-    exit 0
+if [ ! -r "${share}" ] || [ ! -x "${share}" ]; then
+    fail "cannot read and search the shared folder ${share}; check its permissions"
+    exit 1
 fi
+install_mode="${wizard_install_mode:-auto}"
+if [ "${SYNOPKG_PKG_STATUS:-}" = "UPGRADE" ]; then
+    install_mode="reuse"
+fi
+case "${install_mode}" in
+    auto)
+        if [ -f "${app_ini}" ]; then
+            echo "keeping existing ${app_ini} and database; new account and database fields are ignored"
+            exit 0
+        fi
+        install_mode="fresh"
+        ;;
+    reuse)
+        if [ ! -f "${app_ini}" ]; then
+            fail "reuse requires an existing Forgejo configuration at ${app_ini}; select the original shared folder"
+            exit 1
+        fi
+        echo "keeping existing ${app_ini} and database; new account and database fields are ignored"
+        exit 0
+        ;;
+    fresh) ;;
+    *) fail "invalid installation mode"; exit 1 ;;
+esac
+case "${install_mode}" in
+    fresh)
+        # DSM can create its own metadata directories in an otherwise empty share.
+        for entry in "${share}"/* "${share}"/.[!.]* "${share}"/..?*; do
+            [ -e "${entry}" ] || [ -L "${entry}" ] || continue
+            case "${entry##*/}" in
+                '#recycle' | '@eaDir') continue ;;
+            esac
+            fail "new installation requires an empty dedicated shared folder; choose a different empty folder or reuse the original configuration"
+            exit 1
+        done
+        ;;
+esac
 
 # Database fields are ignored when a retained configuration exists.
 db_type="${wizard_db_type:-sqlite3}"
@@ -83,18 +113,6 @@ case "${db_type}" in
             exit 1
         fi
         db_host="${db_server}:${db_port}"
-        umask 077
-        db_password_file=$(mktemp "${share}/custom/conf/db-password.XXXXXXXX") || {
-            fail "cannot create PostgreSQL password file"
-            exit 1
-        }
-        if ! printf '%s' "${db_password}" >"${db_password_file}"; then
-            rm -f "${db_password_file}"
-            fail "cannot write PostgreSQL password file"
-            exit 1
-        fi
-        db_password_uri="file:${db_password_file}"
-        unset db_password
         ;;
     *) fail "database type must be sqlite3 or postgres"; exit 1 ;;
 esac
@@ -112,6 +130,15 @@ admin_email="${wizard_admin_email:-}"
 admin_password="${wizard_admin_password:-}"
 if [ -z "${admin_user}" ] || [ -z "${admin_email}" ] || [ -z "${admin_password}" ]; then
     fail "administrator username, email and password are required for a new installation"
+    exit 1
+fi
+case "${admin_email}" in
+    *[[:space:]]* | *@*@* | @* | *@) fail "invalid administrator email"; exit 1 ;;
+    ?*@?*) ;;
+    *) fail "invalid administrator email"; exit 1 ;;
+esac
+if [ "${#admin_password}" -lt 10 ]; then
+    fail "administrator password must be at least 10 characters"
     exit 1
 fi
 
@@ -147,7 +174,7 @@ username_problem() {
 }
 problem=$(username_problem "${admin_user}")
 if [ -n "${problem}" ]; then
-    fail "administrator username '${admin_user}' ${problem}; install again with another name such as 'siteadmin' (the same shared folder can be reused; the database was not touched)"
+    fail "administrator username '${admin_user}' ${problem}; install again with another name such as 'siteadmin'"
     exit 1
 fi
 
@@ -170,6 +197,28 @@ generate() {
 secret_key=$(generate SECRET_KEY) || exit 1
 jwt_secret=$(generate JWT_SECRET) || exit 1
 lfs_jwt_secret=$(generate LFS_JWT_SECRET) || exit 1
+
+for dir in custom/conf data log repositories; do
+    mkdir -p "${share}/${dir}" || { fail "cannot create ${share}/${dir}; choose a different empty folder on retry"; exit 1; }
+done
+# Configuration and database hold secrets: keep them private to the package user.
+chmod 700 "${share}/custom/conf" "${share}/data" || {
+    fail "cannot restrict ${share}; choose a different empty folder on retry"
+    exit 1
+}
+if [ "${db_type}" = postgres ]; then
+    umask 077
+    db_password_file=$(mktemp "${share}/custom/conf/db-password.XXXXXXXX") || {
+        fail "cannot create PostgreSQL password file; choose a different empty folder on retry"
+        exit 1
+    }
+    if ! printf '%s' "${db_password}" >"${db_password_file}"; then
+        fail "cannot write PostgreSQL password file; choose a different empty folder on retry"
+        exit 1
+    fi
+    db_password_uri="file:${db_password_file}"
+    unset db_password
+fi
 
 # Escape the sed replacement delimiter and specials.
 escape() { printf '%s' "$1" | sed -e 's/[|&\\]/\\&/g'; }

@@ -38,16 +38,22 @@
 Forgejo 웹 설치 화면은 **열지 않는다**. `INSTALL_LOCK = false`인 채로 포트가 열려 있으면 먼저 접속한 사람이
 관리자를 차지할 수 있기 때문이다. 대신 최초 설치 때 `postinst`가 다음을 한 번에 처리한다.
 
-설치 마법사에서 SQLite 또는 PostgreSQL을 선택한다. PostgreSQL은 먼저 패키지를 설치하고 빈 전용 DB와
+설치 마법사의 기본 선택은 기존 `app.ini`가 있는 공유 폴더의 DB와 관리자 계정을 재사용한다.
+공유 폴더가 비어 있으면 새로 설치한다. 「빈 공유 폴더에 새로 설치」를 선택하면 폴더가
+비어 있어야 한다. DSM이 만든 `#recycle`과 `@eaDir`는 빈 폴더 검사에서 제외한다.
+재사용할 때 관리자 및 DB 입력란은 비워 둘 수 있다.
+
+새 설치에서는 SQLite 또는 PostgreSQL을 선택한다. PostgreSQL은 먼저 패키지를 설치하고 빈 전용 DB와
 사용자를 준비한 뒤 호스트, 포트, DB 이름, 사용자 이름과 비밀번호를 입력한다.
 Stable과 LTS는 각각 별도의 DB를 사용한다. 준비 절차와 연결 조건은 [PostgreSQL 문서](postgresql.md)를 참고한다.
-기존 `app.ini`가 있는 공유 폴더로 재설치하면 기존 설정을 사용한다.
+설치 중 일부 파일이 생성된 뒤 실패하면 해당 폴더를 보존하고 다른 빈 폴더를 선택한다.
 
 1. `forgejo generate secret`으로 `SECRET_KEY`, `JWT_SECRET`, `LFS_JWT_SECRET` 생성
 2. `INSTALL_LOCK = true`인 `app.ini`를 임시 파일(`app.ini.new`)로 렌더링
 3. 관리자 이름을 Forgejo 규칙으로 먼저 검사(아래), 통과하면 `forgejo migrate`로 DB 생성, `forgejo admin user create --admin`으로 마법사에서 받은 관리자 계정 생성
 4. 모두 성공했을 때만 `app.ini`로 확정. 중간에 실패하면 임시 설정 파일은 지우지만 DB에 부분 변경이 남을 수 있다.
-   PostgreSQL DB는 내용을 확인해 복구하거나 새 빈 DB를 준비한 뒤 재설치한다
+   PostgreSQL DB는 내용을 확인해 복구하거나 새 빈 DB를 준비한 뒤 재설치한다.
+   기존 데이터가 남은 공유 폴더는 자동으로 비우지 않는다
 
 `INTERNAL_TOKEN`은 Forgejo가 첫 실행 때 만들어 `app.ini`에 기록한다. `postinst`는 LAN 주소를 `ip route get 1`로
 추정해 `DOMAIN`/`ROOT_URL`에 넣는다. 도메인이나 역방향 프록시를 쓰면 `app.ini`에서 고치고 패키지를 재시작한다.

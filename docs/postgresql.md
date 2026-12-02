@@ -94,7 +94,8 @@ Forgejo 첫 설치 마법사에서 `postgres`를 선택하고 위에서 만든 �
 
 설치 중 DB 이전이나 관리자 생성에 실패하면 부분적으로 생성된 DB가 남을 수 있다. 기존 데이터는
 자동으로 지우지 않으며, 실패한 DB를 확인해 복구하거나 새 빈 DB를 준비한 뒤 다시 설치한다.
-공유 폴더에 `app.ini`가 이미 있으면 마법사 DB 설정은 무시하고 기존 설정을 유지한다.
+마법사의 기본 선택으로 기존 `app.ini`가 있는 공유 폴더를 지정하면 기존 DB 설정을 유지한다.
+새 설치는 빈 공유 폴더와 빈 전용 DB를 사용한다.
 
 수동 설정 예시는 다음과 같다([설정 항목](https://forgejo.org/docs/latest/admin/config-cheat-sheet/#database-database)).
 

@@ -3,8 +3,22 @@
     "step_title": "@DISPLAYNAME@ data folder",
     "items": [
       {
+        "type": "combobox",
+        "desc": "The default uses an existing installation in the selected folder, or creates a new installation if the folder is empty. New installation requires an empty folder.",
+        "subitems": [
+          {
+            "key": "wizard_install_mode",
+            "desc": "Installation mode",
+            "defaultValue": "auto",
+            "editable": false,
+            "store": [["auto", "Reuse an existing installation if present"], ["fresh", "Create a new installation in an empty folder"]],
+            "validator": { "allowBlank": false }
+          }
+        ]
+      },
+      {
         "type": "textfield",
-        "desc": "Shared folder that stores all @DISPLAYNAME@ data: configuration, database, repositories, LFS objects and logs. It is created on the package volume if it does not exist.",
+        "desc": "Shared folder for @DISPLAYNAME@ configuration, repositories, LFS objects, logs and SQLite data. A PostgreSQL database is stored separately. The folder is created on the package volume if it does not exist.",
         "subitems": [
           {
             "key": "wizard_share_name",
@@ -24,7 +38,7 @@
         "desc": "Use a dedicated folder: anyone with write access to it can change the configuration and repositories, which amounts to running code as the package. Grant access only to administrators."
       },
       {
-        "desc": "To place the data on another volume, create the shared folder in Control Panel first and enter its name here. Uninstalling the package keeps this folder; reinstalling with the same folder reuses the existing data and configuration."
+        "desc": "To place the data on another volume, create the shared folder in Control Panel first and enter its name here. Uninstalling keeps the folder. To reuse an installation, enter the folder containing its app.ini."
       }
     ]
   },
@@ -33,7 +47,7 @@
     "items": [
       {
         "type": "combobox",
-        "desc": "Choose sqlite3 or postgres. For postgres, first install and start scripton-postgresql-18 and create a new, empty database and dedicated user. Existing configuration is kept on reinstall.",
+        "desc": "For a new installation choose sqlite3 or postgres. For postgres, first install and start scripton-postgresql-18 and create a new, empty database and dedicated user. Reusing an installation ignores these fields.",
         "subitems": [
           {
             "key": "wizard_db_type",
@@ -76,7 +90,7 @@
             "key": "wizard_admin_username",
             "desc": "Username",
             "validator": {
-              "allowBlank": false,
+              "allowBlank": true,
               "regex": {
                 "expr": "/^(?!(?:api|metrics|v2|assets|attachments|avatars?|repo-avatars|captcha|login|org|repo|user|admin|explore|issues|pulls|milestones|notifications|report_abuse|favicon\\.ico|manifest\\.json|robots\\.txt|sitemap\\.xml|ssh_info|swagger\\.v1\\.json|ghost|gitea-actions|forgejo-actions|actor)$)(?!.*\\.(?:keys|gpg|rss|atom|png)$)(?!.*[._-]{2})[A-Za-z0-9](?:[A-Za-z0-9._-]{0,38}[A-Za-z0-9])?$/",
                 "errorText": "Up to 40 letters, digits, '.', '_' or '-'; start and end with a letter or digit, no repeated '.', '_' or '-'. Names reserved by Forgejo such as admin, user or api are not allowed."
@@ -87,7 +101,7 @@
             "key": "wizard_admin_email",
             "desc": "Email",
             "validator": {
-              "allowBlank": false,
+              "allowBlank": true,
               "regex": {
                 "expr": "/^[^\\s@]+@[^\\s@]+$/",
                 "errorText": "Enter an email address."
@@ -103,7 +117,7 @@
             "key": "wizard_admin_password",
             "desc": "Password",
             "validator": {
-              "allowBlank": false,
+              "allowBlank": true,
               "minLength": 10
             }
           }
