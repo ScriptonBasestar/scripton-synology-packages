@@ -809,7 +809,26 @@ button{padding:.5rem .9rem}li{padding:.5rem}li form{display:inline;margin-left:1
     return body
 
 
+def show_auth_diagnostic():
+    # DSM can replace HTTP error bodies. A completed diagnostic is a successful
+    # GET even when the independent authentication check rejects the session.
+    try:
+        authenticated_admin()
+        session_value(cookie_values())
+    except UserError as error:
+        message = str(error)
+    except (KeyError, ValueError, OSError, subprocess.SubprocessError, http.cookies.CookieError):
+        message = "DSM 인증 도구 실행 또는 계정 조회 중 오류가 발생했습니다."
+    else:
+        message = "패키지 실행 계정, DSM 관리자 인증, 세션 쿠키를 확인했습니다."
+    response("200 OK", "<meta charset=utf-8><h1>Forgejo 관리자 인증 진단</h1><p>"
+             + html.escape(message) + "</p>")
+
+
 def main():
+    if os.environ.get("REQUEST_METHOD") == "GET" and os.environ.get("QUERY_STRING") == "diagnose=1":
+        show_auth_diagnostic()
+        return
     user = authenticated_admin()
     diagnostic("stage=authorized")
     cookies = cookie_values()
