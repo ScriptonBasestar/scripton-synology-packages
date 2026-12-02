@@ -54,6 +54,7 @@ dist/                               빌드 산출물 SPK (git 무시)
 3. (진행) 정적 패키지 센터 소스: GitHub Pages `synology.scripton.cloud`, 아키텍처별 색인, SPK는 Release에서 다운로드 ([release.md](release.md#패키지-센터-소스-github-pages)). 남은 것: DSM 장비 등록 검증, SPK 코드 서명
 4. (완료) 업스트림 변화 매일 감지 → 같은 메이저와 동봉 패키지 변경은 lock 갱신 PR, 새 메이저는 이슈 ([release.md](release.md))
 5. 자체 제품(nd-stack, gitrump, sigdock) 추가 — 각 제품 CI가 서명된 정적 바이너리를 릴리스하면 Forgejo와 같은 방식으로 들어온다
+6. (후속) Forgejo의 DSM 패키지 센터 무인 업데이트 지원 여부를 실기기에서 확인한다. 사용자가 미리 지정한 경로에 백업이 성공하고 추가 입력이 필요 없는 경우를 대상으로 한다.
 
 ## 검증 상태
 
