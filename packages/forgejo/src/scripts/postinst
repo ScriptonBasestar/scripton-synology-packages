@@ -21,6 +21,91 @@ if [ -f "${app_ini}" ]; then
     exit 0
 fi
 
+# Database fields are ignored when a retained configuration exists.
+db_type="${wizard_db_type:-sqlite3}"
+db_host=""
+db_name=""
+db_user=""
+db_password_uri=""
+db_ssl_mode="disable"
+db_password_file=""
+export HOME="${VAR_DIR}"
+case "${db_type}" in
+    sqlite3) ;;
+    postgres)
+        db_server="${wizard_db_host:-127.0.0.1}"
+        db_port="${wizard_db_port:-5433}"
+        db_name="${wizard_db_name:-}"
+        db_user="${wizard_db_user:-}"
+        db_password="${wizard_db_password:-}"
+        unset wizard_db_password
+        case "${db_server}" in
+            '' | *[!A-Za-z0-9.-]*) fail "invalid PostgreSQL host"; exit 1 ;;
+        esac
+        case "${db_port}" in
+            '' | *[!0-9]*) fail "invalid PostgreSQL port"; exit 1 ;;
+        esac
+        if [ "${#db_port}" -gt 5 ] || [ "${db_port}" -lt 1 ] || [ "${db_port}" -gt 65535 ]; then
+            fail "PostgreSQL port must be between 1 and 65535"
+            exit 1
+        fi
+        for value in "${db_name}" "${db_user}"; do
+            case "${value}" in
+                '' | [!A-Za-z_]* | *[!A-Za-z0-9_-]*)
+                    fail "PostgreSQL database and user must start with a letter or underscore and contain only letters, digits, underscores or hyphens"
+                    exit 1 ;;
+            esac
+        done
+        if [ -z "${db_password}" ]; then
+            fail "PostgreSQL password is required"
+            exit 1
+        fi
+        pg="/var/packages/scripton-postgresql-18/target/bin/pg"
+        if [ ! -x "${pg}" ]; then
+            fail "install scripton-postgresql-18 before selecting PostgreSQL"
+            exit 1
+        fi
+        case "${db_server}" in
+            127.0.0.1 | localhost) db_ssl_mode="disable" ;;
+            *) db_ssl_mode="verify-full" ;;
+        esac
+        # Refuse databases containing application objects, including another
+        # Forgejo channel or a partially completed earlier installation.
+        objects=$(PGPASSWORD="${db_password}" PGSSLMODE="${db_ssl_mode}" PGCONNECT_TIMEOUT=10 \
+            "${pg}" psql -X -w -A -t -v ON_ERROR_STOP=1 \
+            --host="${db_server}" --port="${db_port}" --username="${db_user}" \
+            --dbname="${db_name}" -c "SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname NOT IN ('pg_catalog', 'information_schema') AND n.nspname NOT LIKE 'pg_toast%' AND n.nspname NOT LIKE 'pg_temp_%'") || {
+            fail "cannot connect to PostgreSQL with the supplied settings"
+            exit 1
+        }
+        if [ "${objects}" != 0 ]; then
+            fail "PostgreSQL database is not empty; use a new dedicated database or recover the earlier installation"
+            exit 1
+        fi
+        db_host="${db_server}:${db_port}"
+        umask 077
+        db_password_file=$(mktemp "${share}/custom/conf/db-password.XXXXXXXX") || {
+            fail "cannot create PostgreSQL password file"
+            exit 1
+        }
+        if ! printf '%s' "${db_password}" >"${db_password_file}"; then
+            rm -f "${db_password_file}"
+            fail "cannot write PostgreSQL password file"
+            exit 1
+        fi
+        db_password_uri="file:${db_password_file}"
+        unset db_password
+        ;;
+    *) fail "database type must be sqlite3 or postgres"; exit 1 ;;
+esac
+cleanup_password() {
+    if [ -n "${db_password_file}" ]; then
+        rm -f "${db_password_file}"
+    fi
+}
+trap cleanup_password EXIT
+trap 'exit 1' HUP INT TERM
+
 # DSM exports install wizard fields to the scripts as environment variables.
 admin_user="${wizard_admin_username:-}"
 admin_email="${wizard_admin_email:-}"
@@ -102,6 +187,12 @@ if ! sed -e "s|%%WORK_PATH%%|$(escape "${share}")|g" \
     -e "s|%%SECRET_KEY%%|$(escape "${secret_key}")|g" \
     -e "s|%%JWT_SECRET%%|$(escape "${jwt_secret}")|g" \
     -e "s|%%LFS_JWT_SECRET%%|$(escape "${lfs_jwt_secret}")|g" \
+    -e "s|%%DB_TYPE%%|$(escape "${db_type}")|g" \
+    -e "s|%%DB_HOST%%|$(escape "${db_host}")|g" \
+    -e "s|%%DB_NAME%%|$(escape "${db_name}")|g" \
+    -e "s|%%DB_USER%%|$(escape "${db_user}")|g" \
+    -e "s|%%DB_PASSWORD_URI%%|$(escape "${db_password_uri}")|g" \
+    -e "s|%%DB_SSL_MODE%%|$(escape "${db_ssl_mode}")|g" \
     "${APP_INI_TEMPLATE}" >"${staged}"; then
     cleanup_staged
     fail "cannot render ${staged}"
@@ -113,10 +204,9 @@ if grep -q '%%[A-Z_]*%%' "${staged}"; then
     exit 1
 fi
 
-export HOME="${VAR_DIR}"
 if ! "${FORGEJO_BIN}" migrate --config "${staged}" --work-path "${share}"; then
     cleanup_staged
-    fail "database migration failed"
+    fail "database migration failed; the database may contain partial changes and must be recovered before retrying"
     exit 1
 fi
 # The password is passed as an argument because the CLI has no stdin option;
@@ -125,13 +215,23 @@ if ! "${FORGEJO_BIN}" admin user create --config "${staged}" --work-path "${shar
     --admin --username "${admin_user}" --email "${admin_email}" \
     --password "${admin_password}" --must-change-password=false; then
     cleanup_staged
-    fail "cannot create administrator '${admin_user}'"
+    fail "cannot create administrator '${admin_user}'; the database may contain partial changes and must be recovered before retrying"
     exit 1
 fi
 
-if ! chmod 600 "${staged}" || ! mv "${staged}" "${app_ini}"; then
+if ! chmod 600 "${staged}"; then
     cleanup_staged
     fail "cannot install ${app_ini}"
     exit 1
 fi
+# Do not let a signal remove the password between publishing app.ini and
+# transferring ownership of the password file to the installed config.
+trap '' HUP INT TERM
+if ! mv "${staged}" "${app_ini}"; then
+    cleanup_staged
+    fail "cannot install ${app_ini}; the database may contain partial changes and must be recovered before retrying"
+    exit 1
+fi
+db_password_file=""
+trap 'exit 1' HUP INT TERM
 echo "created ${app_ini} and administrator '${admin_user}'"

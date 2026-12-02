@@ -29,6 +29,43 @@
     ]
   },
   {
+    "step_title": "@DISPLAYNAME@ 데이터베이스",
+    "items": [
+      {
+        "type": "combobox",
+        "desc": "sqlite3 또는 postgres를 입력하세요. PostgreSQL을 사용하려면 먼저 scripton-postgresql-18을 설치하고 실행한 뒤 빈 전용 데이터베이스와 사용자를 만드세요. 재설치 시 기존 설정은 유지됩니다.",
+        "subitems": [
+          {
+            "key": "wizard_db_type",
+            "desc": "데이터베이스 종류",
+            "defaultValue": "sqlite3",
+            "editable": false,
+            "store": ["sqlite3", "postgres"],
+            "validator": { "allowBlank": false }
+          }
+        ]
+      },
+      {
+        "type": "textfield",
+        "subitems": [
+          { "key": "wizard_db_host", "desc": "PostgreSQL 호스트", "defaultValue": "127.0.0.1", "validator": { "allowBlank": true } },
+          { "key": "wizard_db_port", "desc": "PostgreSQL 포트", "defaultValue": "5433", "validator": { "allowBlank": true } },
+          { "key": "wizard_db_name", "desc": "PostgreSQL 데이터베이스", "validator": { "allowBlank": true } },
+          { "key": "wizard_db_user", "desc": "PostgreSQL 사용자", "validator": { "allowBlank": true } }
+        ]
+      },
+      {
+        "type": "password",
+        "subitems": [
+          { "key": "wizard_db_password", "desc": "PostgreSQL 비밀번호", "validator": { "allowBlank": true } }
+        ]
+      },
+      {
+        "desc": "SQLite를 선택하면 PostgreSQL 입력값은 사용하지 않습니다. 데이터베이스와 사용자 이름은 영문 또는 밑줄로 시작하고 영문, 숫자, 밑줄, 하이픈만 사용할 수 있습니다. 원격 호스트에는 호스트 이름과 일치하는 신뢰된 TLS 인증서가 필요합니다."
+      }
+    ]
+  },
+  {
     "step_title": "@DISPLAYNAME@ 관리자",
     "items": [
       {

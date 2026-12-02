@@ -26,8 +26,13 @@ ROOT = %%WORK_PATH%%/repositories
 PATH = %%WORK_PATH%%/data/lfs
 
 [database]
-DB_TYPE = sqlite3
+DB_TYPE = %%DB_TYPE%%
 PATH = %%WORK_PATH%%/data/forgejo.db
+HOST = %%DB_HOST%%
+NAME = %%DB_NAME%%
+USER = %%DB_USER%%
+PASSWD_URI = %%DB_PASSWORD_URI%%
+SSL_MODE = %%DB_SSL_MODE%%
 
 [log]
 MODE = file

@@ -86,7 +86,17 @@ CREATE DATABASE forgejo OWNER forgejo ENCODING 'UTF8' TEMPLATE template0;
 
 ### Forgejo 연결
 
-같은 NAS의 Forgejo는 `app.ini`에 다음처럼 설정한다([설정 항목](https://forgejo.org/docs/latest/admin/config-cheat-sheet/#database-database)).
+Forgejo 첫 설치 마법사에서 `postgres`를 선택하고 위에서 만든 빈 DB와 사용자, 비밀번호를 입력한다.
+기본 호스트는 `127.0.0.1`, 포트는 `5433`이다. Stable과 LTS에는 각각 다른 빈 DB와 사용자를 지정한다.
+원격 서버를 입력하면 호스트 이름과 일치하는 신뢰된 TLS 인증서가 필요하다. PostgreSQL 18 패키지는
+연결 확인에 사용하므로 먼저 설치한다. DB 이름과 사용자 이름은 영문 또는 밑줄로 시작하고 영문, 숫자,
+밑줄, 하이픈을 사용할 수 있다.
+
+설치 중 DB 이전이나 관리자 생성에 실패하면 부분적으로 생성된 DB가 남을 수 있다. 기존 데이터는
+자동으로 지우지 않으며, 실패한 DB를 확인해 복구하거나 새 빈 DB를 준비한 뒤 다시 설치한다.
+공유 폴더에 `app.ini`가 이미 있으면 마법사 DB 설정은 무시하고 기존 설정을 유지한다.
+
+수동 설정 예시는 다음과 같다([설정 항목](https://forgejo.org/docs/latest/admin/config-cheat-sheet/#database-database)).
 
 ```ini
 [database]
@@ -98,8 +108,8 @@ PASSWD   = `비밀번호`
 SSL_MODE = disable
 ```
 
-`scripton-forgejo` 패키지는 SQLite로 설치된다. 위 설정은 직접 구성할 때의 예시이고 **미검증**이다.
-설정만 바꾸면 빈 DB에 연결되며, 기존 SQLite 데이터를 옮기거나 새 DB에 관리자를 만드는 절차는 패키지가 제공하지 않는다.
+마법사의 기본값은 SQLite다. 수동 설정 예시는 **미검증**이며 기존 SQLite 데이터를 옮기거나 새 DB에
+관리자를 만드는 절차는 패키지가 제공하지 않는다.
 
 ## 백업과 복원
 

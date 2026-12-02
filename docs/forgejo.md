@@ -16,7 +16,7 @@
 - 실행: `forgejo web --config <share>/custom/conf/app.ini --work-path <share>`
 - git: Synology **Git Server** 패키지가 제공 (`/var/packages/Git/target/bin`을 PATH에 둔다)
 - SSH: DSM의 sshd가 22번을 쓰므로 Forgejo 내장 SSH 서버를 채널 SSH 포트에서 돌린다
-- DB: SQLite (`<share>/data/forgejo.db`)
+- DB: 기본 SQLite (`<share>/data/forgejo.db`), 최초 설치 마법사에서 PostgreSQL 선택 가능
 - 방화벽: DSM 방화벽 규칙에 "Forgejo (HTTP, SSH)" 항목으로 두 포트가 등록된다
 
 ## 공유 폴더 구조
@@ -24,7 +24,8 @@
 ```
 <share>/
   custom/conf/app.ini    최초 설치 때 생성, 이후 관리자 소유 (재설치·업그레이드 시 덮어쓰지 않음)
-  data/forgejo.db        SQLite DB
+  custom/conf/db-password.*  PostgreSQL 비밀번호 (PostgreSQL 사용 시)
+  data/forgejo.db        SQLite DB (SQLite 사용 시)
   data/lfs/              LFS 객체
   repositories/          Git 저장소
   log/                   Forgejo 로그
@@ -37,10 +38,16 @@
 Forgejo 웹 설치 화면은 **열지 않는다**. `INSTALL_LOCK = false`인 채로 포트가 열려 있으면 먼저 접속한 사람이
 관리자를 차지할 수 있기 때문이다. 대신 최초 설치 때 `postinst`가 다음을 한 번에 처리한다.
 
+설치 마법사에서 SQLite 또는 PostgreSQL을 선택한다. PostgreSQL은 먼저 패키지를 설치하고 빈 전용 DB와
+사용자를 준비한 뒤 호스트, 포트, DB 이름, 사용자 이름과 비밀번호를 입력한다.
+Stable과 LTS는 각각 별도의 DB를 사용한다. 준비 절차와 연결 조건은 [PostgreSQL 문서](postgresql.md)를 참고한다.
+기존 `app.ini`가 있는 공유 폴더로 재설치하면 기존 설정을 사용한다.
+
 1. `forgejo generate secret`으로 `SECRET_KEY`, `JWT_SECRET`, `LFS_JWT_SECRET` 생성
 2. `INSTALL_LOCK = true`인 `app.ini`를 임시 파일(`app.ini.new`)로 렌더링
 3. 관리자 이름을 Forgejo 규칙으로 먼저 검사(아래), 통과하면 `forgejo migrate`로 DB 생성, `forgejo admin user create --admin`으로 마법사에서 받은 관리자 계정 생성
-4. 모두 성공했을 때만 `app.ini`로 확정. 중간에 실패하면 임시 파일을 지우므로 다시 설치하면 처음부터 진행된다
+4. 모두 성공했을 때만 `app.ini`로 확정. 중간에 실패하면 임시 설정 파일은 지우지만 DB에 부분 변경이 남을 수 있다.
+   PostgreSQL DB는 내용을 확인해 복구하거나 새 빈 DB를 준비한 뒤 재설치한다
 
 `INTERNAL_TOKEN`은 Forgejo가 첫 실행 때 만들어 `app.ini`에 기록한다. `postinst`는 LAN 주소를 `ip route get 1`로
 추정해 `DOMAIN`/`ROOT_URL`에 넣는다. 도메인이나 역방향 프록시를 쓰면 `app.ini`에서 고치고 패키지를 재시작한다.
@@ -65,8 +72,9 @@ Forgejo 웹 설치 화면은 **열지 않는다**. `INSTALL_LOCK = false`인 채
 
 ## 백업
 
-공유 폴더 하나만 백업하면 된다(Hyper Backup 등). 일관된 사본이 필요하면 패키지를 중지한 뒤 백업하거나
-`forgejo dump`를 사용한다.
+SQLite를 사용하면 공유 폴더를 백업한다(Hyper Backup 등). PostgreSQL을 사용하면 공유 폴더와
+PostgreSQL DB를 모두 백업한다. 일관된 사본을 위해 Forgejo를 중지하고 DB 백업 절차를 따른다.
+PostgreSQL의 백업 방법은 [PostgreSQL 문서](postgresql.md#백업과-복원)를 참고한다.
 
 ## 업스트림 버전 올리기
 
@@ -93,6 +101,7 @@ stable 채널에 새 메이저가 나오면 이슈만 열린다. 수동으로 �
 | 마법사 값이 `wizard_*` 환경 변수로 `postinst`에 전달되는지, `password` 항목 표시 | 확인 (위 설치에서 입력한 이름이 `postinst`에 도달) |
 | `postinst`의 `migrate` 실제 실행 | 확인으로 추정 (실패 지점이 그다음 단계인 관리자 생성) |
 | `postinst`의 `admin user create` 성공 | 미검증 (예약어가 아닌 이름으로 재설치 필요) |
+| PostgreSQL 선택 마법사, 연결 및 최초 설치 | 미검증 (DSM 장비에서 확인 필요) |
 | Git Server의 git 경로 `/var/packages/Git/target/bin` | 미검증 (없으면 시작 시 명확한 오류) |
 | `.sc` 파일의 쉼표 구분 다중 포트 표기 | 미검증 (spksrc 관례를 따름) |
 | GPG 판정: 종료 코드 0, `GOODSIG` 존재, 만료·폐기·오류 상태 거부, `VALIDSIG` 주 키 지문 일치 | 코드 반영, 실제 서명으로 `make lock --refresh` 재검증 |

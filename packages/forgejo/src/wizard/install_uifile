@@ -29,6 +29,43 @@
     ]
   },
   {
+    "step_title": "@DISPLAYNAME@ database",
+    "items": [
+      {
+        "type": "combobox",
+        "desc": "Choose sqlite3 or postgres. For postgres, first install and start scripton-postgresql-18 and create a new, empty database and dedicated user. Existing configuration is kept on reinstall.",
+        "subitems": [
+          {
+            "key": "wizard_db_type",
+            "desc": "Database type",
+            "defaultValue": "sqlite3",
+            "editable": false,
+            "store": ["sqlite3", "postgres"],
+            "validator": { "allowBlank": false }
+          }
+        ]
+      },
+      {
+        "type": "textfield",
+        "subitems": [
+          { "key": "wizard_db_host", "desc": "PostgreSQL host", "defaultValue": "127.0.0.1", "validator": { "allowBlank": true } },
+          { "key": "wizard_db_port", "desc": "PostgreSQL port", "defaultValue": "5433", "validator": { "allowBlank": true } },
+          { "key": "wizard_db_name", "desc": "PostgreSQL database", "validator": { "allowBlank": true } },
+          { "key": "wizard_db_user", "desc": "PostgreSQL user", "validator": { "allowBlank": true } }
+        ]
+      },
+      {
+        "type": "password",
+        "subitems": [
+          { "key": "wizard_db_password", "desc": "PostgreSQL password", "validator": { "allowBlank": true } }
+        ]
+      },
+      {
+        "desc": "PostgreSQL fields are ignored for SQLite. Database and user names must start with a letter or underscore and use only letters, digits, underscores and hyphens. Remote hosts require a trusted TLS certificate matching the hostname."
+      }
+    ]
+  },
+  {
     "step_title": "@DISPLAYNAME@ administrator",
     "items": [
       {
