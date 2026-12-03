@@ -3,6 +3,13 @@
 # shellcheck source-path=SCRIPTDIR source=common
 . "$(dirname "$0")/common"
 share=$(share_path) || exit 1
+for marker in "${share}/manager/migration/active" "${share}"/instances/*/manager/migration/active; do
+    if [ -e "${marker}" ] || [ -L "${marker}" ]; then
+        fail "an interrupted PostgreSQL migration must be recovered before this operation: ${marker}"
+        exit 1
+    fi
+done
+set --
 for data in "${share}/data" "${share}"/instances/*/data \
     "${share}/.primary-install.new/data" "${share}"/instances/.*.new/data; do
     [ -e "${data}" ] || continue
@@ -10,4 +17,10 @@ for data in "${share}/data" "${share}"/instances/*/data \
     server_status "${data}"
     state=$?
     [ "${state}" -eq 3 ] || { fail "a cluster is running or cannot be inspected: ${data}"; exit 1; }
+    set -- "$@" "${data}"
 done
+if [ "$#" -gt 0 ]; then
+    # The new script contains its build-generated, locked runtime catalog.
+    "$(dirname "$0")/runtimectl" check-upgrade "$@" ||
+        { fail "incoming package would remove a required PostgreSQL runtime"; exit 1; }
+fi

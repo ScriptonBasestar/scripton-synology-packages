@@ -3,6 +3,12 @@
 # shellcheck source-path=SCRIPTDIR source=common
 . "$(dirname "$0")/common"
 share=$(share_path) || exit 1
+for marker in "${share}/manager/migration/active" "${share}"/instances/*/manager/migration/active; do
+    if [ -e "${marker}" ] || [ -L "${marker}" ]; then
+        fail "an interrupted PostgreSQL migration must be recovered before this operation: ${marker}"
+        exit 1
+    fi
+done
 for data in "${share}/data" "${share}"/instances/*/data \
     "${share}/.primary-install.new/data" "${share}"/instances/.*.new/data; do
     [ -e "${data}" ] || continue

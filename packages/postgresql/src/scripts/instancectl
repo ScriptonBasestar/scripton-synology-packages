@@ -37,7 +37,8 @@ select_instance() {
 }
 
 list_instances() {
-    [ -f "${share}/data/PG_VERSION" ] || { fail "primary cluster is missing"; return 1; }
+    [ -f "${share}/data/PG_VERSION" ] || [ -e "${share}/manager/migration/active" ] ||
+        { fail "primary cluster is missing"; return 1; }
     printf '%s\n' primary
     [ ! -L "${instances}" ] || { fail "instances directory is a symlink"; return 1; }
     if [ -e "${instances}" ] && [ ! -d "${instances}" ]; then
@@ -48,10 +49,39 @@ list_instances() {
         [ -e "${entry}" ] || continue
         [ ! -L "${entry}" ] && [ -d "${entry}" ] || { fail "invalid instance directory"; return 1; }
         [ -f "${entry}/.registered" ] && [ ! -L "${entry}/.registered" ] || continue
-        [ -f "${entry}/data/PG_VERSION" ] || { fail "registered cluster is missing"; return 1; }
+        [ -f "${entry}/data/PG_VERSION" ] || [ -e "${entry}/manager/migration/active" ] ||
+            { fail "registered cluster is missing"; return 1; }
         valid_id "${entry##*/}" || { fail "invalid instance directory name"; return 1; }
         printf '%s\n' "${entry##*/}"
     done
+}
+
+write_runtime_selection() {
+    target_work=$1
+    target_track=$2
+    target_version=$3
+    [ ! -L "${target_work}/.runtime" ] || { fail "runtime selection is a symlink"; return 1; }
+    /usr/bin/python3 -I - "${target_work}" "${target_track}" "${target_version}" <<'PYWRITE'
+import os
+import sys
+import tempfile
+directory, track, version = sys.argv[1:]
+fd, temporary = tempfile.mkstemp(prefix=".runtime.", dir=directory)
+try:
+    with os.fdopen(fd, "w", encoding="ascii") as output:
+        output.write(track + " " + version + "\n")
+        output.flush()
+        os.fsync(output.fileno())
+    os.replace(temporary, os.path.join(directory, ".runtime"))
+    directory_fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(directory_fd)
+    finally:
+        os.close(directory_fd)
+finally:
+    if os.path.exists(temporary):
+        os.unlink(temporary)
+PYWRITE
 }
 
 port_valid() {
@@ -98,6 +128,10 @@ ensure_port_available() {
 
 start_instance() {
     select_instance "$1" || return 1
+    if [ -e "${work}/manager/migration/active" ] || [ -L "${work}/manager/migration/active" ]; then
+        fail "instance $1 has an interrupted migration; recover it before starting"
+        return 1
+    fi
     require_cluster_version "${data}" || return 1
     server_status "${data}"
     state=$?
@@ -111,6 +145,13 @@ start_instance() {
     ); then
         fail "instance $1 did not start; see ${console}"
         return 1
+    fi
+    if [ "${runtime_track}" = major ] && [ "${runtime_selected}" != "${runtime_version}" ]; then
+        if ! write_runtime_selection "${work}" major "${runtime_version}"; then
+            "${PG}" pg_ctl stop -D "${data}" -m fast -w -t 90 9>&- ||
+                fail "instance $1 could not be stopped after recording its runtime failed"
+            return 1
+        fi
     fi
 }
 
@@ -154,6 +195,13 @@ create_cluster() {
     kind=$1
     name=$2
     port=$3
+    selected_track="${PG_RUNTIME_TRACK:-major}"
+    selected_runtime="${PG_RUNTIME_VERSION:-@UPSTREAM_VERSION@}"
+    case "${selected_track}" in pin | major) ;; *) fail "invalid runtime track"; return 1 ;; esac
+    selected_runtime=$("$(dirname "$0")/runtimectl" resolve "${selected_track}" "${selected_runtime}") ||
+        { fail "selected PostgreSQL runtime is not bundled"; return 1; }
+    SCRIPTON_PG_VERSION="${selected_runtime}"
+    export SCRIPTON_PG_VERSION
     port_valid "${port}" || { fail "port must be between 1024 and 65535"; return 1; }
     [ -n "${PG_ADMIN_PASSWORD:-}" ] && [ "${#PG_ADMIN_PASSWORD}" -ge "${MIN_PASSWORD_LENGTH}" ] ||
         { fail "postgres password must be at least ${MIN_PASSWORD_LENGTH} characters"; return 1; }
@@ -186,6 +234,8 @@ PYCHECK
         stage="${share}/.primary-install.new"
         [ ! -e "${share}/data" ] && [ ! -L "${share}/data" ] ||
             { fail "primary data directory already exists"; return 1; }
+        [ ! -e "${share}/.runtime" ] && [ ! -L "${share}/.runtime" ] ||
+            { fail "primary runtime selection already exists"; return 1; }
         listener_available "${port}" || { fail "port ${port} is already in use"; return 1; }
     else
         valid_id "${name}" || { fail "invalid instance name"; return 1; }
@@ -200,11 +250,19 @@ PYCHECK
         { fail "incomplete staged cluster retained at ${stage}; inspect before retrying"; return 1; }
     umask 077
     mkdir "${stage}" || { fail "cannot create staged cluster"; return 1; }
+    write_runtime_selection "${stage}" "${selected_track}" "${selected_runtime}" ||
+        { fail "cannot record staged runtime selection"; return 1; }
+    # Port checks inspect existing instances and change SCRIPTON_PG_VERSION.
+    SCRIPTON_PG_VERSION="${selected_runtime}"
+    export SCRIPTON_PG_VERSION
+    set -- --auth=scram-sha-256 --encoding=UTF8 --locale=C
+    if [ "${selected_runtime%%.*}" -ge 17 ]; then
+        set -- "$@" --locale-provider=builtin --builtin-locale=C.UTF-8
+    fi
     if ! printf '%s\n' "${PG_ADMIN_PASSWORD}" | (
         unset PG_ADMIN_PASSWORD PG_APP_PASSWORD wizard_pg_password wizard_pg_password_confirm wizard_pg_app_password
         exec "${PG}" initdb -D "${stage}/data" -U postgres \
-            --pwfile=/dev/stdin --auth=scram-sha-256 --encoding=UTF8 --locale=C \
-            --locale-provider=builtin --builtin-locale=C.UTF-8
+            --pwfile=/dev/stdin "$@"
     ); then
         fail "initdb failed; partial data retained at ${stage}"
         return 1
@@ -258,10 +316,15 @@ PY
             fail "manager data exists; staged cluster retained at ${stage}"
             return 1
         fi
-        mv "${stage}/manager" "${share}/manager" || return 1
+        mv "${stage}/.runtime" "${share}/.runtime" || return 1
+        if ! mv "${stage}/manager" "${share}/manager"; then
+            mv "${share}/.runtime" "${stage}/.runtime" || fail "cannot restore staged runtime selection"
+            return 1
+        fi
         if ! mv "${stage}/data" "${share}/data"; then
             mv "${share}/manager" "${stage}/manager" ||
                 fail "manager data could not be moved back to ${stage}; inspect both locations"
+            mv "${share}/.runtime" "${stage}/.runtime" || fail "cannot restore staged runtime selection"
             fail "cannot publish primary cluster; staged data retained at ${stage}"
             return 1
         fi
@@ -275,16 +338,56 @@ PY
 }
 
 case "${command_name}" in
-    list | info | status | start | stop | create | init-primary | package-start | package-stop | package-status) ;;
+    runtimes | list | info | set-policy | apply-minor | status | start | stop | create | init-primary | package-start | package-stop | package-status) ;;
     *) fail "usage: instancectl list|status|start|stop|create|init-primary|package-start|package-stop|package-status [ID]"; exit 1 ;;
 esac
 lock="${share}/.postgresql-instances.lock"
 [ ! -L "${lock}" ] || { fail "instance lock is a symlink"; exit 1; }
-exec 9>>"${lock}" || exit 1
-flock -x 9 || { fail "cannot lock instance state"; exit 1; }
+if [ "${command_name}" = runtimes ]; then
+    exec "$(dirname "$0")/runtimectl" catalog
+fi
+if [ "${command_name}" = list ]; then
+    list_instances
+    exit $?
+fi
+if [ "${command_name}" = info ]; then
+    select_instance "${instance}" || exit 1
+    if [ -e "${work}/manager/migration/active" ] || [ -L "${work}/manager/migration/active" ]; then
+        /usr/bin/python3 -I - "${work}" <<'PYMIGRATION'
+import json
+import sys
+print(json.dumps({"migration_active": True, "port": None, "running": False,
+                  "work_dir": sys.argv[1], "runtime_version": None}))
+PYMIGRATION
+        exit 0
+    fi
+fi
+if [ "${PG_INSTANCE_LOCK_HELD:-}" = 1 ]; then
+    held=$(readlink "/proc/$$/fd/9") || { fail "missing inherited instance lock"; exit 1; }
+    expected=$(readlink -f "${lock}") || { fail "cannot resolve instance lock"; exit 1; }
+    [ "${held}" = "${expected}" ] || { fail "incorrect inherited instance lock"; exit 1; }
+else
+    exec 9>>"${lock}" || exit 1
+fi
+if [ "${command_name}" = info ]; then
+    if ! flock -x -w 2 9; then
+        if [ -e "${work}/manager/migration/active" ] || [ -L "${work}/manager/migration/active" ]; then
+            /usr/bin/python3 -I - "${work}" <<'PYWAIT'
+import json
+import sys
+print(json.dumps({"migration_active": True, "port": None, "running": False,
+                  "work_dir": sys.argv[1], "runtime_version": None}))
+PYWAIT
+            exit 0
+        fi
+        fail "instance state is busy; retry shortly"
+        exit 1
+    fi
+else
+    flock -x 9 || { fail "cannot lock instance state"; exit 1; }
+fi
 
 case "${command_name}" in
-    list) list_instances ;;
     info)
         select_instance "${instance}" || exit 1
         require_cluster_version "${data}" || exit 1
@@ -295,13 +398,77 @@ case "${command_name}" in
         server_status "${data}"
         info_status=$?
         case "${info_status}" in 0 | 3) ;; *) fail "cannot determine instance state"; exit 1 ;; esac
-        /usr/bin/python3 -I - "${configured_port}" "${work}" "${info_status}" <<'PYJSON'
+        planned_runtime="${runtime_version}"
+        if [ "${info_status}" -eq 0 ]; then
+            runtime_version=$("$(dirname "$0")/runtimectl" active "${data}") ||
+                { fail "cannot identify active PostgreSQL runtime"; exit 1; }
+        fi
+        /usr/bin/python3 -I - "${configured_port}" "${work}" "${info_status}" \
+            "${runtime_version}" "${runtime_track}" "${runtime_selected}" "${planned_runtime}" <<'PYJSON'
 import json
 import sys
-json.dump({"port": int(sys.argv[1]), "work_dir": sys.argv[2], "running": sys.argv[3] == "0"}, sys.stdout)
+json.dump({"port": int(sys.argv[1]), "work_dir": sys.argv[2], "running": sys.argv[3] == "0",
+           "runtime_version": sys.argv[4], "runtime_major": int(sys.argv[4].split(".")[0]),
+           "runtime_track": sys.argv[5], "runtime_selected": sys.argv[6],
+           "runtime_planned": sys.argv[7], "migration_active": False}, sys.stdout)
 print()
 PYJSON
         ;;
+    set-policy)
+        select_instance "${instance}" || exit 1
+        [ ! -e "${work}/manager/migration/active" ] ||
+            { fail "finish or recover the interrupted migration first"; exit 1; }
+        require_cluster_version "${data}" || exit 1
+        case "${PG_RUNTIME_TRACK:-}" in pin | major) ;; *) fail "invalid runtime track"; exit 1 ;; esac
+        server_status "${data}"
+        policy_status=$?
+        case "${policy_status}" in
+            0) selected=$("$(dirname "$0")/runtimectl" active "${data}") || exit 1 ;;
+            3) selected="${runtime_selected}" ;;
+            *) fail "cannot determine server state"; exit 1 ;;
+        esac
+        write_runtime_selection "${work}" "${PG_RUNTIME_TRACK}" "${selected}" ;;
+    apply-minor)
+        select_instance "${instance}" || exit 1
+        [ ! -e "${work}/manager/migration/active" ] ||
+            { fail "finish or recover the interrupted migration first"; exit 1; }
+        require_cluster_version "${data}" || exit 1
+        case "${PG_RUNTIME_TRACK:-}" in pin | major) ;; *) fail "invalid runtime track"; exit 1 ;; esac
+        requested="${PG_RUNTIME_VERSION:-}"
+        resolved=$("$(dirname "$0")/runtimectl" resolve "${PG_RUNTIME_TRACK}" "${requested}") ||
+            { fail "requested runtime is not bundled"; exit 1; }
+        [ "${requested}" = "${resolved}" ] ||
+            { fail "major tracking requires the latest bundled minor version"; exit 1; }
+        server_status "${data}"
+        prior_status=$?
+        case "${prior_status}" in
+            0) prior_version=$("$(dirname "$0")/runtimectl" active "${data}") || exit 1 ;;
+            3) prior_version="${runtime_selected}" ;;
+            *) fail "cannot determine server state"; exit 1 ;;
+        esac
+        if ! /usr/bin/python3 -I - "${prior_version}" "${resolved}" <<'PYCOMPARE'
+import sys
+before, after = (tuple(map(int, value.split("."))) for value in sys.argv[1:])
+raise SystemExit(0 if before[0] == after[0] and after >= before else 1)
+PYCOMPARE
+        then
+            fail "minor updates must keep the major version and cannot downgrade"
+            exit 1
+        fi
+        if [ "${prior_version}" = "${resolved}" ]; then
+            write_runtime_selection "${work}" "${PG_RUNTIME_TRACK}" "${resolved}"
+            exit $?
+        fi
+        if [ "${prior_status}" -eq 0 ]; then
+            stop_instance "${instance}" || exit 1
+        fi
+        select_instance "${instance}" || exit 1
+        write_runtime_selection "${work}" "${PG_RUNTIME_TRACK}" "${resolved}" ||
+            { fail "instance is stopped; the previous runtime selection remains"; exit 1; }
+        if [ "${prior_status}" -eq 0 ] && ! start_instance "${instance}"; then
+            fail "the new runtime was selected but could not start; inspect logs before recovery"
+            exit 1
+        fi ;;
     status)
         select_instance "${instance}" || exit 1
         require_cluster_version "${data}" || exit 1

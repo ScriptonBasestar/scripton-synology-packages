@@ -61,6 +61,27 @@
     "step_title": "@DISPLAYNAME@ 슈퍼유저",
     "items": [
       {
+        "type": "combobox",
+        "desc": "기본은 PostgreSQL @PG_MAJOR@ 메이저의 최신 포함 버전 추적입니다. 특정 버전이 필요하면 정확한 버전 고정을 선택하세요. 기존 클러스터의 설정은 유지됩니다.",
+        "subitems": [
+          {
+            "key": "wizard_pg_runtime",
+            "desc": "PostgreSQL 버전",
+            "defaultValue": "major:@PG_MAJOR@",
+            "editable": false,
+            "store": [
+              [
+                "major:@PG_MAJOR@",
+                "PostgreSQL @PG_MAJOR@"
+              ]
+            ],
+            "validator": {
+              "allowBlank": false
+            }
+          }
+        ]
+      },
+      {
         "type": "textfield",
         "subitems": [
           {

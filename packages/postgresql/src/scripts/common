@@ -50,16 +50,45 @@ data_dir() {
     printf '%s/data\n' "${share}"
 }
 
-# Refuse a cluster that this major version cannot open.
+# Resolve the configured runtime and refuse a binary/data major mismatch.
 require_cluster_version() {
     if ! found_version=$(cat "$1/PG_VERSION"); then
         fail "cannot read $1/PG_VERSION"
         return 1
     fi
-    if [ "${found_version}" != "${PG_MAJOR}" ]; then
-        fail "$1 holds a PostgreSQL ${found_version} cluster; this package runs only version ${PG_MAJOR}. Use another shared folder, or move the data with pg_dumpall and restore it."
+    runtime_track=legacy
+    runtime_selected=""
+    runtime_file="$(dirname "$1")/.runtime"
+    if [ -L "${runtime_file}" ]; then
+        fail "runtime selection must not be a symlink: ${runtime_file}"
         return 1
     fi
+    if [ -e "${runtime_file}" ]; then
+        [ -f "${runtime_file}" ] || { fail "invalid runtime selection"; return 1; }
+        read -r runtime_track runtime_selected runtime_extra <"${runtime_file}" ||
+            { fail "cannot read runtime selection"; return 1; }
+        [ -z "${runtime_extra:-}" ] || { fail "invalid runtime selection"; return 1; }
+        case "${runtime_track}" in pin | major) ;; *) fail "invalid runtime track"; return 1 ;; esac
+    else
+        [ "${found_version}" = "${PG_MAJOR}" ] ||
+            { fail "legacy cluster major ${found_version} has no runtime selection"; return 1; }
+        runtime_track=legacy
+        if [ -r "${TARGET_DIR}/runtime-version" ]; then
+            runtime_selected=$(cat "${TARGET_DIR}/runtime-version") || return 1
+        else
+            runtime_selected="@UPSTREAM_VERSION@"
+        fi
+    fi
+    resolve_track="${runtime_track}"
+    [ "${resolve_track}" != legacy ] || resolve_track=pin
+    runtime_version=$("$(dirname "$0")/runtimectl" resolve "${resolve_track}" "${runtime_selected}") ||
+        { fail "cannot resolve PostgreSQL runtime for $1"; return 1; }
+    if [ "${found_version}" != "${runtime_version%%.*}" ]; then
+        fail "$1 contains PostgreSQL ${found_version} data; selected runtime is ${runtime_version}"
+        return 1
+    fi
+    SCRIPTON_PG_VERSION="${runtime_version}"
+    export SCRIPTON_PG_VERSION
 }
 
 # Check the wizard password before anything is created.
@@ -80,5 +109,6 @@ require_password() {
 
 # pg_ctl status: 0 running, 3 not running, 4 no accessible data directory.
 server_status() {
+    require_cluster_version "$1" || return 4
     "${PG}" pg_ctl status -D "$1" >/dev/null
 }

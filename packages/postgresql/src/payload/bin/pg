@@ -1,21 +1,35 @@
 #!/bin/sh
-# Run a PostgreSQL @PG_MAJOR@ program with the libraries bundled in @PKG_ID@:
-#   pg psql -h 127.0.0.1 -p @PORT_POSTGRES@ -U postgres
-# LD_LIBRARY_PATH is set only here, so DSM's own tools never load these libraries.
-
+# Select only a runtime bundled within this package; DSM libraries are untouched.
 TARGET_DIR="/var/packages/@PKG_ID@/target"
-
+root_version="@UPSTREAM_VERSION@"
+if [ -r "${TARGET_DIR}/runtime-version" ]; then
+    root_version=$(cat "${TARGET_DIR}/runtime-version") || exit 2
+fi
+version="${SCRIPTON_PG_VERSION:-${root_version}}"
+case "${version}" in
+    *[!0-9.]* | .* | *. | *.*.* | '') echo "error: invalid PostgreSQL runtime version" >&2; exit 2 ;;
+    *.*) ;;
+    *) echo "error: an exact PostgreSQL runtime version is required" >&2; exit 2 ;;
+esac
 if [ "$#" -lt 1 ]; then
-    echo "usage: $0 <program> [arguments...]" >&2
+    echo "usage: pg <program> [arguments...]" >&2
     exit 2
 fi
-program="${TARGET_DIR}/usr/lib/postgresql/@PG_MAJOR@/bin/$1"
+case "$1" in '' | *[!a-zA-Z0-9_-]*) echo "error: invalid PostgreSQL program name" >&2; exit 2 ;; esac
+major="${version%%.*}"
+if [ "${version}" = "${root_version}" ]; then
+    runtime="${TARGET_DIR}"
+else
+    runtime="${TARGET_DIR}/runtimes/${version}"
+    [ ! -L "${TARGET_DIR}/runtimes" ] && [ ! -L "${runtime}" ] ||
+        { echo "error: runtime directory must not be a symlink" >&2; exit 2; }
+fi
+program="${runtime}/usr/lib/postgresql/${major}/bin/$1"
 if [ ! -x "${program}" ]; then
-    echo "error: no PostgreSQL @PG_MAJOR@ program named '$1'" >&2
+    echo "error: PostgreSQL runtime ${version} does not contain $1" >&2
     exit 2
 fi
 shift
-
-LD_LIBRARY_PATH="${TARGET_DIR}/usr/lib/@MULTIARCH@:${TARGET_DIR}/lib/@MULTIARCH@"
+LD_LIBRARY_PATH="${runtime}/usr/lib/@MULTIARCH@:${runtime}/lib/@MULTIARCH@"
 export LD_LIBRARY_PATH
 exec "${program}" "$@"

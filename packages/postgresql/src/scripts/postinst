@@ -23,9 +23,16 @@ esac
 require_password || exit 1
 PG_ADMIN_PASSWORD="${wizard_pg_password}"
 PG_INSTANCE_PORT="${wizard_pg_port:-@PORT_POSTGRES@}"
+runtime_choice="${wizard_pg_runtime:-major:@PG_MAJOR@}"
+case "${runtime_choice}" in
+    major:* | pin:*) ;;
+    *) fail "invalid PostgreSQL runtime choice"; exit 1 ;;
+esac
+PG_RUNTIME_TRACK="${runtime_choice%%:*}"
+PG_RUNTIME_VERSION="${runtime_choice#*:}"
 PG_APP_ROLE="${wizard_pg_app_role:-}"
 PG_APP_DATABASE="${wizard_pg_app_database:-}"
 PG_APP_PASSWORD="${wizard_pg_app_password:-}"
-export PG_ADMIN_PASSWORD PG_INSTANCE_PORT PG_APP_ROLE PG_APP_DATABASE PG_APP_PASSWORD
+export PG_ADMIN_PASSWORD PG_INSTANCE_PORT PG_RUNTIME_VERSION PG_RUNTIME_TRACK PG_APP_ROLE PG_APP_DATABASE PG_APP_PASSWORD
 unset wizard_pg_password wizard_pg_password_confirm wizard_pg_app_password
 exec "$(dirname "$0")/instancectl" init-primary

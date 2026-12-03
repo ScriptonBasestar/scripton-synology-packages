@@ -61,6 +61,27 @@
     "step_title": "@DISPLAYNAME@ superuser",
     "items": [
       {
+        "type": "combobox",
+        "desc": "By default, track the latest bundled PostgreSQL @PG_MAJOR@ release. Choose a pinned entry for an exact version. Existing clusters retain their selection.",
+        "subitems": [
+          {
+            "key": "wizard_pg_runtime",
+            "desc": "PostgreSQL version",
+            "defaultValue": "major:@PG_MAJOR@",
+            "editable": false,
+            "store": [
+              [
+                "major:@PG_MAJOR@",
+                "PostgreSQL @PG_MAJOR@"
+              ]
+            ],
+            "validator": {
+              "allowBlank": false
+            }
+          }
+        ]
+      },
+      {
         "type": "textfield",
         "subitems": [
           {
