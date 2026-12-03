@@ -219,13 +219,15 @@ def execute(form):
     if action in ("start", "stop"):
         control(action, name)
         return instance_info(name)
-    if action not in ("inventory", "enable-monitor", "create", "create-role", "create-database", "reset-password", "disable-login"):
+    if action not in ("inventory", "enable-monitor", "create", "create-role", "create-database", "change-admin-password", "reset-password", "disable-login"):
         raise UserError("지원하지 않는 작업입니다.")
     request = {"action": action, "port": info["port"], "work_dir": info["work_dir"]}
     if action != "inventory":
         request["admin_password"] = form["admin_password"]
     if action == "create":
         request["app"] = {k: form.get(k, "") for k in ("database", "role", "password")}
+    elif action == "change-admin-password":
+        request["password"] = form["password"]
     elif action == "create-database":
         request.update(database=form["database"], owner=form["owner"])
     elif action in ("create-role", "reset-password", "disable-login"):

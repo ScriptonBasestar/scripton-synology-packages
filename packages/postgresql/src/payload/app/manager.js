@@ -139,6 +139,7 @@ async function refresh() {
         form(d,"create-role","로그인 역할 생성",["role","password","admin_password"],item.name);
         form(d,"create-database","기존 역할에 DB 생성",["database","owner","admin_password"],item.name);
         form(d,"reset-password","로그인 비밀번호 변경",["role","password","admin_password"],item.name);
+        form(d,"change-admin-password","postgres 비밀번호 변경",["admin_password","password"],item.name);
         form(d,"disable-login","로그인 비활성화",["role","admin_password"],item.name);
     }
 }
