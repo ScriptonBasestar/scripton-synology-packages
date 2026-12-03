@@ -178,14 +178,14 @@ def token_secret():
     return key
 
 
-def make_token(user, session):
+def make_token(user, session, origin):
     payload = str(int(time.time())) + "." + secrets.token_hex(24)
-    data = (user + "\0" + session + "\0" + payload).encode("utf-8")
+    data = (user + "\0" + session + "\0" + origin + "\0" + payload).encode("utf-8")
     digest = hmac.new(token_secret(), data, hashlib.sha256).hexdigest()
     return payload + "." + digest
 
 
-def check_token(token, user, session):
+def check_token(token, user, session, origin):
     parts = token.split(".")
     if len(parts) != 3 or not parts[0].isdigit():
         return False
@@ -193,7 +193,7 @@ def check_token(token, user, session):
     if issued > time.time() or time.time() - issued > 900:
         return False
     payload = ".".join(parts[:2])
-    data = (user + "\0" + session + "\0" + payload).encode("utf-8")
+    data = (user + "\0" + session + "\0" + origin + "\0" + payload).encode("utf-8")
     expected = hmac.new(token_secret(), data, hashlib.sha256).hexdigest()
     return hmac.compare_digest(expected, parts[2])
 
@@ -213,22 +213,47 @@ def read_form():
     return {key: value[0] for key, value in values.items()}
 
 
-def check_origin():
-    # Use server-provided CGI metadata; never trust client forwarding headers.
-    scheme = os.environ.get("REQUEST_SCHEME", "http").lower()
-    if os.environ.get("HTTPS", "").lower() in ("on", "1"):
-        scheme = "https"
-    host = os.environ.get("HTTP_HOST", "")
-    if scheme in ("http", "https") and host:
-        expected = urllib.parse.urlsplit(scheme + "://" + host)
-        actual = urllib.parse.urlsplit(os.environ.get("HTTP_ORIGIN", ""))
-        default_port = 443 if scheme == "https" else 80
-        if (actual.scheme == scheme and actual.hostname == expected.hostname
-                and actual.username is None and not actual.path and not actual.query
-                and not actual.fragment and (actual.port or default_port) == (expected.port or default_port)):
-            return
-    raise UserError("요청 출처가 DSM 주소와 일치하지 않습니다. DSM에 로그인한 주소에서 관리 화면을 여세요.",
-                    "403 Forbidden")
+def canonical_origin(value):
+    # Browsers send a serialized origin, without path, credentials or query.
+    try:
+        parsed = urllib.parse.urlsplit(value)
+        if (parsed.scheme not in ("http", "https") or not parsed.hostname
+                or parsed.username is not None or parsed.password is not None
+                or parsed.path or parsed.query or parsed.fragment
+                or not value.isascii() or len(value) > 512):
+            raise ValueError("invalid origin")
+        port = parsed.port or (443 if parsed.scheme == "https" else 80)
+        return parsed.scheme + "://" + parsed.hostname.lower() + ":" + str(port)
+    except ValueError as error:
+        raise UserError(
+            "요청 출처가 올바르지 않습니다. DSM에 로그인한 주소에서 관리 화면을 여세요.",
+            "403 Forbidden",
+        ) from error
+
+
+def request_origin():
+    # When present, Fetch Metadata rejects same-site foreign hosts. Browsers
+    # omit it on some HTTP origins, so authenticated custom headers remain
+    # required in both cases. The custom header forces cross-origin fetches
+    # through CORS preflight; this
+    # CGI grants no CORS access. Bind the page origin to the session CSRF HMAC,
+    # then compare the browser-generated POST Origin against that binding.
+    fetch_site = os.environ.get("HTTP_SEC_FETCH_SITE", "")
+    if fetch_site not in ("", "same-origin") or os.environ.get("HTTP_X_FORGEJO_VIEW") != "manager":
+        raise UserError("같은 DSM 주소에서 관리자 화면을 다시 여세요.", "403 Forbidden")
+    page_origin = canonical_origin(os.environ.get("HTTP_X_FORGEJO_ORIGIN", ""))
+    if os.environ.get("REQUEST_METHOD") == "POST":
+        origin_header = os.environ.get("HTTP_ORIGIN", "")
+        if not origin_header:
+            raise UserError("브라우저가 요청 출처를 보내지 않았습니다. DSM 주소에서 다시 여세요.",
+                            "403 Forbidden")
+        if origin_header == "null":
+            raise UserError("브라우저가 요청 출처를 null로 보냈습니다. DSM 주소에서 다시 여세요.",
+                            "403 Forbidden")
+        actual_origin = canonical_origin(origin_header)
+        if page_origin != actual_origin:
+            raise UserError("요청 출처가 DSM 주소와 일치하지 않습니다.", "403 Forbidden")
+    return page_origin
 
 
 def run_control(args, environment=None, pass_fds=()):
@@ -923,14 +948,14 @@ def main():
     method = os.environ.get("REQUEST_METHOD", "")
     message = ""
     preview = None
+    origin = request_origin()
     if method == "POST":
-        check_origin()
         form = read_form()
         token = form.get("token", "")
         if (
             TOKEN_COOKIE not in cookies
             or not hmac.compare_digest(token, cookies[TOKEN_COOKIE].value)
-            or not check_token(token, user, session)
+            or not check_token(token, user, session, origin)
         ):
             raise UserError("요청 인증이 만료됐습니다. 화면을 새로고침하세요.", "403 Forbidden")
         action = form.get("action", "")
@@ -1015,7 +1040,7 @@ def main():
             raise UserError("지원하지 않는 요청입니다.")
     elif method != "GET":
         raise UserError("지원하지 않는 요청 방식입니다.")
-    token = make_token(user, session)
+    token = make_token(user, session, origin)
     cookie = (
         TOKEN_COOKIE
         + "="
@@ -1024,7 +1049,7 @@ def main():
         + PACKAGE
         + "/; HttpOnly; SameSite=Strict"
     )
-    if os.environ.get("HTTPS", "").lower() in ("on", "1"):
+    if origin.startswith("https://"):
         cookie += "; Secure"
     response("200 OK", page(token, message, preview), ["Set-Cookie: " + cookie])
 

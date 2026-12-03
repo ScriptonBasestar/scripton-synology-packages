@@ -4,7 +4,7 @@
     "items": [
       {
         "type": "combobox",
-        "desc": "백업을 저장할 폴더의 절대 경로를 입력하세요. 업스트림 Forgejo 버전 변경에는 필수입니다. 폴더는 미리 만들고 패키지 계정에 쓰기 권한을 주세요.",
+        "desc": "백업을 저장할 폴더의 절대 경로를 입력하세요. 업스트림 Forgejo 버전 변경에는 필수입니다. 폴더는 미리 만들고 패키지 계정에 쓰기 권한을 주세요. 예: /volume1/backups/forgejo.",
         "subitems": [
           {
             "key": "wizard_upgrade_backup",

@@ -6,7 +6,6 @@ import html
 import json
 import os
 import re
-import subprocess
 import sys
 from pathlib import Path
 
@@ -36,35 +35,42 @@ try:
     description = preview.format(inventory, host, port)
 except (OSError, ValueError, configparser.Error):
     description = "현재 설정 정보를 읽을 수 없습니다." if ko else "Could not read the current configuration."
-# Offer known DSM shares; free-form absolute input remains available.
-choices = []
-try:
-    output = subprocess.run(["/usr/syno/sbin/synoshare", "--enum"], capture_output=True,
-                            text=True, timeout=5, check=True).stdout.splitlines()
-    for name in output[4:]:
-        name = name.strip()
-        if not re.fullmatch(r"[\w _-]+", name):
-            continue
-        try:
-            path = subprocess.run(["/usr/syno/sbin/synoshare", "--get-real-path", name],
-                                  capture_output=True, text=True, timeout=5, check=True).stdout.strip()
-        except subprocess.CalledProcessError:
-            mapping = subprocess.run(["/usr/syno/sbin/synoshare", "--getmap", name],
-                                     capture_output=True, text=True, timeout=5, check=True).stdout
-            found = re.search(r"\[(/volume[0-9]+/[^\]\n]+)\]", mapping)
-            path = found.group(1) if found else ""
-        if re.fullmatch(r"/volume[0-9]+/[^/]+", path) and Path(path).is_dir():
-            choices.append(path)
-except (OSError, subprocess.SubprocessError):
-    pass
+# File Station lists shares through the logged-in DSM session.
 field = pages[0]["items"][0]["subitems"][0]
-field["store"] = [[path, path] for path in choices]
+field.pop("store", None)
+field["api_store"] = {"api": "SYNO.FileStation.List", "method": "list_share", "version": 2,
+                      "baseParams": {"additional": '["real_path"]'}, "root": "shares",
+                      "fields": ["name", {"name": "real_path", "mapping": "additional.real_path"}]}
+field["displayField"] = "name"
+field["valueField"] = "real_path"
+field["autoSelect"] = False
+field["forceSelection"] = False
+field["emptyText"] = "/volume1/backups/forgejo"
 try:
     value = (share / "custom/conf/backup-destination").read_text(encoding="utf-8").strip()
     if value.startswith("/") and "\n" not in value and "\r" not in value:
         field["defaultValue"] = value
 except (OSError, NameError):
     pass
+version = os.environ.get("SYNOPKG_DSM_VERSION_BUILD", "")
+if not version:
+    try:
+        match = re.search(r'^buildnumber="?(\d+)"?$', Path("/etc.defaults/VERSION").read_text(), re.M)
+        version = match.group(1) if match else ""
+    except OSError:
+        pass
+builds = re.findall(r"\d+", version)
+if builds and int(builds[-1]) >= 72806:
+    pages[0]["items"] = [
+        item for item in pages[0]["items"]
+        if not any(part.get("key") == "wizard_upgrade_backup"
+                   for part in item.get("subitems", []))
+    ]
+    source = (Path(sys.argv[1]) / "backup_browser.js").read_text(encoding="utf-8")
+    options = {"key": "wizard_upgrade_backup", "initial": field.get("defaultValue", ""),
+               "korean": ko}
+    pages.append({"custom_render_fn": source.replace("__BACKUP_OPTIONS__", json.dumps(options)),
+                  "custom_render_name": "forgejo_backup_browser"})
 pages[0]["items"].insert(0, {"desc": description})
 print(json.dumps(pages, ensure_ascii=True))
 PY

@@ -60,7 +60,7 @@
       },
       {
         "type": "combobox",
-        "desc": "Select an existing backup share or enter an absolute path inside it. Optional. The package user needs write access.",
+        "desc": "Select an existing share or enter an absolute path, e.g. /volume1/backups/forgejo. Create it first and grant the package user write access.",
         "subitems": [
           {
             "key": "wizard_default_backup",

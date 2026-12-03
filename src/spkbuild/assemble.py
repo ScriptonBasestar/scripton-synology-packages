@@ -122,7 +122,7 @@ def render_templates(pkg: Package, ch: Channel, arch: str) -> dict[str, tuple[by
         for path in _files(directory):
             rel = path.relative_to(directory).as_posix()
             data = _read_template(path, values, src)
-            if src_name == "conf" or (src_name == "wizard" and not rel.endswith(".sh")):
+            if src_name == "conf" or (src_name == "wizard" and not rel.endswith((".sh", ".js"))):
                 try:
                     json.loads(data)
                 except json.JSONDecodeError as exc:

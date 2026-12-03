@@ -25,7 +25,8 @@ async function fetchManager(body) {
     const reply = await fetch("manager.cgi", {
         ...options,
         method: body ? "POST" : "GET",
-        headers: {"X-Syno-Token": token, "X-Forgejo-View": "manager"},
+        headers: {"X-Syno-Token": token, "X-Forgejo-View": "manager",
+                  "X-Forgejo-Origin": window.location.origin},
         body
     });
     if (reply.headers.get("X-Forgejo-Manager") !== "1") {
