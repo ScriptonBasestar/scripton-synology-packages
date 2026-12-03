@@ -326,6 +326,11 @@ def main(request):
         return create_database(
             port, data, admin_secret, request.get("database"), request.get("owner")
         )
+    if action == "change-admin-password":
+        verifier = scram_verifier(password(request.get("password")))
+        psql(port, data, "postgres", admin_secret,
+             'ALTER ROLE "postgres" PASSWORD ' + literal(verifier) + ";", admin=True)
+        return {"role": "postgres"}
     if action in ("reset-password", "disable-login"):
         role = name(request.get("role"))
         protected_role(port, data, admin_secret, role)
