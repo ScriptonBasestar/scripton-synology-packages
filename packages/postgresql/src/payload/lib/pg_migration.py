@@ -580,6 +580,10 @@ FROM pg_database WHERE datname='template0';
             dump = job / "restore.sql"
             filter_dump(raw, dump)
             stage("initialize-target")
+            sys.path.insert(0, str(TARGET / "lib"))
+            from private_dir import create as create_private_directory
+
+            create_private_directory(target)
             command(
                 target_runtime,
                 "initdb",

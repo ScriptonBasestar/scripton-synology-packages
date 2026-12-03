@@ -12,7 +12,10 @@ case "${mode}" in
             echo "keeping the existing cluster in ${data}; wizard account inputs are ignored"
             exit 0
         fi
-        [ "${mode}" != reuse ] || { fail "reuse requires an existing PostgreSQL cluster"; exit 1; } ;;
+        if [ "${mode}" = reuse ]; then
+            fail "No initialized PostgreSQL data in ${data}. After a failed first installation, remove only the package in Package Center, keep the shared folder, then run a fresh installation. For existing data select its original shared folder."
+            exit 1
+        fi ;;
     fresh)
         [ ! -e "${data}" ] && [ ! -L "${data}" ] ||
             { fail "new installation requires an unused data directory"; exit 1; } ;;

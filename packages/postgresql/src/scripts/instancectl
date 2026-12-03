@@ -249,7 +249,12 @@ PYCHECK
     [ ! -e "${stage}" ] && [ ! -L "${stage}" ] ||
         { fail "incomplete staged cluster retained at ${stage}; inspect before retrying"; return 1; }
     umask 077
-    mkdir "${stage}" || { fail "cannot create staged cluster"; return 1; }
+    for private in "${stage}" "${stage}/data"; do
+        if ! reason=$(/usr/bin/python3 -I "${TARGET_DIR}/lib/private_dir.py" "${private}" 2>&1); then
+            fail "cannot prepare PostgreSQL directory: ${reason}"
+            return 1
+        fi
+    done
     write_runtime_selection "${stage}" "${selected_track}" "${selected_runtime}" ||
         { fail "cannot record staged runtime selection"; return 1; }
     # Port checks inspect existing instances and change SCRIPTON_PG_VERSION.
@@ -265,6 +270,7 @@ PYCHECK
             --pwfile=/dev/stdin "$@"
     ) >"${stage}/initdb.log" 2>&1; then
         reason=$(awk '/[Ee][Rr][Rr][Oo][Rr]:|FATAL:|cannot|not found|Permission denied/ { if (!first) first=$0 } NF { last=$0 } END { print substr(first ? first : last, 1, 320) }' "${stage}/initdb.log")
+        rmdir "${stage}/data" 2>/dev/null || : # Only an empty directory can be removed.
         fail "PostgreSQL ${selected_runtime} initdb failed: ${reason:-no diagnostic output}; log: ${stage}/initdb.log"
         return 1
     fi
