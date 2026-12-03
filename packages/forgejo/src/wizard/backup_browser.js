@@ -76,7 +76,22 @@
                 busy: false
             };
         },
-        mounted: function () { this.$nextTick(this.updateValidity); },
+        mounted: function () {
+            this.$nextTick(() => {
+                if (!this.$refs.scroller) return;
+                this.updateValidity();
+                this.fitToWizard();
+                this.layoutObserver = new ResizeObserver(this.fitToWizard);
+                for (let node = this.$refs.scroller.parentElement; node; node = node.parentElement) {
+                    this.layoutObserver.observe(node);
+                }
+                window.addEventListener("resize", this.fitToWizard);
+            });
+        },
+        beforeDestroy: function () {
+            if (this.layoutObserver) this.layoutObserver.disconnect();
+            window.removeEventListener("resize", this.fitToWizard);
+        },
         watch: {
             mode: "updateValidity",
             relativePath: "updateValidity",
@@ -89,6 +104,27 @@
             return { getNext: hook.getNext, checkState: hook.checkState, headline: labels.title };
         },
         methods: {
+            fitToWizard: function () {
+                const panel = this.$refs.scroller;
+                if (!panel || !panel.getClientRects().length) return;
+                const top = panel.getBoundingClientRect().top;
+                let bottom = document.documentElement.clientHeight;
+                for (let node = panel.parentElement; node; node = node.parentElement) {
+                    if (getComputedStyle(node).overflowY !== "visible") {
+                        const edge = node.getBoundingClientRect().top + node.clientTop + node.clientHeight;
+                        bottom = Math.min(bottom, edge);
+                    }
+                }
+                const next = this.$props.getOwner().getButton("next");
+                const element = next?.getEl?.()?.dom || next?.el?.dom || next?.$el;
+                if (element?.getClientRects?.().length) {
+                    const footerTop = element.getBoundingClientRect().top;
+                    if (footerTop > top) bottom = Math.min(bottom, footerTop - 12);
+                }
+                // Leave padding inside the scroller. Subtracting padding from an
+                // auto-sized ancestor on each resize would shrink the panel repeatedly.
+                if (bottom > top) panel.style.maxHeight = Math.floor(bottom - top) + "px";
+            },
             updateValidity: function () {
                 const owner = this.$props.getOwner();
                 this.checkState(owner);
@@ -124,7 +160,15 @@
                 }
                 this.$nextTick(() => {
                     const detail = this.$refs[mode + "Detail"];
-                    if (detail) detail.scrollIntoView({ block: "nearest", behavior: "smooth" });
+                    if (detail) {
+                        this.fitToWizard();
+                        const panel = this.$refs.scroller;
+                        const bounds = panel.getBoundingClientRect();
+                        const target = detail.getBoundingClientRect();
+                        if (target.bottom > bounds.bottom) {
+                            panel.scrollTop += Math.min(target.top - bounds.top, target.bottom - bounds.bottom);
+                        }
+                    }
                     if (mode === "absolute" && this.$refs.absoluteInput) {
                         this.$refs.absoluteInput.focus({ preventScroll: true });
                     }
@@ -246,10 +290,12 @@
                     relativeInvalid(self.externalRelative) ? h("p", { class: "forgejo-backup-error" }, labels.invalid) : null
                 ]);
             }
-            const css = ".forgejo-backup{max-width:48rem;max-height:min(55vh,30rem);overflow-y:auto;color:#29394a;line-height:1.35;padding-right:.5rem}.forgejo-backup-choice{display:flex;gap:.55rem;align-items:flex-start;padding:.48rem .65rem;margin:.4rem 0;border:1px solid #cbd8e0;border-radius:6px;background:#fff;cursor:pointer}.forgejo-backup-choice.active{border-color:#3984ac;background:#f3f9fc}.forgejo-backup-choice input{margin-top:.3rem}.forgejo-backup-choice span{display:grid;gap:.1rem}.forgejo-backup-choice small{color:#526777}.forgejo-backup-detail{margin:.3rem 0 .7rem 1.5rem;padding:.65rem;background:#f3f7f9;border-radius:6px}.forgejo-backup-detail label{display:block;font-weight:600}.forgejo-backup-input{width:min(100%,32rem);padding:.5rem;border:1px solid #9fb1bd;border-radius:4px}.forgejo-backup-toolbar{display:flex;gap:.4rem;flex-wrap:wrap}.forgejo-backup-button{padding:.4rem .65rem;border:1px solid #9fb1bd;border-radius:4px;background:white;color:#23516c;cursor:pointer}.forgejo-backup-folders{list-style:none;padding:0;max-height:9rem;overflow:auto}.forgejo-backup-folders li{margin:.2rem 0}.forgejo-backup-error{color:#a02d19}.forgejo-backup-note{color:#526777}";
+            const css = ".forgejo-backup{max-width:48rem;box-sizing:border-box;min-height:0;max-height:min(42vh,18rem);overflow-y:scroll;scrollbar-gutter:stable;overscroll-behavior-y:contain;padding-bottom:1rem;color:#29394a;line-height:1.35;padding-right:.5rem}.forgejo-backup-choice{display:flex;gap:.55rem;align-items:flex-start;padding:.48rem .65rem;margin:.4rem 0;border:1px solid #cbd8e0;border-radius:6px;background:#fff;cursor:pointer}.forgejo-backup-choice.active{border-color:#3984ac;background:#f3f9fc}.forgejo-backup-choice input{margin-top:.3rem}.forgejo-backup-choice span{display:grid;gap:.1rem}.forgejo-backup-choice small{color:#526777}.forgejo-backup-detail{margin:.3rem 0 .7rem 1.5rem;padding:.65rem;background:#f3f7f9;border-radius:6px}.forgejo-backup-detail label{display:block;font-weight:600}.forgejo-backup-input{width:min(100%,32rem);padding:.5rem;border:1px solid #9fb1bd;border-radius:4px}.forgejo-backup-toolbar{display:flex;gap:.4rem;flex-wrap:wrap}.forgejo-backup-button{padding:.4rem .65rem;border:1px solid #9fb1bd;border-radius:4px;background:white;color:#23516c;cursor:pointer}.forgejo-backup-folders{list-style:none;padding:0;}.forgejo-backup-folders li{margin:.2rem 0}.forgejo-backup-error{color:#a02d19}.forgejo-backup-note{color:#526777}";
             return h("pkg-center-step-content", [
-                h("div", { class: "forgejo-backup" }, [
-                    h("style", css), h("p", labels.help),
+                h("div", { class: "forgejo-backup", ref: "scroller", attrs: {
+                    tabindex: "0", role: "region", "aria-label": labels.title
+                } }, [
+                    h("style", css), settings.upgrade ? null : h("p", labels.help),
                     settings.upgrade ? h("p", { class: "forgejo-backup-note" }, labels.required) : null,
                     choice("default", labels.defaults, labels.defaultsHint),
                     choice("custom", labels.custom, labels.customHint),
