@@ -489,6 +489,8 @@ PYCOMPARE
         for name in ${names}; do
             select_instance "${name}" || exit 1
             [ ! -f "${disabled}" ] || continue
+            # Keep the DSM manager and other clusters available for recovery.
+            [ ! -e "${work}/manager/migration/active" ] && [ ! -L "${work}/manager/migration/active" ] || continue
             if server_status "${data}"; then continue; fi
             if start_instance "${name}"; then
                 started="${started} ${name}"
@@ -515,6 +517,8 @@ PYCOMPARE
         for name in ${names}; do
             select_instance "${name}" || exit 3
             [ ! -f "${disabled}" ] || continue
+            # Keep the DSM manager and other clusters available for recovery.
+            [ ! -e "${work}/manager/migration/active" ] && [ ! -L "${work}/manager/migration/active" ] || continue
             server_status "${data}" || exit 3
         done ;;
 esac

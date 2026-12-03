@@ -62,7 +62,7 @@
     "items": [
       {
         "type": "combobox",
-        "desc": "By default, track the latest bundled PostgreSQL @PG_MAJOR@ release. Choose a pinned entry for an exact version. Existing clusters retain their selection.",
+        "desc": "By default, track the latest bundled PostgreSQL @PG_MAJOR@ release. Choose a pinned entry for an exact version. Existing clusters retain their selection. Pinning an exact minor skips later security and bug fixes until you update it.",
         "subitems": [
           {
             "key": "wizard_pg_runtime",
