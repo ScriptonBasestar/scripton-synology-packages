@@ -42,16 +42,21 @@ def _source_link(up: AptUpstream, entry: LockEntry) -> str:
     )
 
 
-def _apt_artifacts(pkg: Package, ch: Channel, lock: dict[str, tuple]) -> list[str]:
+def _apt_artifacts(
+    pkg: Package, ch: Channel, lock: dict[str, tuple], version: str | None = None
+) -> list[str]:
     up = pkg.upstream
+    version = version or ch.version
+    prefix = "" if version == ch.version else f"runtimes/{version}/"
     lines = [
-        "### 업스트림",
+        f"### PostgreSQL 런타임 {version}" if up.runtime_versions else "### 업스트림",
         "",
-        f"- {pkg.license} 소스 코드: {up.source(ch.version)}",
+        f"- {pkg.license} 소스 코드: {up.source(version)}",
         "- 이 SPK는 아래 Debian 패키지를 다시 포장한 것입니다. 저장소 서명(`Release.gpg`)을",
         "  고정한 키로 검증하고, 서명된 색인의 SHA-256과 일치하는 파일만 씁니다.",
         "- 동봉한 패키지는 각자의 라이선스를 따릅니다(GPL·LGPL 포함). 라이선스 전문은 SPK 안",
-        "  `usr/share/doc/<패키지>/copyright`에 있고, 대응 소스 코드는 아래 표에 있습니다.",
+        f"  `{prefix}usr/share/doc/<패키지>/copyright`에 있습니다.",
+        "  대응 소스 코드는 아래 표에 있습니다.",
     ]
     for arch in pkg.arches:
         lines += [
@@ -88,7 +93,8 @@ def _apt_artifacts(pkg: Package, ch: Channel, lock: dict[str, tuple]) -> list[st
 
 def release_notes(pkg: Package, ch: Channel, dist: Path) -> str:
     """Notes for the SPKs of ch in dist, which must all be built and locked."""
-    lock = read_lock(pkg).get(ch.version, {})
+    all_locks = read_lock(pkg)
+    lock = all_locks.get(ch.version, {})
     spks = {arch: dist / spk_filename(pkg, ch, arch) for arch in pkg.arches}
     for arch, path in spks.items():
         if not path.is_file():
@@ -120,6 +126,14 @@ def release_notes(pkg: Package, ch: Channel, dist: Path) -> str:
         lines += [f"**실장비 미검증:** {names} 파일은 실제 NAS에 설치해 확인하지 않았습니다.", ""]
     artifacts = _apt_artifacts if isinstance(pkg.upstream, AptUpstream) else _release_artifacts
     lines += artifacts(pkg, ch, lock)
+    if isinstance(pkg.upstream, AptUpstream):
+        for version in pkg.upstream.runtime_versions:
+            if version == ch.version:
+                continue
+            runtime_lock = all_locks.get(version, {})
+            if any(arch not in runtime_lock for arch in pkg.arches):
+                raise UpstreamError(f"{pkg.name}: {version} runtime is not locked for every arch")
+            lines += ["", *_apt_artifacts(pkg, ch, runtime_lock, version)]
     lines += ["", "### SPK SHA-256", "", "```"]
     lines += [f"{sha256_file(p)}  {p.name}" for p in spks.values()]
     lines += [

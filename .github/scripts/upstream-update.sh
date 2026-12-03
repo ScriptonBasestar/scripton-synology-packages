@@ -61,9 +61,9 @@ fi
 
 # A report row changes the manifest through a new release (.patch) or through
 # changed bundled packages of the same release (.drift, apt upstreams only).
-applied='select(.patch != null or (.drift | length) > 0)'
+applied='select(.patch != null or (.drift | length) > 0 or (.runtime_patches | length) > 0)'
 summary=$(jq -r "[.[] | $applied"' | "\(.package)/\(.channel) " + (if .patch then "\(.current) -> \(.patch)" else "rebuild" end)] | join(", ")' "$report")
-changes=$(jq -r "[.[] | $applied"'] | .[] | "- `\(.package)` / `\(.channel)` (`\(.id)`): " + (if .patch then "\(.current) → **\(.patch)**" else "번들 패키지 갱신\n" + ([.drift[] | "  - \(.arch) `\(.package)` \(.locked) → \(.offered)"] | join("\n")) end)' "$report")
+changes=$(jq -r "[.[] | $applied"'] | .[] | "- `\(.package)` / `\(.channel)` (`\(.id)`): " + (if .patch then "\(.current) → **\(.patch)**" else "번들 패키지 갱신\n" + ([.drift[] | "  - \(.arch) `\(.package)` \(.locked) → \(.offered)"] | join("\n")) end) + (if (.runtime_patches | length) > 0 then "\n  - 새 런타임 " + (.runtime_patches | join(", ")) else "" end)' "$report")
 
 # lock keeps existing pins, so packages with drift have to be resolved again.
 drifted=$(jq -r '[.[] | select((.drift | length) > 0) | .package] | unique | .[]' "$report")

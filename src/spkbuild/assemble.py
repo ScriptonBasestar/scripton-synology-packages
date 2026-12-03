@@ -69,6 +69,8 @@ def template_values(pkg: Package, ch: Channel, arch: str) -> dict[str, str]:
         "UPSTREAM_VERSION": ch.version,
         "SPK_VERSION": ch.spk_version,
     }
+    if isinstance(pkg.upstream, AptUpstream) and pkg.upstream.runtime_versions:
+        values["PG_RUNTIME_VERSIONS"] = " ".join(pkg.upstream.runtime_versions)
     if ch.admin_port is not None:
         values["ADMIN_PORT"] = str(ch.ports[ch.admin_port])
     values.update({f"PORT_{name.upper()}": str(port) for name, port in ch.ports.items()})
@@ -327,7 +329,7 @@ def _apt_payload(pkg: Package, up: AptUpstream, arch: str, debs: list[Path]) -> 
     # The package scripts put exactly these directories on LD_LIBRARY_PATH.
     library_dirs = {f"usr/lib/{MULTIARCH[arch]}", f"lib/{MULTIARCH[arch]}"}
     try:
-        members = read_debs(debs, up.payload)
+        members = read_debs(debs, up.payload, up.exclude_payload)
         bundled = {
             PurePosixPath(path).name
             for path in members
@@ -427,6 +429,7 @@ def build_spk(
     work_dir: Path,
     out_dir: Path,
     epoch: int,
+    runtimes: dict[str, list[Path]] | None = None,
 ) -> BuildResult:
     if arch not in pkg.arches:
         raise AssembleError(f"{pkg.name}: arch '{arch}' not in {pkg.arches}")
@@ -442,6 +445,23 @@ def build_spk(
     work.mkdir(parents=True)
 
     upstream_payload = _upstream_payload(pkg, arch, artifacts, work)
+    if runtimes:
+        if not isinstance(pkg.upstream, AptUpstream):
+            raise AssembleError("runtime bundles require apt upstream")
+        upstream_payload.append(("runtime-version", (ch.version + "\n").encode(), 0o644))
+        for version, files in sorted(runtimes.items()):
+            if version == ch.version:
+                continue
+            for path, content, mode in _apt_payload(
+                pkg, pkg.upstream.runtime(version), arch, files
+            ):
+                name = f"runtimes/{version}/{path}"
+                if isinstance(content, bytes):
+                    staged = work / "runtime-staging" / name
+                    staged.parent.mkdir(parents=True, exist_ok=True)
+                    staged.write_bytes(content)
+                    content = staged
+                upstream_payload.append((name, content, mode))
     package_tgz = work / "package.tgz"
     extract_bytes = _build_package_tgz(pkg, ch, rendered, upstream_payload, package_tgz, epoch)
     info = info_file(pkg, ch, arch, md5_file(package_tgz), -(-extract_bytes // 1024), epoch)

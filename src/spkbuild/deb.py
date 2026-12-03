@@ -66,7 +66,9 @@ def _selected(path: str, patterns: tuple[str, ...]) -> bool:
     return any(PurePosixPath(path).full_match(pattern) for pattern in patterns)
 
 
-def _read_data(deb: Path, patterns: tuple[str, ...]) -> Iterator[tuple[str, Member]]:
+def _read_data(
+    deb: Path, patterns: tuple[str, ...], exclude: tuple[str, ...]
+) -> Iterator[tuple[str, Member]]:
     package = deb.name.split("_", 1)[0]  # pool files are named <package>_<version>_<arch>.deb
     datas = [
         (name, body)
@@ -83,7 +85,7 @@ def _read_data(deb: Path, patterns: tuple[str, ...]) -> Iterator[tuple[str, Memb
                 if info.isdir():
                     continue
                 path = _member_path(info.name, deb.name)
-                if not _selected(path, patterns):
+                if not _selected(path, patterns) or _selected(path, exclude):
                     continue
                 if info.issym():
                     yield path, Member(Symlink(info.linkname), 0o777, package)
@@ -127,11 +129,13 @@ def resolve(members: dict[str, Member], directories: set[str], path: str) -> str
     return path if path in members or path in directories else None
 
 
-def read_debs(debs: list[Path], patterns: tuple[str, ...]) -> dict[str, Member]:
+def read_debs(
+    debs: list[Path], patterns: tuple[str, ...], exclude: tuple[str, ...] = ()
+) -> dict[str, Member]:
     """Merge the selected members of every .deb; reject anything unsafe to ship."""
     members: dict[str, Member] = {}
     for deb in debs:
-        for path, member in _read_data(deb, patterns):
+        for path, member in _read_data(deb, patterns, exclude):
             if path in members:
                 raise DebError(f"{path}: shipped by {members[path].package} and {member.package}")
             members[path] = member
