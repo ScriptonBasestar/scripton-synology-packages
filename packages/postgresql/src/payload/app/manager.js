@@ -175,7 +175,11 @@ function migrationPanel(card, item) {
     for (const r of runtimes) {
         const [major, minor]=r.version.split(".").map(Number);
         const [current, patch]=installed.split(".").map(Number);
-        if (major>current || (major===current && minor>patch)) target.input.add(new Option(r.version,r.version));
+        if (item.runtime_track!=="pin" && !r.latest) continue;
+        if (major>current || (major===current && minor>patch)) {
+            const policy=item.runtime_track==="pin" ? "고정" : "최신 추적";
+            target.input.add(new Option(r.version + " · " + policy,r.version));
+        }
     }
     function modes() {
         method.input.replaceChildren();
@@ -194,6 +198,7 @@ function migrationPanel(card, item) {
     }
     function paint(data) {
         job=data.job || null;
+        if (job && job.worker_alive===false && job.state==="running") job.state="interrupted";
         const states={ready:"전환 대기 · 원본과 대상이 중지됨",running:"처리 중",completed:"전환 완료",
             recovered:"원본 복구 완료",failed:"작업 실패",interrupted:"작업 중단"};
 
