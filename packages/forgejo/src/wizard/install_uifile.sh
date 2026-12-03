@@ -84,7 +84,7 @@ if builds and int(builds[-1]) >= 72806:
         "custom_render_name": "forgejo_install_location"
     }
     source = (Path(sys.argv[1]) / "backup_browser.js").read_text(encoding="utf-8")
-    options = {"key": "wizard_default_backup", "initial": "", "korean": ko}
+    options = {"key": "wizard_default_backup", "initial": "@data/backups", "korean": ko}
     pages.insert(1, {"custom_render_fn": source.replace("__BACKUP_OPTIONS__", json.dumps(options)),
                      "custom_render_name": "forgejo_backup_browser"})
 print(json.dumps(pages, ensure_ascii=True))

@@ -4,16 +4,17 @@
     "items": [
       {
         "type": "combobox",
-        "desc": "Entering a path backs up before update and saves the default. A backup is required when the Forgejo version changes. Enter @data/backups, @data/backups/daily, or an existing absolute path in another share, for example /volume1/backups/forgejo.",
+        "desc": "The default is backups in the data share. Enter @data/backups/daily for a subfolder or an existing path such as /volume1/backups/forgejo for another share. The update backs up to the selected location.",
         "subitems": [
           {
             "key": "wizard_upgrade_backup",
             "desc": "Backup folder",
             "validator": {
-              "allowBlank": true
+              "allowBlank": false
             },
             "editable": true,
-            "store": []
+            "store": [],
+            "defaultValue": "@data/backups"
           }
         ]
       },

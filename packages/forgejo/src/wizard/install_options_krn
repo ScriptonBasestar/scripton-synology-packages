@@ -60,7 +60,7 @@
       },
       {
         "type": "combobox",
-        "desc": "백업 위치는 선택 사항입니다. 데이터 공유 폴더의 backups를 쓰려면 @data/backups, 하위 폴더는 @data/backups/daily를 입력하세요. 다른 공유 폴더는 기존 절대 경로를 입력합니다. 예: /volume1/backups/forgejo.",
+        "desc": "기본 백업 위치는 데이터 공유 폴더의 backups입니다. 하위 폴더는 @data/backups/daily, 다른 공유 폴더는 /volume1/backups/forgejo처럼 입력하세요.",
         "subitems": [
           {
             "key": "wizard_default_backup",
@@ -68,8 +68,9 @@
             "editable": true,
             "store": [],
             "validator": {
-              "allowBlank": true
-            }
+              "allowBlank": false
+            },
+            "defaultValue": "@data/backups"
           }
         ]
       }

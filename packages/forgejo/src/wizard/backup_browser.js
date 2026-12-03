@@ -7,7 +7,6 @@
         help: "백업 위치를 선택하세요. 설치 중에는 경로만 저장하며, 업데이트 또는 제거에서 백업할 때 사용합니다.",
         required: "이 단계에서 선택하면 업데이트 전에 바로 백업하고 위치를 기본값으로 저장합니다. Forgejo 자체 버전이 바뀌면 백업이 필수입니다.",
         externalExists: "다른 공유 폴더의 선택 경로와 추가 하위 경로는 미리 존재해야 합니다.",
-        skip: "지금 지정하지 않기",
         defaults: "데이터 공유 폴더의 기본 백업 폴더",
         defaultsHint: "선택한 데이터 공유 폴더 아래 backups 폴더에 저장합니다.",
         custom: "데이터 공유 폴더의 백업 하위 폴더",
@@ -33,7 +32,6 @@
         help: "Choose a backup location. Installation saves the path for use by later backup operations.",
         required: "Choosing a location starts a backup before the update and saves that location as the default. A backup is required when the Forgejo upstream version changes.",
         externalExists: "The selected location and additional subfolder in another share must already exist.",
-        skip: "Do not set a location now",
         defaults: "Default backups folder in the data share",
         defaultsHint: "Use the backups folder in the selected data share.",
         custom: "Subfolder under the data share backups folder",
@@ -55,10 +53,10 @@
         invalid: "Enter relative folder names separated by /. Absolute paths and .. are not allowed.",
         missing: "Choose a folder or enter a path."
     };
-    const initial = settings.initial || "";
+    const initial = settings.initial || settings.saved || "@data/backups";
     const saved = settings.saved || initial;
     const withinData = initial === "@data/backups" || initial.startsWith("@data/backups/");
-    const initialMode = !initial ? "skip" : initial === "@data/backups" ? "default" :
+    const initialMode = initial === "@data/backups" ? "default" :
         withinData ? "custom" : "absolute";
 
     const Browser = {
@@ -99,7 +97,6 @@
                         value.split("/").every(function (part) { return part && part !== "." && part !== ".."; });
                 };
                 let valid = true;
-                if (this.mode === "skip") valid = !settings.requireBackup;
                 if (this.mode === "custom") valid = validRelative(this.relativePath);
                 if (this.mode === "external") {
                     valid = !!this.selectedExternal &&
@@ -119,6 +116,19 @@
                 if (this.mode === "absolute") path = this.absolutePath;
                 values[settings.key] = path;
                 return values;
+            },
+            selectMode: function (mode) {
+                this.mode = mode;
+                if (mode === "external" && !this.currentVirtual && !this.directories.length && !this.busy) {
+                    this.list("", "");
+                }
+                this.$nextTick(() => {
+                    const detail = this.$refs[mode + "Detail"];
+                    if (detail) detail.scrollIntoView({ block: "nearest", behavior: "smooth" });
+                    if (mode === "absolute" && this.$refs.absoluteInput) {
+                        this.$refs.absoluteInput.focus({ preventScroll: true });
+                    }
+                });
             },
             list: async function (virtualPath, realPath) {
                 this.busy = true;
@@ -183,17 +193,18 @@
             const input = function (id, value, placeholder, change) {
                 return h("input", {
                     class: "forgejo-backup-input",
+                    ref: id === "forgejo-absolute" ? "absoluteInput" : undefined,
                     attrs: { id: id, type: "text", placeholder: placeholder },
                     domProps: { value: value },
                     on: { input: function (event) { change(event.target.value); } }
                 });
             };
             const choice = function (value, name, hint) {
-                return h("label", { class: "forgejo-backup-choice", key: value }, [
+                return h("label", { class: ["forgejo-backup-choice", { active: self.mode === value }], key: value }, [
                     h("input", {
                         attrs: { type: "radio", name: "forgejo-backup-mode", value: value },
                         domProps: { checked: self.mode === value },
-                        on: { change: function () { self.mode = value; } }
+                        on: { change: function () { self.selectMode(value); } }
                     }),
                     h("span", [h("strong", name), hint ? h("small", hint) : null])
                 ]);
@@ -205,19 +216,19 @@
             };
             let extra = null;
             if (self.mode === "custom") {
-                extra = h("div", { class: "forgejo-backup-detail" }, [
+                extra = h("div", { class: "forgejo-backup-detail", ref: self.mode + "Detail" }, [
                     h("label", { attrs: { for: "forgejo-relative" } }, labels.relative),
                     input("forgejo-relative", self.relativePath, "daily", function (value) { self.relativePath = value; }),
                     relativeInvalid(self.relativePath) ? h("p", { class: "forgejo-backup-error" }, labels.invalid) : null
                 ]);
             } else if (self.mode === "absolute") {
-                extra = h("div", { class: "forgejo-backup-detail" }, [
-                    h("p", labels.externalExists),
+                extra = h("div", { class: "forgejo-backup-detail", ref: self.mode + "Detail" }, [
                     h("label", { attrs: { for: "forgejo-absolute" } }, labels.destination),
-                    input("forgejo-absolute", self.absolutePath, "/volume1/backups/forgejo", function (value) { self.absolutePath = value; })
+                    input("forgejo-absolute", self.absolutePath, "/volume1/backups/forgejo", function (value) { self.absolutePath = value; }),
+                    h("p", labels.externalExists)
                 ]);
             } else if (self.mode === "external") {
-                extra = h("div", { class: "forgejo-backup-detail" }, [
+                extra = h("div", { class: "forgejo-backup-detail", ref: self.mode + "Detail" }, [
                     h("p", labels.externalExists),
                     h("div", { class: "forgejo-backup-toolbar" }, [
                         button(labels.browse, async function () { if (await self.list("", "")) self.stack = []; }, self.busy),
@@ -235,17 +246,18 @@
                     relativeInvalid(self.externalRelative) ? h("p", { class: "forgejo-backup-error" }, labels.invalid) : null
                 ]);
             }
-            const css = ".forgejo-backup{max-width:48rem;color:#29394a;line-height:1.5}.forgejo-backup-choice{display:flex;gap:.7rem;align-items:flex-start;padding:.65rem .8rem;margin:.5rem 0;border:1px solid #cbd8e0;border-radius:6px;background:#fff;cursor:pointer}.forgejo-backup-choice input{margin-top:.35rem}.forgejo-backup-choice span{display:grid;gap:.15rem}.forgejo-backup-choice small{color:#526777}.forgejo-backup-detail{margin:.5rem 0 1rem 1.7rem;padding:.8rem;background:#f3f7f9;border-radius:6px}.forgejo-backup-detail label{display:block;font-weight:600}.forgejo-backup-input{width:min(100%,32rem);padding:.5rem;border:1px solid #9fb1bd;border-radius:4px}.forgejo-backup-toolbar{display:flex;gap:.4rem;flex-wrap:wrap}.forgejo-backup-button{padding:.4rem .65rem;border:1px solid #9fb1bd;border-radius:4px;background:white;color:#23516c;cursor:pointer}.forgejo-backup-folders{list-style:none;padding:0;max-height:12rem;overflow:auto}.forgejo-backup-folders li{margin:.2rem 0}.forgejo-backup-error{color:#a02d19}.forgejo-backup-note{color:#526777}";
+            const css = ".forgejo-backup{max-width:48rem;max-height:min(55vh,30rem);overflow-y:auto;color:#29394a;line-height:1.35;padding-right:.5rem}.forgejo-backup-choice{display:flex;gap:.55rem;align-items:flex-start;padding:.48rem .65rem;margin:.4rem 0;border:1px solid #cbd8e0;border-radius:6px;background:#fff;cursor:pointer}.forgejo-backup-choice.active{border-color:#3984ac;background:#f3f9fc}.forgejo-backup-choice input{margin-top:.3rem}.forgejo-backup-choice span{display:grid;gap:.1rem}.forgejo-backup-choice small{color:#526777}.forgejo-backup-detail{margin:.3rem 0 .7rem 1.5rem;padding:.65rem;background:#f3f7f9;border-radius:6px}.forgejo-backup-detail label{display:block;font-weight:600}.forgejo-backup-input{width:min(100%,32rem);padding:.5rem;border:1px solid #9fb1bd;border-radius:4px}.forgejo-backup-toolbar{display:flex;gap:.4rem;flex-wrap:wrap}.forgejo-backup-button{padding:.4rem .65rem;border:1px solid #9fb1bd;border-radius:4px;background:white;color:#23516c;cursor:pointer}.forgejo-backup-folders{list-style:none;padding:0;max-height:9rem;overflow:auto}.forgejo-backup-folders li{margin:.2rem 0}.forgejo-backup-error{color:#a02d19}.forgejo-backup-note{color:#526777}";
             return h("pkg-center-step-content", [
                 h("div", { class: "forgejo-backup" }, [
                     h("style", css), h("p", labels.help),
                     settings.upgrade ? h("p", { class: "forgejo-backup-note" }, labels.required) : null,
-                    choice("skip", labels.skip),
                     choice("default", labels.defaults, labels.defaultsHint),
                     choice("custom", labels.custom, labels.customHint),
+                    self.mode === "custom" ? extra : null,
                     choice("external", labels.external, labels.externalHint),
+                    self.mode === "external" ? extra : null,
                     choice("absolute", labels.absolute, labels.absoluteHint),
-                    extra,
+                    self.mode === "absolute" ? extra : null,
                     h("p", { class: "forgejo-backup-note" }, labels.permission)
                 ])
             ]);

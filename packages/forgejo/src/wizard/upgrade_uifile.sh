@@ -71,14 +71,8 @@ if builds and int(builds[-1]) >= 72806:
                    for part in item.get("subitems", []))
     ]
     source = (Path(sys.argv[1]) / "backup_browser.js").read_text(encoding="utf-8")
-    saved = field.get("defaultValue", "")
-    old_version = os.environ.get("SYNOPKG_OLD_PKGVER", "").rsplit("-", 1)[0]
-    # Packaging-only updates default to no new backup. A Forgejo version change
-    # proposes the saved location and the backend requires a completed backup.
-    initial = "" if old_version == "@UPSTREAM_VERSION@" else saved
-    options = {"key": "wizard_upgrade_backup", "initial": initial, "saved": saved,
-               "korean": ko, "upgrade": True,
-               "requireBackup": old_version != "@UPSTREAM_VERSION@"}
+    options = {"key": "wizard_upgrade_backup", "initial": field["defaultValue"],
+               "korean": ko, "upgrade": True}
     pages.append({"custom_render_fn": source.replace("__BACKUP_OPTIONS__", json.dumps(options)),
                   "custom_render_name": "forgejo_backup_browser"})
 pages[0]["items"].insert(0, {"desc": description})

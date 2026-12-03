@@ -4,16 +4,17 @@
     "items": [
       {
         "type": "combobox",
-        "desc": "위치를 입력하면 업데이트 전 백업하고 기본값으로 저장합니다. Forgejo 버전 변경에는 백업이 필수입니다. 데이터 공유 폴더의 @data/backups 또는 @data/backups/daily, 다른 공유 폴더의 기존 절대 경로를 입력하세요. 예: /volume1/backups/forgejo.",
+        "desc": "기본 백업 위치는 데이터 공유 폴더의 backups입니다. 하위 폴더는 @data/backups/daily, 다른 공유 폴더는 /volume1/backups/forgejo처럼 입력하세요. 업데이트 시 선택한 위치에 백업합니다.",
         "subitems": [
           {
             "key": "wizard_upgrade_backup",
             "desc": "백업 폴더",
             "validator": {
-              "allowBlank": true
+              "allowBlank": false
             },
             "editable": true,
-            "store": []
+            "store": [],
+            "defaultValue": "@data/backups"
           }
         ]
       },

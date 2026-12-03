@@ -60,7 +60,7 @@
       },
       {
         "type": "combobox",
-        "desc": "Backup is optional. Enter @data/backups or @data/backups/daily for a subfolder in the data share, or an existing absolute path in another share, for example /volume1/backups/forgejo.",
+        "desc": "The default is backups in the data share. Enter @data/backups/daily for a subfolder or an existing path such as /volume1/backups/forgejo for another share.",
         "subitems": [
           {
             "key": "wizard_default_backup",
@@ -68,8 +68,9 @@
             "editable": true,
             "store": [],
             "validator": {
-              "allowBlank": true
-            }
+              "allowBlank": false
+            },
+            "defaultValue": "@data/backups"
           }
         ]
       }
