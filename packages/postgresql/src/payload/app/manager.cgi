@@ -223,7 +223,7 @@ def migration(form, name):
             raise UserError("서비스 중단과 백업 경로를 확인하세요.")
         payload.update(source_version=info["runtime_version"], port=info["port"],
                        target_version=form["version"], method=form["method"],
-                       admin_password=form["admin_password"], track=form.get("track", "major"))
+                       admin_password=form["admin_password"], target_policy=form.get("track", "major"))
     if action in ("recover", "cutover"):
         if form.get("ack") != "yes":
             raise UserError("작업 대상과 서비스 전환을 확인하세요.")

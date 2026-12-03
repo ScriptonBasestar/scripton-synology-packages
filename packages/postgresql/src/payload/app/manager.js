@@ -170,7 +170,7 @@ function migrationPanel(card, item) {
     const recover=el("button","전환 전 원본 복구","btn btn-outline-secondary");
     const controls=el("div",undefined,"d-flex gap-2 flex-wrap");
     for (const button of [run,commit,recover]) {button.type="button"; controls.append(button);}
-    let job=null, timer, locked=false;
+    let job=null, timer, locked=false, active=Boolean(item.migration_active);
     const installed=item.runtime_version || "";
     for (const r of runtimes) {
         const [major, minor]=r.version.split(".").map(Number);
@@ -192,11 +192,15 @@ function migrationPanel(card, item) {
     }
     target.input.onchange=modes; modes();
     function buttons() {
-        run.disabled=locked || item.migration_active || (job && ["running","ready","interrupted"].includes(job.state)) || !target.input.value;
-        commit.disabled=locked || !job || job.state !== "ready";
-        recover.disabled=locked || !job || !["ready","interrupted","failed","recovery-required"].includes(job.state);
+        run.disabled=locked || active || !target.input.value;
+        const exposed=job && ["target-starting","completed"].includes(job.phase);
+        const available=active && job && job.state!=="running";
+        commit.textContent=exposed ? "대상 확인 및 전환 완료" : "검증한 대상으로 전환";
+        commit.disabled=locked || !available || (job.state!=="ready" && !exposed);
+        recover.disabled=locked || !available || exposed;
     }
     function paint(data) {
+        active=data.active;
         job=data.job || null;
         if (job && job.worker_alive===false && job.state==="running") job.state="interrupted";
         const states={ready:"전환 대기 · 원본과 대상이 중지됨",running:"처리 중",completed:"전환 완료",
@@ -209,7 +213,14 @@ function migrationPanel(card, item) {
     async function poll() {
         clearTimeout(timer);
         if (!d.open || !d.isConnected) return;
-        try {paint(await request({action:"migration-status",instance:item.name}));}
+        try {
+            const wasActive=active;
+            paint(await request({action:"migration-status",instance:item.name}));
+            if (wasActive && !active) {
+                message(job?.message || "버전 변경 작업이 끝났습니다.");
+                await refresh(); return;
+            }
+        }
         catch(err) {status.textContent=err.message;}
         if (d.open && d.isConnected) timer=setTimeout(poll,5000);
     }
@@ -225,13 +236,9 @@ function migrationPanel(card, item) {
             password.value=""; confirm.checked=false;
             if (minor) {await refresh();message("마이너 버전을 적용했습니다.");return;}
             message("요청을 접수했습니다. 이관 작업 상태에서 진행 결과를 확인하세요.");
-            if (action==="cutover" || action==="recover") {
-                await refresh();
-            } else {
-                await refresh();
-                const opened=document.getElementById("migration-"+item.name);
-                if (opened) opened.open=true;
-            }
+            await refresh();
+            const opened=document.getElementById("migration-"+item.name);
+            if (opened) opened.open=true;
         } catch(err) {message(err.message,true);}
         finally {locked=false;buttons();}
     }
