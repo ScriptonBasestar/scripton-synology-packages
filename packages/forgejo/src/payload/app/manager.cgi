@@ -87,7 +87,7 @@ def response(status, body, headers=()):
     print("X-Forgejo-Manager: 1")
     print("X-Content-Type-Options: nosniff")
     print(
-        "Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; "
+        "Content-Security-Policy: default-src 'none'; style-src 'self'; "
         "form-action 'self'; frame-ancestors 'self'"
     )
     for header in headers:
@@ -676,16 +676,10 @@ def page(token, message="", preview=None):
             domain_sections.append(item + "</fieldset>")
     body = """<!doctype html><html lang="ko"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Forgejo 인스턴스</title><style>
-body{font:16px system-ui,sans-serif;max-width:60rem;margin:2rem auto;padding:0 1rem;color:#172033}
-fieldset{border:1px solid #cbd5e1;border-radius:.5rem;margin:1rem 0;padding:1rem}
-label{display:block;margin:.7rem 0}
-input,select{display:block;padding:.5rem;max-width:100%;width:24rem}
-button{padding:.5rem .9rem}li{padding:.5rem}li form{display:inline;margin-left:1rem}
-</style><h1>Forgejo 인스턴스</h1>"""
+<title>Forgejo 인스턴스</title><link rel="stylesheet" href="manager.css?v=16"><h1>Forgejo 인스턴스</h1>"""
     if message:
         body += '<p role="status">' + safe(message) + "</p>"
-    body += "<ul>" + "".join(rows) + "</ul>"
+    body += '<ul class="instances">' + "".join(rows) + "</ul>"
     body += "".join(domain_sections)
     if preview:
         name, changes, config_hash, port, previous = preview
@@ -763,7 +757,7 @@ button{padding:.5rem .9rem}li{padding:.5rem}li form{display:inline;margin-left:1
         if name
     )
     body += (
-        '''<form method="post"><fieldset><legend>도메인 연결 준비 또는 변경</legend>
+        '''<div class="panels"><form method="post"><fieldset><legend>도메인 연결 준비 또는 변경</legend>
 <input type="hidden" name="token" value="'''
         + safe(token)
         + """">
@@ -791,7 +785,7 @@ button{padding:.5rem .9rem}li{padding:.5rem}li form{display:inline;margin-left:1
 <p>프록시 대상은 선택한 인스턴스의 HTTP 포트입니다.
 같은 NAS의 프록시는 127.0.0.1을 사용하고, 외부 프록시는 NAS 주소를 사용하세요.</p>
 <p>새 공개 도메인은 먼저 도메인 연결 준비에서 외부 연결을 확인하세요.</p>
-<button>변경 내용 확인</button></fieldset></form>"""
+<button>변경 내용 확인</button></fieldset></form></div>"""
     )
     body += (
         '''<form method="post"><fieldset><legend>인스턴스 추가</legend>
@@ -799,30 +793,31 @@ button{padding:.5rem .9rem}li{padding:.5rem}li form{display:inline;margin-left:1
         + safe(token)
         + """">
 <input type="hidden" name="action" value="create">
-<label>이름 <input name="instance" required pattern="[a-z][a-z0-9-]*"></label>
+<div class="fields"><label>이름 <input name="instance" required pattern="[a-z][a-z0-9-]*"></label>
 <label>HTTP 포트 <input name="http_port" type="number" min="1" max="65535" required></label>
 <label>SSH 포트 <input name="ssh_port" type="number" min="1" max="65535" required></label>
-<label>접속 방식 <select name="access_mode"><option value="lan">로컬 네트워크</option>
+</div><h2>네트워크</h2><div class="fields network"><label>접속 방식 <select name="access_mode"><option value="lan">로컬 네트워크</option>
 <option value="ddns">공개 도메인과 DDNS</option></select></label>
 <label>공개 도메인 (DDNS 선택 시) <input name="public_host"></label>
 <label>NAS의 DDNS 호스트 (DDNS 선택 시) <input name="ddns_host"></label>
-<label>데이터베이스 <select name="db_type"><option value="sqlite3">SQLite</option>
+</div><h2>데이터베이스</h2><div class="fields database"><label>종류 <select name="db_type"><option value="sqlite3">SQLite</option>
 <option value="postgres">PostgreSQL</option></select></label>
 <label>PostgreSQL 호스트 <input name="db_host" value="127.0.0.1"></label>
 <label>PostgreSQL 포트 <input name="db_port" value="5433"></label>
 <label>PostgreSQL DB 이름 <input name="db_name"></label>
 <label>PostgreSQL 사용자 <input name="db_user"></label>
 <label>PostgreSQL 비밀번호 <input name="db_password" type="password"></label>
-<label>관리자 이름 <input name="admin_user" required placeholder="siteadmin"
+</div><h2>관리자 계정</h2><div class="fields"><label>관리자 이름 <input name="admin_user" required placeholder="siteadmin"
  aria-describedby="admin-name-help" pattern='""" + safe(ADMIN_NAME_PATTERN, quote=True) + """'></label>
-<p id="admin-name-help">admin은 Forgejo의 /admin 사이트 관리 경로에 예약되어 있습니다.
+
+<label>관리자 이메일 <input name="admin_email" type="email" required></label>
+<label>관리자 비밀번호 <input name="admin_password" type="password" minlength="10" required></label>
+</div><details id="admin-name-help"><summary>관리자 이름 규칙과 예약어</summary><p>admin은 Forgejo의 /admin 사이트 관리 경로에 예약되어 있습니다.
 대소문자에 관계없이 사용할 수 없는 이름은 """ + safe(", ".join(RESERVED_NAMES)) + """입니다.
 """ + safe(", ".join("." + suffix for suffix in RESERVED_SUFFIXES)) + """로 끝나는 이름도 사용할 수 없습니다.
 영문과 숫자로 시작하고 끝나는 40자 이내 이름을 입력하세요. '.', '_', '-'는 연속해서 쓸 수 없습니다.
-입력한 계정에 관리자 권한이 부여됩니다.</p>
-<label>관리자 이메일 <input name="admin_email" type="email" required></label>
-<label>관리자 비밀번호 <input name="admin_password" type="password" minlength="10" required></label>
-<button>추가</button></fieldset></form></html>"""
+입력한 계정에 관리자 권한이 부여됩니다.</p></details>
+<button>인스턴스 추가</button></fieldset></form></html>"""
     )
     return body
 
