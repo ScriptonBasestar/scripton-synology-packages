@@ -6,3 +6,20 @@ if [ ! -x /usr/bin/python3 ]; then
     fail "DSM built-in /usr/bin/python3 is required"
     exit 1
 fi
+
+case "${wizard_share_choice:-}" in
+    create|select)
+        share_name="${wizard_share_name:-}"
+        case "${share_name}" in ''|.|..|*/*) fail "invalid shared folder name"; exit 1 ;; esac
+        found=no
+        for volume in /volume[0-9]* /volumeUSB[0-9]*; do
+            if [ -e "${volume}/${share_name}" ] || [ -L "${volume}/${share_name}" ]; then
+                found=yes
+                break
+            fi
+        done
+        case "${wizard_share_choice}:${found}" in
+            create:yes) fail "Name already exists. Choose an existing shared folder or another name."; exit 1 ;;
+            select:no) fail "Cannot find selected shared folder. Refresh the list."; exit 1 ;;
+        esac ;;
+esac
