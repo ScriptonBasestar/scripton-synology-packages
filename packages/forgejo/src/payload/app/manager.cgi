@@ -14,6 +14,7 @@ import os
 import pwd
 import re
 import secrets
+import socket
 import subprocess
 import sys
 import syslog
@@ -685,6 +686,193 @@ def render_preview(preview, token):
     return body
 
 
+def port_change_plan(original, form):
+    values = server_values(original)
+    ports = []
+    for key in ("http_port", "ssh_port"):
+        value = form.get(key, "")
+        if not re.fullmatch(r"[0-9]{1,5}", value) or not 1 <= int(value) <= 65535:
+            raise UserError("HTTP와 SSH 포트는 1~65535 사이의 정수여야 합니다.")
+        ports.append(int(value))
+    if ports[0] == ports[1]:
+        raise UserError("HTTP와 SSH에는 서로 다른 포트를 선택하세요.")
+    try:
+        old_http = int(values["HTTP_PORT"])
+        old_ssh = int(values["SSH_LISTEN_PORT"])
+        if not 1 <= old_http <= 65535 or not 1 <= old_ssh <= 65535:
+            raise ValueError("invalid configured port")
+    except (KeyError, ValueError) as error:
+        raise UserError("현재 인스턴스의 수신 포트를 확인할 수 없습니다.") from error
+    changes = {"HTTP_PORT": str(ports[0]), "SSH_LISTEN_PORT": str(ports[1])}
+    if values.get("SSH_PORT", "").isdigit() and int(values["SSH_PORT"]) == old_ssh:
+        changes["SSH_PORT"] = str(ports[1])
+    root_url = values.get("ROOT_URL", "")
+    try:
+        parsed = urllib.parse.urlsplit(root_url)
+        host = parsed.hostname or ""
+        try:
+            address = ipaddress.ip_address(host)
+            local = address.is_private or address.is_loopback or address.is_link_local
+        except ValueError:
+            local = host.lower().endswith((".local", ".internal", ".localhost", ".home.arpa"))
+            local = local or host.lower() == "localhost"
+        if (local and parsed.scheme == "http" and parsed.port == old_http
+                and values.get("HTTP_ADDR") == "0.0.0.0"
+                and parsed.username is None and parsed.password is None):
+            netloc = ("[" + host + "]" if ":" in host else host) + ":" + str(ports[0])
+            changes["ROOT_URL"] = urllib.parse.urlunsplit(parsed._replace(netloc=netloc))
+    except ValueError as error:
+        raise UserError("현재 ROOT_URL의 포트를 확인할 수 없습니다.") from error
+    return changes, old_http, old_ssh
+
+
+def reserve_port_check(share, name, ports):
+    root = os.path.join(share, "instances")
+    configs = [("primary", instance_config(share, "primary"))]
+    if os.path.islink(root):
+        raise UserError("인스턴스 폴더가 심볼릭 링크입니다.")
+    if os.path.exists(root):
+        if not os.path.isdir(root):
+            raise UserError("인스턴스 폴더를 확인할 수 없습니다.")
+        for entry in os.scandir(root):
+            marker = os.path.join(entry.path, ".registered")
+            if entry.is_symlink() or not entry.is_dir(follow_symlinks=False):
+                continue
+            if os.path.islink(marker) or not os.path.isfile(marker):
+                continue
+            configs.append((entry.name, instance_config(share, entry.name)))
+    for other, config in configs:
+        if other == name:
+            continue
+        try:
+            with open(config, encoding="utf-8", newline="") as stream:
+                values = server_values(stream.read())
+            used = [int(values[key]) for key in ("HTTP_PORT", "SSH_LISTEN_PORT")]
+            if any(not 1 <= value <= 65535 for value in used):
+                raise ValueError("invalid port")
+        except (OSError, KeyError, ValueError) as error:
+            raise UserError("다른 인스턴스의 포트 설정을 확인할 수 없습니다.") from error
+        for port in ports:
+            if port in used:
+                raise UserError("포트 " + str(port) + "은 다른 인스턴스에서 예약되어 있습니다.")
+
+
+def probe_ports(ports):
+    with contextlib.ExitStack() as stack:
+        for port in ports:
+            sock = stack.enter_context(socket.socket(socket.AF_INET, socket.SOCK_STREAM))
+            try:
+                sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                sock.bind(("0.0.0.0", port))
+                sock.listen(1)
+            except OSError as error:
+                raise UserError("포트 " + str(port) + "를 사용할 수 없습니다. 다른 포트를 선택하세요.") from error
+
+
+def apply_ports(form):
+    name = form.get("instance", "")
+    share, path = config_path(name)
+    lock_fd = os.open(os.path.join(share, ".forgejo-instances.lock"), os.O_CREAT | os.O_RDWR, 0o600)
+    try:
+        fcntl.flock(lock_fd, fcntl.LOCK_EX)
+        if lock_fd != 9:
+            os.dup2(lock_fd, 9)
+            os.close(lock_fd)
+            lock_fd = 9
+        if name != "primary":
+            marker = os.path.join(work_path(path), ".registered")
+            if os.path.islink(marker) or not os.path.isfile(marker):
+                raise UserError("인스턴스를 찾을 수 없습니다.")
+        with open(path, encoding="utf-8", newline="") as stream:
+            original = stream.read()
+        if not hmac.compare_digest(hashlib.sha256(original.encode()).hexdigest(),
+                                   form.get("config_hash", "")):
+            raise UserError("설정이 변경됐습니다. 포트 변경을 다시 검토하세요.")
+        changes, old_http, old_ssh = port_change_plan(original, form)
+        ports = [int(changes["HTTP_PORT"]), int(changes["SSH_LISTEN_PORT"])]
+        if ports == [old_http, old_ssh]:
+            return
+        reserve_port_check(share, name, ports)
+        updated = update_server(original, changes)
+        if updated == original:
+            return
+        env = {"INSTANCE_LOCK_HELD": "1"}
+        status = subprocess.run(
+            [CONTROL, "status", name],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            env={"PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "HOME": ROOT + "/var", **env},
+            pass_fds=(lock_fd,), check=False, timeout=30,
+        )
+        if status.returncode not in (0, 3):
+            raise UserError("인스턴스 상태를 확인할 수 없습니다.", "500 Internal Server Error")
+        running = status.returncode == 0
+        probe_ports([port for port in ports if not running or port not in (old_http, old_ssh)])
+        if running:
+            run_control(["volatile-stop", name], env, (lock_fd,))
+        try:
+            probe_ports(ports)
+            atomic_config(path, updated)
+            if running:
+                run_control(["volatile-start", name], env, (lock_fd,))
+        except (OSError, UserError, subprocess.SubprocessError) as error:
+            try:
+                if running:
+                    run_control(["volatile-stop", name], env, (lock_fd,))
+                atomic_config(path, original)
+                if running:
+                    run_control(["volatile-start", name], env, (lock_fd,))
+            except (OSError, UserError, subprocess.SubprocessError) as rollback_error:
+                raise UserError("설정 또는 이전 인스턴스 실행 상태를 복원하지 못했습니다.",
+                                "500 Internal Server Error") from rollback_error
+            raise UserError("포트 변경에 실패해 기존 설정을 복원했습니다. " + str(error),
+                            "500 Internal Server Error") from error
+    finally:
+        os.close(lock_fd)
+
+
+def render_port_controls(name, token, values, port_preview):
+    safe = html.escape
+    active = port_preview if port_preview and port_preview[0] == name else None
+    http_port = active[1]["HTTP_PORT"] if active else values.get("HTTP_PORT", "")
+    ssh_port = active[1]["SSH_LISTEN_PORT"] if active else values.get("SSH_LISTEN_PORT", "")
+    opened = " open" if active else ""
+    common = ('<input type="hidden" name="token" value="' + safe(token, quote=True)
+              + '"><input type="hidden" name="instance" value="' + safe(name, quote=True) + '">')
+    body = (
+        '<details class="instance-ports-settings"' + opened + '><summary>HTTP·SSH 포트</summary>'
+        '<fieldset><form method="post">' + common
+        + '<input type="hidden" name="action" value="port-preview">'
+        '<div class="fields"><label>HTTP 수신 포트 <input name="http_port" type="number" '
+        'min="1" max="65535" required value="' + safe(http_port, quote=True) + '"></label>'
+        '<label>SSH 수신 포트 <input name="ssh_port" type="number" min="1" max="65535" '
+        'required value="' + safe(ssh_port, quote=True) + '"></label></div>'
+        '<button>변경 내용 확인</button></form></fieldset>'
+    )
+    if active:
+        _, changes, digest, previous = active
+        body += '<fieldset><legend>포트 변경 확인</legend><ul>'
+        for key, value in changes.items():
+            body += ('<li>' + safe(key) + ': ' + safe(previous.get(key, "(기본값)"))
+                     + ' → ' + safe(value) + '</li>')
+        if "ROOT_URL" not in changes:
+            body += ("<li>유지할 접속 URL: " + safe(previous.get("ROOT_URL", "(기본값)"))
+                     + " · 접속 주소도 바뀌면 ‘외부 주소와 프록시’에서 수정하세요.</li>")
+        if "SSH_PORT" not in changes:
+            body += "<li>유지할 공개 SSH 포트: " + safe(previous.get("SSH_PORT", "(기본값)")) + "</li>"
+        body += (
+            '</ul><p>적용하면 실행 중인 인스턴스는 재시작하고 중지된 인스턴스는 중지 상태를 유지합니다.</p>'
+            '<p>DSM 방화벽과 역방향 프록시의 대상 포트를 확인하세요. '
+            'DDNS 연결은 포트를 바꾼 뒤 다시 확인해야 합니다.</p>'
+            '<form method="post">' + common
+            + '<input type="hidden" name="action" value="port-apply">'
+            '<input type="hidden" name="http_port" value="' + safe(http_port, quote=True) + '">'
+            '<input type="hidden" name="ssh_port" value="' + safe(ssh_port, quote=True) + '">'
+            '<input type="hidden" name="config_hash" value="' + safe(digest, quote=True) + '">'
+            '<button>포트 적용</button></form></fieldset>'
+        )
+    return body + '</details>'
+
+
 def listening_ports():
     ports = set()
     complete = True
@@ -731,7 +919,7 @@ def port_inventory(reservations):
     )
 
 
-def page(token, message="", preview=None, focus=None):
+def page(token, message="", preview=None, focus=None, lifecycle_result=None, port_preview=None):
     safe = html.escape
     result = run_control(["list"])
     share = shared_folder()
@@ -750,15 +938,18 @@ def page(token, message="", preview=None, focus=None):
     with open(ROOT + "/target/share/manager-domain.tmpl", encoding="utf-8") as stream:
         domain_template = Template(stream.read())
     for name in names:
-        status = subprocess.run(
-            [CONTROL, "status", name],
-            env={"PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "HOME": ROOT + "/var"},
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            timeout=30,
-            check=False,
-        )
-        state = {0: "실행 중", 3: "중지됨"}.get(status.returncode, "상태 확인 실패")
+        try:
+            status_code = subprocess.run(
+                [CONTROL, "status", name],
+                env={"PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "HOME": ROOT + "/var"},
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=30,
+                check=False,
+            ).returncode
+        except (OSError, subprocess.SubprocessError):
+            status_code = -1
+        state = {0: "실행 중", 3: "중지됨"}.get(status_code, "상태 확인 실패")
         config = instance_config(share, name)
         domain = states[name]
         with open(config, encoding="utf-8", newline="") as stream:
@@ -794,9 +985,10 @@ def page(token, message="", preview=None, focus=None):
             + '" target="_blank" rel="noopener noreferrer">' + safe(root_url) + "</a>"
             if valid_url else safe(root_url or "주소 확인 필요")
         )
-        badge = {0: "bg-success-lt", 3: "bg-secondary-lt"}.get(status.returncode, "bg-warning-lt")
+        badge = {0: "bg-success-lt", 3: "bg-secondary-lt"}.get(status_code, "bg-warning-lt")
         row = (
-            "<li><div class=\"instance-heading\"><strong>"
+            '<li data-instance="' + safe(name, quote=True)
+            + '"><div class="instance-heading"><strong>'
             + safe(name)
             + '</strong><span class="badge ' + badge + '">'
             + safe(state)
@@ -809,8 +1001,12 @@ def page(token, message="", preview=None, focus=None):
             + '<input type="hidden" name="instance" value="'
             + safe(name)
             + '">'
-            + '<button class="btn btn-primary btn-sm" name="action" value="start">시작</button> '
-            '<button class="btn btn-outline-secondary btn-sm" name="action" value="stop">중지</button></form></div>'
+            + '<button class="btn btn-primary btn-sm" name="action" value="start"'
+            + ("" if status_code == 3 else " disabled")
+            + '>시작</button> '
+            + '<button class="btn btn-outline-secondary btn-sm" name="action" value="stop"'
+            + ("" if status_code == 0 else " disabled")
+            + '>중지</button></form></div>'
             + domain_form
         )
         if domain.get("mode") == "ddns":
@@ -937,7 +1133,9 @@ def page(token, message="", preview=None, focus=None):
         )
         if active_preview:
             row += render_preview(active_preview, token)
-        row += '</details><details class="instance-admin"><summary>관리자 계정</summary>'
+        row += '</details>'
+        row += render_port_controls(name, token, server, port_preview)
+        row += '<details class="instance-admin"><summary>관리자 계정</summary>'
         row += admin_controls(name, token, config, work_path(config))
         row += '</details></li>'
         rows.append(row)
@@ -945,7 +1143,15 @@ def page(token, message="", preview=None, focus=None):
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Forgejo 인스턴스</title><link rel="stylesheet" href="manager.css?v=@SPK_VERSION@"><h1>Forgejo 인스턴스</h1>"""
     if message:
-        body += '<p role="status">' + safe(message) + "</p>"
+        result_attr = (' data-lifecycle-result="' + lifecycle_result + '"') if lifecycle_result else ""
+        body += '<p role="status"' + result_attr + '>' + safe(message) + "</p>"
+    body += (
+        '<div class="instance-toolbar" aria-label="인스턴스 상세 보기">'
+        '<button type="button" class="btn btn-outline-secondary btn-sm" data-expand-instances="open">'
+        '모두 펼치기</button>'
+        '<button type="button" class="btn btn-outline-secondary btn-sm" data-expand-instances="close">'
+        '모두 접기</button></div>'
+    )
     body += '<ul class="instances">' + "".join(rows) + "</ul>"
     body += (
         '''<details class="create-instance"><summary class="btn btn-primary">인스턴스 추가</summary>
@@ -1012,7 +1218,9 @@ def main():
     session = session_value(cookies)
     method = os.environ.get("REQUEST_METHOD", "")
     message = ""
+    lifecycle_result = None
     preview = None
+    port_preview = None
     focus = None
     origin = request_origin()
     if method == "POST":
@@ -1032,8 +1240,32 @@ def main():
             return
         name = form.get("instance", "")
         if action in ("start", "stop"):
-            run_control([action, name])
-            message = "요청을 완료했습니다."
+            failure = ""
+            try:
+                run_control([action, name])
+            except UserError as error:
+                failure = str(error)
+            except (OSError, subprocess.SubprocessError):
+                failure = "명령을 완료하지 못했습니다."
+            try:
+                status = subprocess.run(
+                    [CONTROL, "status", name],
+                    env={"PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "HOME": ROOT + "/var"},
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                    timeout=30, check=False,
+                ).returncode
+            except (OSError, subprocess.SubprocessError):
+                status = -1
+            current = {0: "실행 중", 3: "중지됨"}.get(status, "상태 확인 실패")
+            requested = 0 if action == "start" else 3
+            if failure or status != requested:
+                lifecycle_result = "error"
+                message = name + " 인스턴스 요청 실패. 현재 상태: " + current
+                if failure:
+                    message += ". " + failure
+            else:
+                lifecycle_result = "success"
+                message = name + " 인스턴스 " + ("시작" if action == "start" else "중지") + " 완료. 현재 상태: " + current
         elif action in ("domain-configure", "domain-dns", "domain-challenge", "domain-confirm"):
             try:
                 message = domain_action(action, name, form)
@@ -1100,6 +1332,18 @@ def main():
             if not port.isdecimal() or not 1 <= int(port) <= 65535:
                 raise UserError("인스턴스 HTTP 포트를 확인할 수 없습니다.")
             preview = (name, changes, hashlib.sha256(current.encode()).hexdigest(), port, previous)
+        elif action == "port-preview":
+            _, path = config_path(name)
+            with open(path, encoding="utf-8", newline="") as stream:
+                current = stream.read()
+            changes, old_http, old_ssh = port_change_plan(current, form)
+            if (int(changes["HTTP_PORT"]), int(changes["SSH_LISTEN_PORT"])) == (old_http, old_ssh):
+                raise UserError("현재 포트와 같습니다. 변경할 HTTP 또는 SSH 수신 포트를 입력하세요.")
+            previous = server_values(current)
+            port_preview = (name, changes, hashlib.sha256(current.encode()).hexdigest(), previous)
+        elif action == "port-apply":
+            apply_ports(form)
+            message = "포트를 변경했습니다. 방화벽과 프록시 설정을 확인하세요."
         elif action == "apply":
             apply_settings(form)
             message = "설정을 적용했습니다."
@@ -1118,7 +1362,9 @@ def main():
     )
     if origin.startswith("https://"):
         cookie += "; Secure"
-    response("200 OK", page(token, message, preview, focus), ["Set-Cookie: " + cookie])
+    response("200 OK", page(token, message, preview, focus,
+                            lifecycle_result=lifecycle_result, port_preview=port_preview),
+             ["Set-Cookie: " + cookie])
 
 
 try:

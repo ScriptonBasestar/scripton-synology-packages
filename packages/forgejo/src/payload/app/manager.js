@@ -2,6 +2,46 @@
 
 const manager = document.getElementById("manager");
 const notice = document.getElementById("notice");
+const lifecycleToast = document.getElementById("lifecycle-toast");
+const lifecycleMessage = document.getElementById("lifecycle-message");
+document.getElementById("lifecycle-dismiss").addEventListener("click", () => {
+    lifecycleToast.hidden = true;
+});
+
+function showLifecycle(message, state) {
+    lifecycleMessage.textContent = message;
+    lifecycleToast.dataset.state = state;
+    lifecycleToast.hidden = false;
+}
+
+function expandedInstances() {
+    const result = new Map();
+    for (const row of manager.querySelectorAll(".instances > li[data-instance]")) {
+        const details = new Map();
+        for (const item of row.querySelectorAll(":scope > details")) {
+            details.set(item.className, item.open);
+        }
+        result.set(row.dataset.instance, details);
+    }
+    return result;
+}
+
+function restoreExpandedInstances(saved) {
+    for (const row of manager.querySelectorAll(".instances > li[data-instance]")) {
+        const details = saved.get(row.dataset.instance);
+        if (!details) continue;
+        for (const item of row.querySelectorAll(":scope > details")) {
+            if (details.has(item.className)) item.open = details.get(item.className);
+        }
+    }
+}
+
+manager.addEventListener("click", event => {
+    const control = event.target.closest("[data-expand-instances]");
+    if (!control) return;
+    const open = control.dataset.expandInstances === "open";
+    for (const detail of manager.querySelectorAll(".instances > li > details")) detail.open = open;
+});
 const options = {referrerPolicy: "same-origin", credentials: "same-origin", mode: "same-origin", redirect: "error", cache: "no-store"};
 
 let sessionToken;
@@ -40,7 +80,7 @@ async function fetchManager(body) {
     return page;
 }
 
-async function requestManager(body) {
+async function requestManager(body, savedDetails) {
     if (body) {
         const check = new URLSearchParams({action: "check-write", token: body.get("token")});
         try {
@@ -51,8 +91,13 @@ async function requestManager(body) {
         }
     }
     const page = await fetchManager(body);
+    const result = page.querySelector("[data-lifecycle-result]");
+    const lifecycle = result ? {message: result.textContent, state: result.dataset.lifecycleResult} : null;
+    if (result) result.remove();
     notice.hidden = true;
     manager.replaceChildren(...page.body.childNodes);
+    if (savedDetails) restoreExpandedInstances(savedDetails);
+    if (lifecycle) showLifecycle(lifecycle.message, lifecycle.state);
 }
 
 function report(error) {
@@ -92,11 +137,21 @@ manager.addEventListener("submit", async event => {
     const button = event.submitter;
     if (button && button.name) data.append(button.name, button.value);
     const form = event.target;
-    const creating = data.get("action") === "create";
+    const action = data.get("action");
+    const creating = action === "create";
+    const lifecycle = action === "start" || action === "stop";
+    const savedDetails = lifecycle ? expandedInstances() : null;
     const progress = creating && form.querySelector(".create-progress");
     const fields = creating && form.querySelector("fieldset");
     submitting = true;
     try {
+        if (lifecycle) {
+            notice.hidden = true;
+            for (const control of form.querySelectorAll("button")) control.disabled = true;
+            if (button) button.setAttribute("aria-busy", "true");
+            showLifecycle(data.get("instance") + " 인스턴스를 " +
+                (action === "start" ? "시작" : "중지") + "하는 중입니다…", "pending");
+        }
         if (creating) {
             notice.hidden = true;
             fields.disabled = true;
@@ -104,7 +159,7 @@ manager.addEventListener("submit", async event => {
             progress.hidden = false;
             progress.textContent = data.get("instance") + " 인스턴스를 추가하는 중입니다…";
         }
-        await requestManager(data);
+        await requestManager(data, savedDetails);
         if (creating) {
             const status = manager.querySelector('[role="status"]');
             if (status) {
@@ -113,7 +168,19 @@ manager.addEventListener("submit", async event => {
             }
         }
     } catch (error) {
-        report(error);
+        if (lifecycle) {
+            try {
+                await requestManager(null, savedDetails);
+                showLifecycle("요청을 완료하지 못했습니다. 목록의 현재 상태를 확인하세요. " + error.message, "error");
+            } catch (refreshError) {
+                // A response may have rotated the form cookie before the view was lost.
+                // Disable stale controls until a full reload obtains a fresh token and state.
+                for (const control of manager.querySelectorAll("form button")) control.disabled = true;
+                showLifecycle("현재 상태를 다시 확인하지 못했습니다. DSM 연결을 확인한 뒤 화면을 새로고침하세요.", "error");
+            }
+        } else {
+            report(error);
+        }
     } finally {
         if (creating && form.isConnected) {
             fields.disabled = false;
