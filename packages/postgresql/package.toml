@@ -155,9 +155,9 @@ libpq5 = ["pgdg"]
 id = "scripton-postgresql-18"
 displayname = "PostgreSQL 18"
 version = "18.7"
-revision = 1
+revision = 2
 # A new major is a separate package: its data directory is not compatible.
 track = "major"
-changelog = "PostgreSQL 18.7."
+changelog = "인스턴스 설치 마법사와 DSM 데이터베이스 관리 화면을 추가했습니다."
 ports = { postgres = 5433 }
 vars = { PG_MAJOR = "18" }

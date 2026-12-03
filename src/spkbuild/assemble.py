@@ -242,14 +242,15 @@ def info_file(
         ("ctl_stop", "yes"),
         ("thirdparty", "yes"),
     ]
-    if ch.admin_port is not None:
+    custom_ui = (pkg.src_dir / "payload" / _DSM_UI_DIR / "config").is_file()
+    if ch.admin_port is not None or custom_ui:
         fields += [
             ("dsmuidir", _DSM_UI_DIR),
             ("dsmappname", f"com.scripton.packages.{ch.id}"),
         ]
         # Forgejo's DSM application launches the configured instance URL. A
         # fixed INFO adminport would reject a wizard-selected alternative.
-        if pkg.name != "forgejo":
+        if ch.admin_port is not None and not custom_ui:
             fields.extend(
                 [
                     ("adminport", str(ch.ports[ch.admin_port])),
