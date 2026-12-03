@@ -1,7 +1,8 @@
 "use strict";
 
 const manager = document.getElementById("manager");
-const options = {credentials: "same-origin", mode: "same-origin", redirect: "error", cache: "no-store"};
+const notice = document.getElementById("notice");
+const options = {referrerPolicy: "same-origin", credentials: "same-origin", mode: "same-origin", redirect: "error", cache: "no-store"};
 
 async function requestManager(body) {
     // Resolve the token from the current DSM origin only. Never persist it or add it to a browser URL.
@@ -14,20 +15,27 @@ async function requestManager(body) {
     const reply = await fetch("manager.cgi", {
         ...options,
         method: body ? "POST" : "GET",
-        headers: {"X-Syno-Token": session.SynoToken},
+        headers: {"X-Syno-Token": session.SynoToken, "X-Forgejo-View": "manager"},
         body
     });
     if (reply.headers.get("X-Forgejo-Manager") !== "1") {
-        throw new Error("DSM이 관리자 요청에 HTTP " + reply.status + " 응답을 반환했습니다.");
+        throw new Error("DSM이 HTTP " + reply.status + " 응답을 반환했습니다. 처리 여부를 확인하려면 다시 제출하기 전에 목록을 새로고침하세요.");
     }
     const page = new DOMParser().parseFromString(await reply.text(), "text/html");
+    if (!reply.ok || reply.headers.get("X-Forgejo-Error")) {
+        throw new Error(page.querySelector("p")?.textContent || "요청을 처리할 수 없습니다.");
+    }
+    notice.hidden = true;
     const style = page.querySelector("style");
     manager.replaceChildren(...page.body.childNodes);
     if (style) manager.prepend(style);
 }
 
 function report(error) {
-    manager.textContent = error.message || "DSM 관리자 요청을 완료하지 못했습니다.";
+    if (!manager.querySelector("form")) manager.textContent = "";
+    notice.hidden = false;
+    notice.textContent = error.message || "DSM 관리자 요청을 완료하지 못했습니다.";
+    notice.scrollIntoView({block: "nearest"});
 }
 
 let submitting = false;

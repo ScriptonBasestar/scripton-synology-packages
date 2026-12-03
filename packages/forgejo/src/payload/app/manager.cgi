@@ -75,7 +75,13 @@ def shared_folder():
 
 def response(status, body, headers=()):
     diagnostic("stage=response status=" + status.split()[0])
-    print("Status: " + status)
+    # DSM replaces HTTP error bodies. For the same-origin JS client, send a
+    # successfully delivered error view; the rejected operation never runs.
+    if status[0] in "45" and os.environ.get("HTTP_X_FORGEJO_VIEW") == "manager":
+        print("Status: 200 OK")
+        print("X-Forgejo-Error: " + status.split()[0])
+    else:
+        print("Status: " + status)
     print("Content-Type: text/html; charset=utf-8")
     print("Cache-Control: no-store")
     print("X-Forgejo-Manager: 1")
