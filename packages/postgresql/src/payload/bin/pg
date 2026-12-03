@@ -29,7 +29,11 @@ if [ ! -x "${program}" ]; then
     echo "error: PostgreSQL runtime ${version} does not contain $1" >&2
     exit 2
 fi
+tool=$1
 shift
+if [ "${tool}" = initdb ]; then
+    set -- -L "${runtime}/usr/share/postgresql/${major}" "$@"
+fi
 LD_LIBRARY_PATH="${runtime}/usr/lib/@MULTIARCH@:${runtime}/lib/@MULTIARCH@"
 export LD_LIBRARY_PATH
 exec "${program}" "$@"

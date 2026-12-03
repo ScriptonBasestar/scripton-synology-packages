@@ -4,7 +4,7 @@
     "items": [
       {
         "type": "combobox",
-        "desc": "기존 클러스터를 재사용하거나 비어 있는 위치에 새로 설치합니다. 기존 데이터나 설정은 덮어쓰지 않습니다.",
+        "desc": "기본 인스턴스(primary)는 PostgreSQL 서버 하나이며 여러 데이터베이스를 담을 수 있습니다. 자동 설치는 선택한 폴더의 기존 데이터를 사용하고, 데이터가 없으면 서버를 초기화합니다.",
         "subitems": [
           {
             "key": "wizard_install_mode",
@@ -14,15 +14,15 @@
             "store": [
               [
                 "auto",
-                "기존 클러스터 자동 재사용"
+                "자동 설치 (권장)"
               ],
               [
                 "reuse",
-                "기존 클러스터 재사용"
+                "기존 서버 데이터 사용"
               ],
               [
                 "fresh",
-                "새 클러스터 설치"
+                "새 서버 설치"
               ]
             ],
             "validator": {
@@ -33,12 +33,12 @@
       },
       {
         "type": "textfield",
-        "desc": "@DISPLAYNAME@ 데이터베이스 클러스터와 로그를 저장할 공유 폴더입니다. 없으면 패키지가 설치되는 볼륨에 생성됩니다.",
+        "desc": "서버 데이터와 로그를 저장할 전용 공유 폴더입니다. 없으면 설치 볼륨에 생성합니다. 이전 설치를 재사용하려면 기존 공유 폴더 이름(예: scripton-postgresql-18)을 입력하세요.",
         "subitems": [
           {
             "key": "wizard_share_name",
             "desc": "공유 폴더",
-            "defaultValue": "@PKG_ID@",
+            "defaultValue": "scripton-postgresql",
             "validator": {
               "allowBlank": false,
               "regex": {
@@ -100,7 +100,7 @@
       },
       {
         "type": "password",
-        "desc": "새 클러스터의 postgres 슈퍼유저 비밀번호를 입력하세요. 12자 이상이며 기존 클러스터를 재사용할 때는 비워 둡니다.",
+        "desc": "새 서버의 postgres 관리자 비밀번호를 입력하세요(12자 이상). 기존 서버 데이터를 사용할 때는 비워 두세요.",
         "subitems": [
           {
             "key": "wizard_pg_password",
@@ -122,46 +122,9 @@
       },
       {
         "desc": "서버는 NAS 내부에서만 접속할 수 있습니다. 새 설치는 지정한 포트를 사용하고 기존 설치는 설정된 포트를 유지합니다."
-      }
-    ]
-  },
-  {
-    "step_title": "@DISPLAYNAME@ 애플리케이션 계정",
-    "items": [
-      {
-        "desc": "선택 사항입니다. 새 클러스터에서 함께 만들려면 사용자, 데이터베이스 이름과 비밀번호를 모두 입력하세요. 기존 클러스터를 재사용하면 입력값을 무시합니다."
       },
       {
-        "type": "textfield",
-        "subitems": [
-          {
-            "key": "wizard_pg_app_role",
-            "desc": "사용자 이름",
-            "validator": {
-              "allowBlank": true
-            }
-          },
-          {
-            "key": "wizard_pg_app_database",
-            "desc": "데이터베이스 이름",
-            "validator": {
-              "allowBlank": true
-            }
-          }
-        ]
-      },
-      {
-        "type": "password",
-        "subitems": [
-          {
-            "key": "wizard_pg_app_password",
-            "desc": "비밀번호 (12자 이상)",
-            "validator": {
-              "allowBlank": true,
-              "minLength": 12
-            }
-          }
-        ]
+        "desc": "설치 후 PostgreSQL Manager → primary → 계정 및 데이터베이스 관리 → 앱 로그인과 소유 DB 생성에서 앱용 계정과 데이터베이스를 만드세요."
       }
     ]
   }

@@ -263,10 +263,12 @@ PYCHECK
         unset PG_ADMIN_PASSWORD PG_APP_PASSWORD wizard_pg_password wizard_pg_password_confirm wizard_pg_app_password
         exec "${PG}" initdb -D "${stage}/data" -U postgres \
             --pwfile=/dev/stdin "$@"
-    ); then
-        fail "initdb failed; partial data retained at ${stage}"
+    ) >"${stage}/initdb.log" 2>&1; then
+        reason=$(awk '/[Ee][Rr][Rr][Oo][Rr]:|FATAL:|cannot|not found|Permission denied/ { if (!first) first=$0 } NF { last=$0 } END { print substr(first ? first : last, 1, 320) }' "${stage}/initdb.log")
+        fail "PostgreSQL ${selected_runtime} initdb failed: ${reason:-no diagnostic output}; log: ${stage}/initdb.log"
         return 1
     fi
+    rm "${stage}/initdb.log" || return 1
     data_mode=$(stat -c %a "${stage}/data") || { fail "cannot inspect cluster permissions"; return 1; }
     [ "${data_mode}" = 700 ] || { fail "cluster directory is not private: ${stage}/data"; return 1; }
     mkdir "${stage}/data/conf.d" || return 1

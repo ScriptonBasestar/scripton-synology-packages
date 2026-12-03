@@ -173,9 +173,9 @@ libpq5 = ["pgdg"]
 id = "scripton-postgresql-18"
 displayname = "PostgreSQL"
 version = "18.7"
-revision = 3
+revision = 4
 # The channel version follows the default 18 runtime; other major versions are bundled.
 track = "major"
-changelog = "PostgreSQL 15–19 런타임과 인스턴스별 버전 선택을 추가했습니다."
+changelog = "버전 공통 데이터 폴더, 설치 후 앱 DB 생성 안내와 초기화 오류 진단을 추가했습니다."
 ports = { postgres = 5433 }
 vars = { PG_MAJOR = "18" }

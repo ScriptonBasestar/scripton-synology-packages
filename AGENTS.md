@@ -21,7 +21,7 @@ Human docs are Korean (`README.md`, `docs/`); agent-facing text is English.
 - The manifest is `schema = 1`; the lock file is schema 2.
 - apt packages list every `.deb` explicitly (no `Depends:` chasing); the build's ELF gate reports missing libraries. `libpq5` comes from PGDG `main`, which carries the newest major's libpq. Use `ALLOW_DOWNGRADE=1` only for a deliberate downgrade, never to silence a stale-repository error.
 - Package scripts are POSIX `sh` (DSM busybox/ash), run as the package user, and must fail visibly with a clear message.
-- Data belongs in the wizard-selected shared folder, one per package, defaulting to the package id (`@PKG_ID@`); never share one folder across packages. `var/` holds only pid and console log. Never overwrite existing configuration or data (`app.ini`, a PostgreSQL cluster and its `conf.d`).
+- Data belongs in the wizard-selected shared folder, one per package, defaulting to `scripton-postgresql` for PostgreSQL and the package ID for Forgejo; never share one folder across packages. `var/` holds only pid and console log. Never overwrite existing configuration or data (`app.ini`, a PostgreSQL cluster and its `conf.d`).
 - Never ship an unlocked web installer (`INSTALL_LOCK = false`) or `port_forward="yes"`; first-install secrets and the admin account are created by `postinst`.
 - Package ids and ports must stay unique across the repository (`make validate` enforces it).
 - Bump `revision` for packaging-only changes, including changed bundled `.deb`s; reset it to 1 when the upstream `version` changes. Released tags are never rebuilt, so an unbumped packaging change never ships.

@@ -4,7 +4,7 @@
     "items": [
       {
         "type": "combobox",
-        "desc": "Reuse an existing cluster or create a new one in an unused location.",
+        "desc": "The primary instance is one PostgreSQL server that can host multiple databases. Automatic setup uses existing data in the selected folder or initializes a new server when no data is present.",
         "subitems": [
           {
             "key": "wizard_install_mode",
@@ -14,15 +14,15 @@
             "store": [
               [
                 "auto",
-                "Reuse existing cluster if present"
+                "Automatic setup (recommended)"
               ],
               [
                 "reuse",
-                "Reuse existing cluster"
+                "Use existing server data"
               ],
               [
                 "fresh",
-                "Create a new cluster"
+                "Set up a new server"
               ]
             ],
             "validator": {
@@ -33,12 +33,12 @@
       },
       {
         "type": "textfield",
-        "desc": "Shared folder that stores the @DISPLAYNAME@ database cluster and its logs. It is created on the package volume if it does not exist.",
+        "desc": "Dedicated shared folder for server data and logs. DSM creates it on the installation volume if needed. To reuse an installation, enter its original shared folder name (for example, scripton-postgresql-18).",
         "subitems": [
           {
             "key": "wizard_share_name",
             "desc": "Shared folder",
-            "defaultValue": "@PKG_ID@",
+            "defaultValue": "scripton-postgresql",
             "validator": {
               "allowBlank": false,
               "regex": {
@@ -100,7 +100,7 @@
       },
       {
         "type": "password",
-        "desc": "Enter a password of at least 12 characters for a new cluster. Leave blank to reuse an existing cluster.",
+        "desc": "Enter the postgres administrator password for a new server (at least 12 characters). Leave it blank when reusing server data.",
         "subitems": [
           {
             "key": "wizard_pg_password",
@@ -122,46 +122,9 @@
       },
       {
         "desc": "The server accepts connections from this NAS only. Existing clusters retain their configured port."
-      }
-    ]
-  },
-  {
-    "step_title": "@DISPLAYNAME@ application account",
-    "items": [
-      {
-        "desc": "Optional for a new cluster. Enter role, database and password together. Existing clusters ignore these inputs."
       },
       {
-        "type": "textfield",
-        "subitems": [
-          {
-            "key": "wizard_pg_app_role",
-            "desc": "Role",
-            "validator": {
-              "allowBlank": true
-            }
-          },
-          {
-            "key": "wizard_pg_app_database",
-            "desc": "Database",
-            "validator": {
-              "allowBlank": true
-            }
-          }
-        ]
-      },
-      {
-        "type": "password",
-        "subitems": [
-          {
-            "key": "wizard_pg_app_password",
-            "desc": "Password (at least 12 characters)",
-            "validator": {
-              "allowBlank": true,
-              "minLength": 12
-            }
-          }
-        ]
+        "desc": "After installation, open PostgreSQL Manager, expand account and database management under primary, and create the application login and its database."
       }
     ]
   }
