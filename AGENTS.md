@@ -25,7 +25,7 @@ Human docs are Korean (`README.md`, `docs/`); agent-facing text is English.
 - Never ship an unlocked web installer (`INSTALL_LOCK = false`) or `port_forward="yes"`; first-install secrets and the admin account are created by `postinst`.
 - Package ids and ports must stay unique across the repository (`make validate` enforces it).
 - Bump `revision` for packaging-only changes, including changed bundled `.deb`s; reset it to 1 when the upstream `version` changes. Released tags are never rebuilt, so an unbumped packaging change never ships.
-- Never auto-apply a new upstream major; `track` only decides whether it is reported. A new PostgreSQL major is a new package ID with its own port and shared folder.
+- Never auto-apply a new upstream major; `track` only decides whether it is reported. Keep the existing PostgreSQL package ID. Add approved majors to the bundled runtime catalog and retain published minor pins. Each instance selects its runtime and tracks or pins a minor. Changing an existing cluster’s major requires explicit migration and cutover. See the [manifest contract](docs/package-manifest.md), [release policy](docs/release.md), and [operator guide](docs/postgresql.md).
 - Remove an arch from `unverified_arches` only after the SPK was installed on a real device of that arch.
 - Layout and contracts: `docs/architecture.md`, `docs/package-manifest.md`.
 - Before designing a DSM package manager UI, changing wizard inputs, or diagnosing launch, authentication or write failures, read [the package UI guide](docs/package-manager-ui.md).
