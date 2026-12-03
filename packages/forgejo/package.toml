@@ -43,9 +43,9 @@ aarch64 = "forgejo-{version}-linux-arm64.xz"
 id = "scripton-forgejo"
 displayname = "Forgejo"
 version = "17.0.2"
-revision = 13
+revision = 14
 track = "latest"
-changelog = "Add a read-only browser diagnostic for DSM manager authentication."
+changelog = "Open the instance manager through a DSM session-aware launcher."
 admin_port = "http"
 ports = { http = 8630, ssh = 8631 }
 vars = {}
@@ -54,9 +54,9 @@ vars = {}
 id = "scripton-forgejo-lts"
 displayname = "Forgejo LTS"
 version = "15.0.12"
-revision = 13
+revision = 14
 track = "major"
-changelog = "Add a read-only browser diagnostic for DSM manager authentication."
+changelog = "Open the instance manager through a DSM session-aware launcher."
 admin_port = "http"
 ports = { http = 8635, ssh = 8636 }
 vars = {}

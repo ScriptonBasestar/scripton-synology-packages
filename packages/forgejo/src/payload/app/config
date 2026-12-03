@@ -17,7 +17,7 @@
       "desc": "Manage Forgejo instances",
       "icon": "images/@PKG_ID@-{0}.png",
       "type": "url",
-      "url": "/webman/3rdparty/@PKG_ID@/manager.cgi",
+      "url": "/webman/3rdparty/@PKG_ID@/manager.html",
       "allUsers": false
     }
   }

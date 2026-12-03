@@ -78,6 +78,7 @@ def response(status, body, headers=()):
     print("Status: " + status)
     print("Content-Type: text/html; charset=utf-8")
     print("Cache-Control: no-store")
+    print("X-Forgejo-Manager: 1")
     print("X-Content-Type-Options: nosniff")
     print(
         "Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; "
@@ -95,8 +96,19 @@ def authenticated_admin():
     if os.geteuid() != expected_uid:
         raise UserError("관리 도구의 실행 계정이 올바르지 않습니다.", "403 Forbidden")
     diagnostic("stage=authenticate")
+    auth_env = os.environ.copy()
+    syno_token = auth_env.get("HTTP_X_SYNO_TOKEN")
+    if syno_token:
+        # Supply the DSM helper with its supported query parameter, without putting
+        # the session token in browser history, access logs or management forms.
+        auth_env["QUERY_STRING"] = urllib.parse.urlencode({"SynoToken": syno_token})
+        auth_env["REQUEST_METHOD"] = "GET"
+        auth_env.pop("CONTENT_LENGTH", None)
+        auth_env.pop("CONTENT_TYPE", None)
     result = subprocess.run(
         ["/usr/syno/synoman/webman/modules/authenticate.cgi"],
+        env=auth_env,
+        stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,
         check=False,
