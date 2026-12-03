@@ -146,11 +146,7 @@ def render_templates(pkg: Package, ch: Channel, arch: str) -> dict[str, tuple[by
             rendered[f"payload/{rel}"] = (data, mode)
 
             # postuninst can run after DSM removes the target directory.
-            if pkg.name == "forgejo" and rel in (
-                "lib/lifecycle_backup.py",
-                "lib/domain_connection.py",
-                "lib/config_upgrade.py",
-            ):
+            if pkg.name == "forgejo" and rel == "lib/lifecycle_backup.py":
                 rendered[f"scripts/{path.name}"] = (data, 0o644)
 
     port_config = _port_config(rendered)

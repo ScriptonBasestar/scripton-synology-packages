@@ -19,6 +19,7 @@ import sys
 import syslog
 import time
 import urllib.parse
+from string import Template
 
 PACKAGE = "@PKG_ID@"
 ROOT = "/var/packages/" + PACKAGE
@@ -212,10 +213,21 @@ def read_form():
 
 
 def check_origin():
-    scheme = "https" if os.environ.get("HTTPS", "").lower() in ("on", "1") else "http"
-    origin = scheme + "://" + os.environ.get("HTTP_HOST", "")
-    if not os.environ.get("HTTP_HOST") or os.environ.get("HTTP_ORIGIN") != origin:
-        raise UserError("요청 출처를 확인할 수 없습니다.", "403 Forbidden")
+    # Use server-provided CGI metadata; never trust client forwarding headers.
+    scheme = os.environ.get("REQUEST_SCHEME", "http").lower()
+    if os.environ.get("HTTPS", "").lower() in ("on", "1"):
+        scheme = "https"
+    host = os.environ.get("HTTP_HOST", "")
+    if scheme in ("http", "https") and host:
+        expected = urllib.parse.urlsplit(scheme + "://" + host)
+        actual = urllib.parse.urlsplit(os.environ.get("HTTP_ORIGIN", ""))
+        default_port = 443 if scheme == "https" else 80
+        if (actual.scheme == scheme and actual.hostname == expected.hostname
+                and actual.username is None and not actual.path and not actual.query
+                and not actual.fragment and (actual.port or default_port) == (expected.port or default_port)):
+            return
+    raise UserError("요청 출처가 DSM 주소와 일치하지 않습니다. DSM에 로그인한 주소에서 관리 화면을 여세요.",
+                    "403 Forbidden")
 
 
 def run_control(args, environment=None, pass_fds=()):
@@ -478,7 +490,7 @@ def apply_settings(form):
                     and hostname.lower() != old_host.lower()
                 ):
                     raise UserError(
-                        "새 공개 도메인은 도메인 연결 준비에서 확인한 뒤 적용하세요."
+                        "새 공개 도메인은 인스턴스의 도메인 연결에서 확인한 뒤 적용하세요."
                     ) from None
         if domain.get("mode") == "ddns":
             public = domain["public_host"]
@@ -543,9 +555,19 @@ def page(token, message="", preview=None):
     share = shared_folder()
     rows = []
     domain_sections = []
-    for name in result.splitlines():
-        if not name:
-            continue
+    names = [name for name in result.splitlines() if name]
+    states = {
+        name: domain_connection.load_state(work_path(instance_config(share, name)))
+        for name in names
+    }
+    shared_ddns = next(
+        (state.get("ddns_host", "") for state in states.values()
+         if state.get("mode") == "ddns" and state.get("ddns_host")),
+        "",
+    )
+    with open(ROOT + "/target/share/manager-domain.tmpl", encoding="utf-8") as stream:
+        domain_template = Template(stream.read())
+    for name in names:
         status = subprocess.run(
             [CONTROL, "status", name],
             env={"PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "HOME": ROOT + "/var"},
@@ -555,8 +577,22 @@ def page(token, message="", preview=None):
             check=False,
         )
         state = {0: "실행 중", 3: "중지됨"}.get(status.returncode, "상태 확인 실패")
+        config = instance_config(share, name)
+        domain = states[name]
+        with open(config, encoding="utf-8", newline="") as stream:
+            config_text = stream.read()
+        port = server_values(config_text).get("HTTP_PORT", "")
+        if not port.isdecimal() or not 1 <= int(port) <= 65535:
+            raise UserError("인스턴스 HTTP 포트를 확인할 수 없습니다.")
+        domain_form = domain_template.substitute(
+            token=safe(token, quote=True),
+            instance=safe(name, quote=True),
+            port=safe(port, quote=True),
+            public_host=safe(domain.get("public_host", ""), quote=True),
+            ddns_host=safe(domain.get("ddns_host", "") or shared_ddns, quote=True),
+        )
         rows.append(
-            "<li><strong>"
+            "<li><div class=\"instance-heading\"><strong>"
             + safe(name)
             + "</strong> · "
             + safe(state)
@@ -567,20 +603,14 @@ def page(token, message="", preview=None):
             + safe(name)
             + '">'
             + '<button name="action" value="start">시작</button> '
-            '<button name="action" value="stop">중지</button></form></li>'
+            '<button name="action" value="stop">중지</button></form></div>'
+            + domain_form
+            + "</li>"
         )
-        config = instance_config(share, name)
-        domain = domain_connection.load_state(work_path(config))
         if domain.get("mode") == "ddns":
             public = domain_connection.normalize_host(domain["public_host"])
             ddns = domain_connection.normalize_host(domain["ddns_host"])
-            with open(config, encoding="utf-8", newline="") as stream:
-                config_text = stream.read()
             digest = hashlib.sha256(config_text.encode()).hexdigest()
-            values = server_values(config_text)
-            port = values.get("HTTP_PORT", "")
-            if not port.isdecimal() or not 1 <= int(port) <= 65535:
-                raise UserError("인스턴스 HTTP 포트를 확인할 수 없습니다.")
             item = "<fieldset><legend>" + safe(name) + " 도메인 연결</legend>"
             item += "<p>CNAME " + safe(public) + " → " + safe(ddns) + "</p>"
             dns = domain.get("dns", {})
@@ -676,7 +706,7 @@ def page(token, message="", preview=None):
             domain_sections.append(item + "</fieldset>")
     body = """<!doctype html><html lang="ko"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Forgejo 인스턴스</title><link rel="stylesheet" href="manager.css?v=16"><h1>Forgejo 인스턴스</h1>"""
+<title>Forgejo 인스턴스</title><link rel="stylesheet" href="manager.css?v=@SPK_VERSION@"><h1>Forgejo 인스턴스</h1>"""
     if message:
         body += '<p role="status">' + safe(message) + "</p>"
     body += '<ul class="instances">' + "".join(rows) + "</ul>"
@@ -757,20 +787,6 @@ def page(token, message="", preview=None):
         if name
     )
     body += (
-        '''<div class="panels"><form method="post"><fieldset><legend>도메인 연결 준비 또는 변경</legend>
-<input type="hidden" name="token" value="'''
-        + safe(token)
-        + """">
-<input type="hidden" name="action" value="domain-configure">
-<label>인스턴스 <select name="instance">"""
-        + options
-        + """</select></label>
-<label>공개 도메인 <input name="public_host" required></label>
-<label>NAS의 DDNS 호스트 <input name="ddns_host" required></label>
-<p>DNS 확인을 선택하면 공개 도메인과 CNAME 조회가 Cloudflare 공개 DNS로 전송됩니다.</p>
-<button>도메인 저장</button></fieldset></form>"""
-    )
-    body += (
         '''<form method="post"><fieldset><legend>외부 주소와 프록시</legend>
 <input type="hidden" name="token" value="'''
         + safe(token)
@@ -784,8 +800,8 @@ def page(token, message="", preview=None):
 <option value="0.0.0.0">외부 프록시 또는 직접 접속</option></select></label>
 <p>프록시 대상은 선택한 인스턴스의 HTTP 포트입니다.
 같은 NAS의 프록시는 127.0.0.1을 사용하고, 외부 프록시는 NAS 주소를 사용하세요.</p>
-<p>새 공개 도메인은 먼저 도메인 연결 준비에서 외부 연결을 확인하세요.</p>
-<button>변경 내용 확인</button></fieldset></form></div>"""
+<p>새 공개 도메인은 해당 인스턴스의 도메인 연결에서 외부 연결을 확인하세요.</p>
+<button>변경 내용 확인</button></fieldset></form>"""
     )
     body += (
         '''<form method="post"><fieldset><legend>인스턴스 추가</legend>
@@ -860,6 +876,11 @@ def main():
         ):
             raise UserError("요청 인증이 만료됐습니다. 화면을 새로고침하세요.", "403 Forbidden")
         action = form.get("action", "")
+        if action == "check-write":
+            # Same authentication, origin and double-submit checks as a write.
+            # Do not rotate the form cookie or enter any instance operation.
+            response("200 OK", "", ["X-Forgejo-Write-Check: ok"])
+            return
         name = form.get("instance", "")
         if action in ("start", "stop"):
             run_control([action, name])

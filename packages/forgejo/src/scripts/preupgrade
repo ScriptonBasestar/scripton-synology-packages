@@ -10,14 +10,3 @@ if [ -n "${wizard_upgrade_backup:-}" ]; then
     folder=$(share_path) || exit 1
     lifecycle_backup check-backup "${folder}" "${wizard_upgrade_backup}" || exit 1
 fi
-case "${wizard_upgrade_access:-keep}" in
-    keep) ;;
-    ddns)
-        folder=$(share_path) || exit 1
-        if ! result=$(/usr/bin/python3 -I "$(dirname "$0")/config_upgrade.py" preflight \
-            "${folder}" "${wizard_upgrade_public_host:-}" "${wizard_upgrade_ddns_host:-}" 2>&1); then
-            fail "${result}"
-            exit 1
-        fi ;;
-    *) fail "invalid upgrade access mode"; exit 1 ;;
-esac

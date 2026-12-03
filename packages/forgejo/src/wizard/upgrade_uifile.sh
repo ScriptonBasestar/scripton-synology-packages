@@ -26,13 +26,11 @@ try:
     port = parser.getint("server", "HTTP_PORT")
     inventory = ", ".join(html.escape(name) for name in names)
     if ko:
-        preview = ("백업 대상: {}<br>현재 기본 도메인: {}<br>DDNS를 선택하면 아래 호스트를 "
-                   "DOMAIN과 HTTPS ROOT_URL에 적용합니다. HTTP 대상은 127.0.0.1:{}입니다. "
-                   "SSH_DOMAIN이 기존 도메인과 같으면 함께 변경합니다. 추가 인스턴스는 기존 설정을 유지합니다.")
+        preview = ("백업 대상: {}<br>현재 기본 도메인: {}<br>"
+                   "기본 인스턴스의 HTTP 포트: {}. 기존 접속 설정은 유지됩니다.")
     else:
-        preview = ("Backup includes: {}<br>Current primary domain: {}<br>DDNS sets DOMAIN and HTTPS ROOT_URL "
-                   "to the public host below and binds HTTP to 127.0.0.1:{}. SSH_DOMAIN follows if it matched "
-                   "DOMAIN. Additional instances keep their settings.")
+        preview = ("Backup includes: {}<br>Current primary domain: {}<br>"
+                   "Primary HTTP port: {}. Existing access settings are preserved.")
     description = preview.format(inventory, host, port)
 except (OSError, ValueError, configparser.Error):
     description = "현재 설정 정보를 읽을 수 없습니다." if ko else "Could not read the current configuration."

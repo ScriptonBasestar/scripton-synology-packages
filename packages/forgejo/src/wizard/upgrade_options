@@ -16,49 +16,7 @@
         ]
       },
       {
-        "type": "combobox",
-        "desc": "Keep the primary instance configuration or connect it to DDNS. Prepare DNS, certificate and reverse proxy first. A failed DDNS check fails the upgrade. The original configuration is backed up before changes.",
-        "subitems": [
-          {
-            "key": "wizard_upgrade_access",
-            "desc": "Primary instance",
-            "defaultValue": "keep",
-            "editable": false,
-            "store": [
-              [
-                "keep",
-                "Keep current settings"
-              ],
-              [
-                "ddns",
-                "Connect DDNS"
-              ]
-            ],
-            "validator": {
-              "allowBlank": false
-            }
-          }
-        ]
-      },
-      {
-        "type": "textfield",
-        "desc": "For DDNS, point the public CNAME to the NAS DDNS name and assign a certificate. Set the DSM reverse proxy source to HTTPS public host port 443 and its destination to HTTP 127.0.0.1 and the existing Forgejo HTTP port.",
-        "subitems": [
-          {
-            "key": "wizard_upgrade_public_host",
-            "desc": "Public host",
-            "validator": {
-              "allowBlank": true
-            }
-          },
-          {
-            "key": "wizard_upgrade_ddns_host",
-            "desc": "NAS DDNS host",
-            "validator": {
-              "allowBlank": true
-            }
-          }
-        ]
+        "desc": "The update keeps existing access settings for all instances. Connect public domains in @DISPLAYNAME@ Instance Manager from the DSM menu."
       }
     ]
   }
