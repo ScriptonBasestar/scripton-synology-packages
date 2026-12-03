@@ -23,6 +23,7 @@ import re
 import shutil
 import tarfile
 import time
+from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
@@ -381,7 +382,7 @@ def _build_package_tgz(
         payload.append((f"{_DSM_UI_DIR}/images/{ch.id}-{size}.png", icon, 0o644))
 
     names = [name for name, _, _ in payload]
-    duplicates = sorted({n for n in names if names.count(n) > 1})
+    duplicates = sorted(name for name, count in Counter(names).items() if count > 1)
     if duplicates:
         raise AssembleError(f"payload path collision: {', '.join(duplicates)}")
     links = {name for name, content, _ in payload if isinstance(content, Symlink)}
