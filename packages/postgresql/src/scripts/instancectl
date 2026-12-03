@@ -1,0 +1,353 @@
+#!/bin/sh
+# Manage PostgreSQL clusters under the package's dedicated share.
+# shellcheck source-path=SCRIPTDIR source=common
+. "$(dirname "$0")/common"
+
+share=$(share_path) || exit 1
+# PostgreSQL reports physical paths in data_directory. Keep the API's
+# instance-bound guard aligned with the actual running server.
+share=$(readlink -f "${share}") || { fail "cannot resolve shared folder"; exit 1; }
+instances="${share}/instances"
+command_name="${1:-}"
+instance="${2:-}"
+state_file="${share}/.postgresql-package-state"
+
+valid_id() {
+    case "$1" in '' | primary | *[!a-z0-9-]* | -* | *- | *--*) return 1 ;; esac
+    [ "${#1}" -le 40 ]
+}
+
+select_instance() {
+    if [ "$1" = primary ]; then
+        work="${share}"
+        disabled="${share}/.primary-disabled"
+        console="${CONSOLE_LOG}"
+    else
+        valid_id "$1" || { fail "invalid instance name"; return 1; }
+        work="${instances}/$1"
+        if [ -L "${instances}" ] || [ -L "${work}" ] ||
+            [ -L "${work}/.registered" ] || [ ! -f "${work}/.registered" ]; then
+            fail "instance is not registered: $1"
+            return 1
+        fi
+        disabled="${work}/.disabled"
+        console="${VAR_DIR}/instances/$1/postgresql-console.log"
+    fi
+    data="${work}/data"
+}
+
+list_instances() {
+    [ -f "${share}/data/PG_VERSION" ] || { fail "primary cluster is missing"; return 1; }
+    printf '%s\n' primary
+    [ ! -L "${instances}" ] || { fail "instances directory is a symlink"; return 1; }
+    if [ -e "${instances}" ] && [ ! -d "${instances}" ]; then
+        fail "instances path is not a directory"
+        return 1
+    fi
+    for entry in "${instances}"/*; do
+        [ -e "${entry}" ] || continue
+        [ ! -L "${entry}" ] && [ -d "${entry}" ] || { fail "invalid instance directory"; return 1; }
+        [ -f "${entry}/.registered" ] && [ ! -L "${entry}/.registered" ] || continue
+        [ -f "${entry}/data/PG_VERSION" ] || { fail "registered cluster is missing"; return 1; }
+        valid_id "${entry##*/}" || { fail "invalid instance directory name"; return 1; }
+        printf '%s\n' "${entry##*/}"
+    done
+}
+
+port_valid() {
+    case "$1" in '' | *[!0-9]*) return 1 ;; esac
+    [ "${#1}" -le 5 ] && [ "$1" -ge 1024 ] && [ "$1" -le 65535 ]
+}
+
+listener_available() {
+    /usr/bin/python3 -I - "$1" <<'PY'
+import errno
+import socket
+import sys
+port = int(sys.argv[1])
+sockets = []
+try:
+    for family, host in ((socket.AF_INET, "127.0.0.1"), (socket.AF_INET6, "::1")):
+        try:
+            sock = socket.socket(family, socket.SOCK_STREAM)
+            sockets.append(sock)
+            if family == socket.AF_INET6:
+                sock.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
+            sock.bind((host, port))
+        except OSError as error:
+            if family == socket.AF_INET6 and error.errno in (errno.EAFNOSUPPORT, errno.EADDRNOTAVAIL):
+                continue
+            raise
+finally:
+    for sock in sockets:
+        sock.close()
+PY
+}
+
+ensure_port_available() {
+    wanted=$1
+    names=$(list_instances) || return 1
+    for existing in ${names}; do
+        select_instance "${existing}" || return 1
+        require_cluster_version "${data}" || return 1
+        value=$("${PG}" postgres -D "${data}" -C port) || { fail "cannot inspect port for ${existing}"; return 1; }
+        [ "${value}" != "${wanted}" ] || { fail "port ${wanted} is already configured by ${existing}"; return 1; }
+    done
+    listener_available "${wanted}" || { fail "port ${wanted} is already in use"; return 1; }
+}
+
+start_instance() {
+    select_instance "$1" || return 1
+    require_cluster_version "${data}" || return 1
+    server_status "${data}"
+    state=$?
+    if [ "${state}" -eq 0 ]; then return 0; fi
+    # pg_ctl returns 3 for a stopped cluster, other errors are not safe to ignore.
+    [ "${state}" -eq 3 ] || { fail "cannot determine state of $1"; return 1; }
+    mkdir -p "$(dirname "${console}")" || { fail "cannot prepare log directory"; return 1; }
+    if ! (
+        unset PG_ADMIN_PASSWORD PG_APP_PASSWORD wizard_pg_password wizard_pg_password_confirm wizard_pg_app_password
+        exec "${PG}" pg_ctl start -D "${data}" -l "${console}" -w -t 60 9>&-
+    ); then
+        fail "instance $1 did not start; see ${console}"
+        return 1
+    fi
+}
+
+stop_instance() {
+    select_instance "$1" || return 1
+    require_cluster_version "${data}" || return 1
+    server_status "${data}"
+    state=$?
+    [ "${state}" -eq 3 ] && return 0
+    [ "${state}" -eq 0 ] || { fail "cannot determine state of $1"; return 1; }
+    "${PG}" pg_ctl stop -D "${data}" -m fast -w -t 90 9>&- ||
+        { fail "instance $1 did not stop"; return 1; }
+}
+
+stop_staged_clusters() {
+    staged_result=0
+    for staged in "${share}/.primary-install.new" "${instances}"/.*.new; do
+        [ -e "${staged}" ] || continue
+        if [ -L "${staged}" ] || [ ! -d "${staged}" ]; then
+            fail "invalid staged cluster directory: ${staged}"
+            staged_result=1
+            continue
+        fi
+        data="${staged}/data"
+        [ -e "${data}" ] || continue
+        require_cluster_version "${data}" || { staged_result=1; continue; }
+        server_status "${data}"
+        staged_status=$?
+        case "${staged_status}" in
+            0)
+                "${PG}" pg_ctl stop -D "${data}" -m fast -w -t 90 9>&- ||
+                    { fail "staged cluster did not stop: ${staged}"; staged_result=1; } ;;
+            3) ;;
+            *) fail "cannot determine staged cluster state: ${staged}"; staged_result=1 ;;
+        esac
+    done
+    [ "${staged_result}" -eq 0 ]
+}
+
+create_cluster() {
+    kind=$1
+    name=$2
+    port=$3
+    port_valid "${port}" || { fail "port must be between 1024 and 65535"; return 1; }
+    [ -n "${PG_ADMIN_PASSWORD:-}" ] && [ "${#PG_ADMIN_PASSWORD}" -ge "${MIN_PASSWORD_LENGTH}" ] ||
+        { fail "postgres password must be at least ${MIN_PASSWORD_LENGTH} characters"; return 1; }
+    if [ -n "${PG_APP_ROLE:-}${PG_APP_DATABASE:-}${PG_APP_PASSWORD:-}" ] &&
+        { [ -z "${PG_APP_ROLE:-}" ] || [ -z "${PG_APP_DATABASE:-}" ] || [ -z "${PG_APP_PASSWORD:-}" ]; }; then
+        fail "application role, database and password must all be supplied"
+        return 1
+    fi
+    export PG_ADMIN_PASSWORD PG_APP_ROLE PG_APP_DATABASE PG_APP_PASSWORD
+    if ! /usr/bin/python3 -I - "${TARGET_DIR}/lib" <<'PYCHECK'
+import os
+import sys
+sys.path.insert(0, sys.argv[1])
+from pg_admin import name, password
+
+admin = os.environ["PG_ADMIN_PASSWORD"]
+password(admin)
+if "\n" in admin or "\r" in admin:
+    raise ValueError("postgres password cannot contain a line break")
+if os.environ.get("PG_APP_ROLE"):
+    name(os.environ["PG_APP_ROLE"])
+    name(os.environ["PG_APP_DATABASE"])
+    password(os.environ["PG_APP_PASSWORD"])
+PYCHECK
+    then
+        fail "invalid PostgreSQL role, database or password; nothing was created"
+        return 1
+    fi
+    if [ "${kind}" = primary ]; then
+        stage="${share}/.primary-install.new"
+        [ ! -e "${share}/data" ] && [ ! -L "${share}/data" ] ||
+            { fail "primary data directory already exists"; return 1; }
+        listener_available "${port}" || { fail "port ${port} is already in use"; return 1; }
+    else
+        valid_id "${name}" || { fail "invalid instance name"; return 1; }
+        ensure_port_available "${port}" || return 1
+        [ ! -L "${instances}" ] || { fail "instances directory is a symlink"; return 1; }
+        mkdir -p "${instances}" || return 1
+        [ ! -e "${instances}/${name}" ] && [ ! -L "${instances}/${name}" ] ||
+            { fail "instance directory already exists"; return 1; }
+        stage="${instances}/.${name}.new"
+    fi
+    [ ! -e "${stage}" ] && [ ! -L "${stage}" ] ||
+        { fail "incomplete staged cluster retained at ${stage}; inspect before retrying"; return 1; }
+    umask 077
+    mkdir "${stage}" || { fail "cannot create staged cluster"; return 1; }
+    if ! printf '%s\n' "${PG_ADMIN_PASSWORD}" | (
+        unset PG_ADMIN_PASSWORD PG_APP_PASSWORD wizard_pg_password wizard_pg_password_confirm wizard_pg_app_password
+        exec "${PG}" initdb -D "${stage}/data" -U postgres \
+            --pwfile=/dev/stdin --auth=scram-sha-256 --encoding=UTF8 --locale=C \
+            --locale-provider=builtin --builtin-locale=C.UTF-8
+    ); then
+        fail "initdb failed; partial data retained at ${stage}"
+        return 1
+    fi
+    data_mode=$(stat -c %a "${stage}/data") || { fail "cannot inspect cluster permissions"; return 1; }
+    [ "${data_mode}" = 700 ] || { fail "cluster directory is not private: ${stage}/data"; return 1; }
+    mkdir "${stage}/data/conf.d" || return 1
+    sed "s/^port = .*/port = ${port}/" "${TARGET_DIR}/share/scripton.conf" >"${stage}/data/conf.d/00-scripton.conf" || return 1
+    printf "\ninclude_dir = 'conf.d'\n" >>"${stage}/data/postgresql.conf" || return 1
+    mkdir -p "${VAR_DIR}/instances" || return 1
+    if ! (
+        unset PG_ADMIN_PASSWORD PG_APP_PASSWORD wizard_pg_password wizard_pg_password_confirm wizard_pg_app_password
+        exec "${PG}" pg_ctl start -D "${stage}/data" -l "${VAR_DIR}/instances/bootstrap-${name}.log" -w -t 60 9>&-
+    ); then
+        if server_status "${stage}/data"; then
+            "${PG}" pg_ctl stop -D "${stage}/data" -m fast -w -t 90 9>&- ||
+                fail "bootstrap instance could not be stopped"
+        fi
+        fail "bootstrap start failed; cluster retained at ${stage}"
+        return 1
+    fi
+    trap 'if server_status "${stage}/data"; then
+        "${PG}" pg_ctl stop -D "${stage}/data" -m fast -w -t 90 9>&- || fail "bootstrap instance could not be stopped"
+    fi' EXIT
+    trap 'exit 1' HUP INT TERM
+    export PG_ADMIN_PASSWORD PG_APP_ROLE PG_APP_DATABASE PG_APP_PASSWORD
+    if ! /usr/bin/python3 -I - "${stage}" "${port}" <<'PY' | /usr/bin/python3 -I "${TARGET_DIR}/lib/pg_admin.py" 9>&-
+import json
+import os
+import sys
+payload = {"action": "bootstrap", "work_dir": sys.argv[1], "port": int(sys.argv[2]),
+           "admin_password": os.environ["PG_ADMIN_PASSWORD"]}
+if os.environ.get("PG_APP_ROLE"):
+    payload["app"] = {"role": os.environ["PG_APP_ROLE"],
+                      "database": os.environ["PG_APP_DATABASE"],
+                      "password": os.environ["PG_APP_PASSWORD"]}
+json.dump(payload, sys.stdout)
+PY
+    then
+        "${PG}" pg_ctl stop -D "${stage}/data" -m fast -w -t 90 9>&- || fail "bootstrap instance could not be stopped"
+        fail "bootstrap failed; partial cluster retained at ${stage}"
+        return 1
+    fi
+    if ! "${PG}" pg_ctl stop -D "${stage}/data" -m fast -w -t 90 9>&-; then
+        fail "bootstrap cluster is still running at ${stage}"
+        return 1
+    fi
+    trap - EXIT HUP INT TERM
+    if [ "${kind}" = primary ]; then
+        if [ -e "${share}/manager" ] || [ -L "${share}/manager" ]; then
+            fail "manager data exists; staged cluster retained at ${stage}"
+            return 1
+        fi
+        mv "${stage}/manager" "${share}/manager" || return 1
+        if ! mv "${stage}/data" "${share}/data"; then
+            mv "${share}/manager" "${stage}/manager" ||
+                fail "manager data could not be moved back to ${stage}; inspect both locations"
+            fail "cannot publish primary cluster; staged data retained at ${stage}"
+            return 1
+        fi
+        rmdir "${stage}" || { fail "staging directory is not empty: ${stage}"; return 1; }
+    else
+        : >"${stage}/.disabled" || return 1
+        : >"${stage}/.registered" || return 1
+        mv "${stage}" "${instances}/${name}" || return 1
+    fi
+    echo "created ${name} on port ${port}"
+}
+
+case "${command_name}" in
+    list | info | status | start | stop | create | init-primary | package-start | package-stop | package-status) ;;
+    *) fail "usage: instancectl list|status|start|stop|create|init-primary|package-start|package-stop|package-status [ID]"; exit 1 ;;
+esac
+lock="${share}/.postgresql-instances.lock"
+[ ! -L "${lock}" ] || { fail "instance lock is a symlink"; exit 1; }
+exec 9>>"${lock}" || exit 1
+flock -x 9 || { fail "cannot lock instance state"; exit 1; }
+
+case "${command_name}" in
+    list) list_instances ;;
+    info)
+        select_instance "${instance}" || exit 1
+        require_cluster_version "${data}" || exit 1
+        configured_port=$("${PG}" postgres -D "${data}" -C port) || { fail "cannot inspect configured port"; exit 1; }
+        case "${configured_port}" in '' | *[!0-9]*) fail "configured port is invalid"; exit 1 ;; esac
+        [ "${#configured_port}" -le 5 ] && [ "${configured_port}" -ge 1 ] &&
+            [ "${configured_port}" -le 65535 ] || { fail "configured port is invalid"; exit 1; }
+        server_status "${data}"
+        info_status=$?
+        case "${info_status}" in 0 | 3) ;; *) fail "cannot determine instance state"; exit 1 ;; esac
+        /usr/bin/python3 -I - "${configured_port}" "${work}" "${info_status}" <<'PYJSON'
+import json
+import sys
+json.dump({"port": int(sys.argv[1]), "work_dir": sys.argv[2], "running": sys.argv[3] == "0"}, sys.stdout)
+print()
+PYJSON
+        ;;
+    status)
+        select_instance "${instance}" || exit 1
+        require_cluster_version "${data}" || exit 1
+        server_status "${data}" ;;
+    start)
+        start_instance "${instance}" || exit 1
+        select_instance "${instance}" || exit 1
+        rm -f "${disabled}" || exit 1 ;;
+    stop)
+        select_instance "${instance}" || exit 1
+        : >"${disabled}" || exit 1
+        stop_instance "${instance}" ;;
+    create) create_cluster additional "${instance}" "${PG_INSTANCE_PORT:-}" ;;
+    init-primary) create_cluster primary primary "${PG_INSTANCE_PORT:-@PORT_POSTGRES@}" ;;
+    package-start)
+        names=$(list_instances) || exit 1
+        started=""
+        for name in ${names}; do
+            select_instance "${name}" || exit 1
+            [ ! -f "${disabled}" ] || continue
+            if server_status "${data}"; then continue; fi
+            if start_instance "${name}"; then
+                started="${started} ${name}"
+            else
+                for previous in ${started}; do stop_instance "${previous}" || fail "cannot roll back ${previous}"; done
+                exit 1
+            fi
+        done
+        cat /proc/sys/kernel/random/boot_id >"${state_file}" || { fail "cannot record package state"; exit 1; } ;;
+    package-stop)
+        if ! names=$(list_instances); then
+            stop_staged_clusters || fail "cannot stop staged clusters"
+            exit 1
+        fi
+        result=0
+        for name in ${names}; do stop_instance "${name}" || result=1; done
+        stop_staged_clusters || result=1
+        [ "${result}" -eq 0 ] || exit 1
+        rm -f "${state_file}" ;;
+    package-status)
+        [ -r "${state_file}" ] || exit 3
+        [ "$(cat "${state_file}")" = "$(cat /proc/sys/kernel/random/boot_id)" ] || exit 3
+        names=$(list_instances) || exit 3
+        for name in ${names}; do
+            select_instance "${name}" || exit 3
+            [ ! -f "${disabled}" ] || continue
+            server_status "${data}" || exit 3
+        done ;;
+esac

@@ -1,11 +1,8 @@
 #!/bin/sh
-# Reject a bad wizard password before DSM installs anything. Upgrades have no
-# install wizard, so only a new installation is checked.
-
+# New installations and reused data shares are distinguished in postinst.
 # shellcheck source-path=SCRIPTDIR source=common
 . "$(dirname "$0")/common"
-
-if [ "${SYNOPKG_PKG_STATUS:-}" = "INSTALL" ]; then
-    require_password || exit 1
+if [ ! -x /usr/bin/python3 ]; then
+    fail "DSM built-in /usr/bin/python3 is required"
+    exit 1
 fi
-exit 0

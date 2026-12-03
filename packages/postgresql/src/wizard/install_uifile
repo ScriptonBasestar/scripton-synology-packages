@@ -3,6 +3,35 @@
     "step_title": "@DISPLAYNAME@ data folder",
     "items": [
       {
+        "type": "combobox",
+        "desc": "Reuse an existing cluster or create a new one in an unused location.",
+        "subitems": [
+          {
+            "key": "wizard_install_mode",
+            "desc": "Installation mode",
+            "defaultValue": "auto",
+            "editable": false,
+            "store": [
+              [
+                "auto",
+                "Reuse existing cluster if present"
+              ],
+              [
+                "reuse",
+                "Reuse existing cluster"
+              ],
+              [
+                "fresh",
+                "Create a new cluster"
+              ]
+            ],
+            "validator": {
+              "allowBlank": false
+            }
+          }
+        ]
+      },
+      {
         "type": "textfield",
         "desc": "Shared folder that stores the @DISPLAYNAME@ database cluster and its logs. It is created on the package volume if it does not exist.",
         "subitems": [
@@ -32,14 +61,31 @@
     "step_title": "@DISPLAYNAME@ superuser",
     "items": [
       {
+        "type": "textfield",
+        "subitems": [
+          {
+            "key": "wizard_pg_port",
+            "desc": "PostgreSQL port",
+            "defaultValue": "@PORT_POSTGRES@",
+            "validator": {
+              "allowBlank": true,
+              "regex": {
+                "expr": "/^[0-9]{1,5}$/",
+                "errorText": "Enter a port from 1024 to 65535."
+              }
+            }
+          }
+        ]
+      },
+      {
         "type": "password",
-        "desc": "Password of the database superuser 'postgres', at least 12 characters. Ignored when the folder already contains a database cluster.",
+        "desc": "Enter a password of at least 12 characters for a new cluster. Leave blank to reuse an existing cluster.",
         "subitems": [
           {
             "key": "wizard_pg_password",
             "desc": "Password",
             "validator": {
-              "allowBlank": false,
+              "allowBlank": true,
               "minLength": 12
             }
           },
@@ -47,14 +93,54 @@
             "key": "wizard_pg_password_confirm",
             "desc": "Password again",
             "validator": {
-              "allowBlank": false,
+              "allowBlank": true,
               "minLength": 12
             }
           }
         ]
       },
       {
-        "desc": "The server accepts connections only from this NAS: host 127.0.0.1, port @PORT_POSTGRES@."
+        "desc": "The server accepts connections from this NAS only. Existing clusters retain their configured port."
+      }
+    ]
+  },
+  {
+    "step_title": "@DISPLAYNAME@ application account",
+    "items": [
+      {
+        "desc": "Optional for a new cluster. Enter role, database and password together. Existing clusters ignore these inputs."
+      },
+      {
+        "type": "textfield",
+        "subitems": [
+          {
+            "key": "wizard_pg_app_role",
+            "desc": "Role",
+            "validator": {
+              "allowBlank": true
+            }
+          },
+          {
+            "key": "wizard_pg_app_database",
+            "desc": "Database",
+            "validator": {
+              "allowBlank": true
+            }
+          }
+        ]
+      },
+      {
+        "type": "password",
+        "subitems": [
+          {
+            "key": "wizard_pg_app_password",
+            "desc": "Password (at least 12 characters)",
+            "validator": {
+              "allowBlank": true,
+              "minLength": 12
+            }
+          }
+        ]
       }
     ]
   }

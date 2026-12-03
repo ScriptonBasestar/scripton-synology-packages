@@ -3,6 +3,35 @@
     "step_title": "@DISPLAYNAME@ 데이터 폴더",
     "items": [
       {
+        "type": "combobox",
+        "desc": "기존 클러스터를 재사용하거나 비어 있는 위치에 새로 설치합니다. 기존 데이터나 설정은 덮어쓰지 않습니다.",
+        "subitems": [
+          {
+            "key": "wizard_install_mode",
+            "desc": "설치 방식",
+            "defaultValue": "auto",
+            "editable": false,
+            "store": [
+              [
+                "auto",
+                "기존 클러스터 자동 재사용"
+              ],
+              [
+                "reuse",
+                "기존 클러스터 재사용"
+              ],
+              [
+                "fresh",
+                "새 클러스터 설치"
+              ]
+            ],
+            "validator": {
+              "allowBlank": false
+            }
+          }
+        ]
+      },
+      {
         "type": "textfield",
         "desc": "@DISPLAYNAME@ 데이터베이스 클러스터와 로그를 저장할 공유 폴더입니다. 없으면 패키지가 설치되는 볼륨에 생성됩니다.",
         "subitems": [
@@ -32,14 +61,31 @@
     "step_title": "@DISPLAYNAME@ 슈퍼유저",
     "items": [
       {
+        "type": "textfield",
+        "subitems": [
+          {
+            "key": "wizard_pg_port",
+            "desc": "PostgreSQL 포트",
+            "defaultValue": "@PORT_POSTGRES@",
+            "validator": {
+              "allowBlank": true,
+              "regex": {
+                "expr": "/^[0-9]{1,5}$/",
+                "errorText": "1024부터 65535까지 입력하세요."
+              }
+            }
+          }
+        ]
+      },
+      {
         "type": "password",
-        "desc": "데이터베이스 슈퍼유저 'postgres'의 비밀번호입니다(12자 이상). 폴더에 기존 데이터베이스 클러스터가 있으면 사용하지 않습니다.",
+        "desc": "새 클러스터의 postgres 슈퍼유저 비밀번호를 입력하세요. 12자 이상이며 기존 클러스터를 재사용할 때는 비워 둡니다.",
         "subitems": [
           {
             "key": "wizard_pg_password",
             "desc": "비밀번호",
             "validator": {
-              "allowBlank": false,
+              "allowBlank": true,
               "minLength": 12
             }
           },
@@ -47,14 +93,54 @@
             "key": "wizard_pg_password_confirm",
             "desc": "비밀번호 확인",
             "validator": {
-              "allowBlank": false,
+              "allowBlank": true,
               "minLength": 12
             }
           }
         ]
       },
       {
-        "desc": "서버는 이 NAS 안에서 오는 연결만 받습니다. 호스트 127.0.0.1, 포트 @PORT_POSTGRES@."
+        "desc": "서버는 NAS 내부에서만 접속할 수 있습니다. 새 설치는 지정한 포트를 사용하고 기존 설치는 설정된 포트를 유지합니다."
+      }
+    ]
+  },
+  {
+    "step_title": "@DISPLAYNAME@ 애플리케이션 계정",
+    "items": [
+      {
+        "desc": "선택 사항입니다. 새 클러스터에서 함께 만들려면 사용자, 데이터베이스 이름과 비밀번호를 모두 입력하세요. 기존 클러스터를 재사용하면 입력값을 무시합니다."
+      },
+      {
+        "type": "textfield",
+        "subitems": [
+          {
+            "key": "wizard_pg_app_role",
+            "desc": "사용자 이름",
+            "validator": {
+              "allowBlank": true
+            }
+          },
+          {
+            "key": "wizard_pg_app_database",
+            "desc": "데이터베이스 이름",
+            "validator": {
+              "allowBlank": true
+            }
+          }
+        ]
+      },
+      {
+        "type": "password",
+        "subitems": [
+          {
+            "key": "wizard_pg_app_password",
+            "desc": "비밀번호 (12자 이상)",
+            "validator": {
+              "allowBlank": true,
+              "minLength": 12
+            }
+          }
+        ]
       }
     ]
   }

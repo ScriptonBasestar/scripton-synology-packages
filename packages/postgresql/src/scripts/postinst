@@ -1,83 +1,31 @@
 #!/bin/sh
-# Create the database cluster on first installation. DSM also runs postinst
-# during upgrades; an existing cluster (upgrade, or reinstall onto a kept share)
-# is never modified.
-
+# Existing clusters are kept across upgrade and reinstall.
 # shellcheck source-path=SCRIPTDIR source=common
 . "$(dirname "$0")/common"
-
 data=$(data_dir) || exit 1
-
-if [ -f "${data}/PG_VERSION" ]; then
-    require_cluster_version "${data}" || exit 1
-    echo "keeping the existing cluster in ${data}; the wizard password is not used"
-    exit 0
-fi
-
-if [ -e "${data}" ]; then
-    rmdir "${data}" 2>/dev/null || {
-        # Without access, the PG_VERSION test above cannot see a kept cluster.
-        if [ -d "${data}" ] && ! ls -A "${data}/." >/dev/null 2>&1; then
-            fail "cannot read ${data}; nothing in it was changed. Check its owner and permissions for the package user and install again"
-        else
-            fail "${data} exists, is not empty and is not a PostgreSQL cluster; move it away and install again"
+mode="${wizard_install_mode:-auto}"
+[ "${SYNOPKG_PKG_STATUS:-}" != UPGRADE ] || mode=reuse
+case "${mode}" in
+    auto | reuse)
+        if [ -f "${data}/PG_VERSION" ]; then
+            require_cluster_version "${data}" || exit 1
+            echo "keeping the existing cluster in ${data}; wizard account inputs are ignored"
+            exit 0
         fi
-        exit 1
-    }
-fi
-
+        [ "${mode}" != reuse ] || { fail "reuse requires an existing PostgreSQL cluster"; exit 1; } ;;
+    fresh)
+        [ ! -e "${data}" ] && [ ! -L "${data}" ] ||
+            { fail "new installation requires an unused data directory"; exit 1; } ;;
+    *) fail "invalid installation mode"; exit 1 ;;
+esac
+[ ! -e "${data}" ] && [ ! -L "${data}" ] ||
+    { fail "data directory exists without a readable cluster; inspect it before retrying"; exit 1; }
 require_password || exit 1
-
-# The cluster is built next to its final place and renamed when complete, so a
-# failed installation leaves no half-configured cluster behind.
-staged="${data}.new"
-if [ -e "${staged}" ]; then
-    fail "${staged} is left over from an interrupted installation; remove it and install again"
-    exit 1
-fi
-cleanup_staged() { rm -rf -- "${staged}"; }
-
-umask 077
-mkdir "${staged}" || { fail "cannot create ${staged}"; exit 1; }
-# PostgreSQL refuses a data directory others can read. Shared folders with
-# Windows ACLs may ignore chmod, so check the result.
-if ! chmod 700 "${staged}" || ! mode=$(stat -c %a "${staged}"); then
-    cleanup_staged
-    fail "cannot set permissions on ${staged}"
-    exit 1
-fi
-if [ "${mode}" != "700" ]; then
-    cleanup_staged
-    fail "${staged} has mode ${mode} after chmod 700; the shared folder does not keep POSIX permissions. Use another shared folder."
-    exit 1
-fi
-
-# The password goes through a pipe: it never appears in a file or process list.
-if ! printf '%s\n' "${wizard_pg_password}" | "${PG}" initdb \
-    -D "${staged}" \
-    -U postgres \
-    --pwfile=/dev/stdin \
-    --auth=scram-sha-256 \
-    --encoding=UTF8 \
-    --locale=C \
-    --locale-provider=builtin \
-    --builtin-locale=C.UTF-8; then
-    cleanup_staged
-    fail "initdb failed; see the package log"
-    exit 1
-fi
-
-if ! mkdir "${staged}/conf.d" ||
-    ! cp "${TARGET_DIR}/share/scripton.conf" "${staged}/conf.d/00-scripton.conf" ||
-    ! printf "\ninclude_dir = 'conf.d'\n" >>"${staged}/postgresql.conf"; then
-    cleanup_staged
-    fail "cannot configure the new cluster"
-    exit 1
-fi
-
-if ! mv "${staged}" "${data}"; then
-    cleanup_staged
-    fail "cannot move the new cluster to ${data}"
-    exit 1
-fi
-echo "created a PostgreSQL ${PG_MAJOR} cluster in ${data}"
+PG_ADMIN_PASSWORD="${wizard_pg_password}"
+PG_INSTANCE_PORT="${wizard_pg_port:-@PORT_POSTGRES@}"
+PG_APP_ROLE="${wizard_pg_app_role:-}"
+PG_APP_DATABASE="${wizard_pg_app_database:-}"
+PG_APP_PASSWORD="${wizard_pg_app_password:-}"
+export PG_ADMIN_PASSWORD PG_INSTANCE_PORT PG_APP_ROLE PG_APP_DATABASE PG_APP_PASSWORD
+unset wizard_pg_password wizard_pg_password_confirm wizard_pg_app_password
+exec "$(dirname "$0")/instancectl" init-primary

@@ -1,65 +1,12 @@
 #!/bin/sh
-# DSM service control for @PKG_ID@: start | stop | status | log
-# Exit codes follow DSM: status 0 = running, 3 = stopped.
-
+# DSM service control for the primary and all registered instances.
 # shellcheck source-path=SCRIPTDIR source=common
 . "$(dirname "$0")/common"
-
-START_TIMEOUT=60
-# Fast shutdown still writes a checkpoint, which can take a while on slow disks.
-STOP_TIMEOUT=90
-
-start_daemon() {
-    data=$(data_dir) || return 1
-    [ -f "${data}/PG_VERSION" ] || {
-        fail "no database cluster in ${data}; reinstall the package to create one"
-        return 1
-    }
-    require_cluster_version "${data}" || return 1
-    if server_status "${data}"; then
-        echo "${PKG_ID} already running"
-        return 0
-    fi
-    if ! "${PG}" pg_ctl start -D "${data}" -l "${CONSOLE_LOG}" -w -t "${START_TIMEOUT}"; then
-        fail "${PKG_ID} did not start; see ${CONSOLE_LOG} and ${data}/log"
-        tail -n 20 "${CONSOLE_LOG}" >&2
-        return 1
-    fi
-    echo "${PKG_ID} started"
-}
-
-stop_daemon() {
-    data=$(data_dir) || return 1
-    server_status "${data}"
-    state=$?
-    if [ "${state}" -eq 3 ]; then
-        echo "${PKG_ID} not running"
-        return 0
-    fi
-    if [ "${state}" -ne 0 ]; then
-        fail "cannot determine the server state for ${data} (pg_ctl status ${state})"
-        return 1
-    fi
-    if ! "${PG}" pg_ctl stop -D "${data}" -m fast -w -t "${STOP_TIMEOUT}"; then
-        fail "${PKG_ID} did not stop within ${STOP_TIMEOUT}s; see ${data}/log"
-        return 1
-    fi
-    echo "${PKG_ID} stopped"
-}
-
+controller="$(dirname "$0")/instancectl"
 case "$1" in
-    start) start_daemon ;;
-    stop) stop_daemon ;;
-    status)
-        data=$(data_dir) || exit 3
-        if server_status "${data}"; then exit 0; fi
-        exit 3
-        ;;
-    log)
-        echo "${CONSOLE_LOG}"
-        ;;
-    *)
-        echo "usage: $0 {start|stop|status|log}" >&2
-        exit 1
-        ;;
+    start) exec "${controller}" package-start ;;
+    stop) exec "${controller}" package-stop ;;
+    status) exec "${controller}" package-status ;;
+    log) echo "${CONSOLE_LOG}" ;;
+    *) echo "usage: $0 {start|stop|status|log}" >&2; exit 1 ;;
 esac
