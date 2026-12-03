@@ -173,9 +173,9 @@ libpq5 = ["pgdg"]
 id = "scripton-postgresql-18"
 displayname = "PostgreSQL"
 version = "18.7"
-revision = 8
+revision = 9
 # The channel version follows the default 18 runtime; other major versions are bundled.
 track = "major"
-changelog = "인스턴스 백업과 보존형 삭제, 인스턴스별 펼침 제어를 추가하고 설치 화면 줄바꿈을 개선했습니다."
+changelog = "공통 Tabler 템플릿을 사용해 인스턴스 관리 화면을 개선했습니다."
 ports = { postgres = 5433 }
 vars = { PG_MAJOR = "18" }

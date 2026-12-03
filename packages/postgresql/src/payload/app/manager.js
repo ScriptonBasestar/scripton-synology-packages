@@ -32,7 +32,7 @@ async function request(fields) {
 const labels = {admin_password:"이 인스턴스의 postgres 비밀번호",password:"새 로그인 비밀번호",
     role:"PostgreSQL 로그인 역할", owner:"기존 소유자 역할", database:"데이터베이스 이름",instance:"인스턴스 이름",port:"루프백 TCP 포트"};
 function selectField(labelText) {
-    const label=el("label",labelText,"col-md-4");
+    const label=el("label",labelText,"col-md-4 form-label");
     const input=el("select",undefined,"form-select");
     label.append(input);
     return {label,input};
@@ -62,10 +62,10 @@ function versionFields(f) {
     f.append(major.label,version.label,warning);
 }
 function form(parent, action, title, fields, name) {
-    const f = el("form", undefined, "row g-2 my-2");
+    const f = el("form", undefined, fields.length ? "row g-2 my-2" : "m-0");
     if (action === "create-instance") versionFields(f);
     for (const field of fields) {
-        const label = el("label",labels[field],"col-md-4");
+        const label = el("label",labels[field],"col-md-4 form-label");
         const input = el("input",undefined,"form-control");
         input.name = field;
         input.type = field.includes("password") ? "password" : field === "port" ? "number" : "text";
@@ -84,7 +84,7 @@ function form(parent, action, title, fields, name) {
         label.append(input); f.append(label);
     }
     const button = el("button",title,"btn btn-primary");
-    const row = el("div",undefined,"col-12"); row.append(button); f.append(row); parent.append(f);
+    const row = el("div",undefined,fields.length ? "col-12" : ""); row.append(button); f.append(row); parent.append(f);
     f.onsubmit = async e => {
         e.preventDefault(); if (button.disabled) return;
         button.disabled = true; message(title + " 처리 중…");
@@ -275,76 +275,47 @@ function backupPanel(article, item) {
     button.onclick=()=>update(true);
     panel.ontoggle=()=>panel.open ? update(false) : clearTimeout(timer);
 }
-function instanceDetails(article) {
-    return Array.from(article.querySelectorAll(":scope > details"));
-}
-function saveExpandedSections() {
-    const saved = new Map();
-    for (const article of document.querySelectorAll("#instances article[data-instance]")) {
-        const sections = new Map();
-        for (const detail of instanceDetails(article)) {
-            const summary = detail.querySelector(":scope > summary");
-            if (summary) sections.set(summary.textContent, detail.open);
-        }
-        saved.set(article.dataset.instance, sections);
-    }
-    return saved;
-}
-function restoreExpandedSections(saved) {
-    for (const article of document.querySelectorAll("#instances article[data-instance]")) {
-        const sections = saved.get(article.dataset.instance);
-        if (!sections) continue;
-        for (const detail of instanceDetails(article)) {
-            const summary = detail.querySelector(":scope > summary");
-            if (summary && sections.has(summary.textContent)) detail.open = sections.get(summary.textContent);
-        }
-    }
-}
-document.addEventListener("click", event => {
-    const button = event.target.closest("[data-expand-all], [data-expand-instance]");
-    if (!button) return;
-    const article = button.closest("article[data-instance]");
-    const details = article ? instanceDetails(article) :
-        Array.from(document.querySelectorAll("#instances article[data-instance] > details"));
-    const value = article ? button.dataset.expandInstance : button.dataset.expandAll;
-    for (const detail of details) detail.open = value === "open";
-});
 async function refresh() {
-    const savedSections=saveExpandedSections();
+    const savedSections=ManagerCards.capture(document);
     const data=await request(); csrf=data.token; runtimes=data.runtimes;
     const container=document.querySelector("#instances"); container.replaceChildren();
     for (const item of data.instances) {
-        const c=el("article",undefined,"card card-body mb-3"); container.append(c);
+        const template=document.querySelector("#instance-card-template");
+        const c=template.content.firstElementChild.cloneNode(true);
+        const slot=name=>c.querySelector('[data-slot="' + name + '"]');
+        const name=slot("name"), status=slot("status"), meta=slot("meta");
+        const actions=slot("actions"), sections=slot("sections");
         c.dataset.instance=item.name;
-        const sectionControls=el("div",undefined,"d-flex gap-2 mb-2");
-        for (const [value,title] of [["open","이 인스턴스 펼치기"],["close","이 인스턴스 접기"]]) {
-            const button=el("button",title,"btn btn-outline-secondary btn-sm");
-            button.type="button"; button.dataset.expandInstance=value; sectionControls.append(button);
-        }
-        c.append(sectionControls);
+        name.textContent=item.name;
+        container.append(c);
         if (item.unavailable) {
-            c.append(el("h2",item.name),el("p","상태를 읽을 수 없습니다. 진행 중인 작업 또는 패키지 로그를 확인하세요."));
-            const retry=el("button","다시 조회","btn btn-outline-secondary");
+            status.textContent="상태 확인 불가";
+            status.className="badge bg-secondary-lt";
+            meta.textContent="진행 중인 작업 또는 패키지 로그를 확인하세요.";
+            const retry=el("button","다시 조회","btn btn-outline-secondary btn-sm");
             retry.onclick=()=>refresh().catch(err=>message(err.message,true));
-            c.append(retry); backupPanel(c,item); continue;
+            actions.append(retry); backupPanel(sections,item); continue;
         }
         if (item.migration_active) {
-            c.append(el("h2",item.name),el("p","버전 변경 작업 중"));
-            migrationPanel(c,item); continue;
+            status.textContent="버전 변경 중";
+            status.className="badge bg-yellow-lt";
+            migrationPanel(sections,item); continue;
         }
-        c.append(el("h2",item.name),el("p","PostgreSQL " + item.runtime_version + " · " +
-            (item.runtime_track === "pin" ? "마이너 고정" : item.runtime_major + ".x 최신 추적")),el("p",(item.running ? "실행 중" : "중지됨") + " · 127.0.0.1:" + item.port));
+        status.textContent=item.running ? "실행 중" : "중지됨";
+        status.className=item.running ? "badge bg-green-lt" : "badge bg-secondary-lt";
+        meta.textContent="PostgreSQL " + item.runtime_version + " · " +
+            (item.runtime_track === "pin" ? "마이너 고정" : item.runtime_major + ".x 최신 추적") +
+            " · 127.0.0.1:" + item.port;
         const endpoint="127.0.0.1:" + item.port;
         const copy=el("button","연결 주소 복사","btn btn-outline-secondary btn-sm");
         copy.onclick=async () => {
             try {await navigator.clipboard.writeText(endpoint); message("복사했습니다. " + endpoint);}
             catch {message("연결 주소를 선택해 복사하세요. " + endpoint);}
         };
-        const actions=el("div",undefined,"d-flex gap-3"); c.append(actions);
         form(actions,"start","시작",[],item.name).disabled=item.running;
         form(actions,"stop","중지",[],item.name).disabled=!item.running;
         actions.append(copy);
-        backupPanel(c,item);
+        backupPanel(sections,item);
         if (item.name !== "primary") {
             const remove=el("button","인스턴스 제거","btn btn-outline-danger btn-sm");
             remove.disabled=item.running;
@@ -363,9 +334,9 @@ async function refresh() {
             actions.append(remove);
         }
         if (item.runtime_planned && item.runtime_planned!==item.runtime_version) {
-            c.append(el("p","다음 시작 예정 버전 " + item.runtime_planned));
+            meta.append(" · 다음 시작 예정 " + item.runtime_planned);
         }
-        migrationPanel(c,item);
+        migrationPanel(sections,item);
         const policy=el("button",item.runtime_track==="pin" ? "최신 마이너 추적으로 변경" : "현재 마이너에 고정",
                         "btn btn-outline-secondary");
         policy.onclick=async () => {
@@ -377,8 +348,8 @@ async function refresh() {
         };
         actions.append(policy);
         if (!item.running) continue;
-        monitor(c,item.name);
-        const d=el("details",undefined,"mt-3"); c.append(d); d.append(el("summary","계정 및 데이터베이스 관리"));
+        monitor(sections,item.name);
+        const d=el("details",undefined,"mt-3"); sections.append(d); d.append(el("summary","계정 및 데이터베이스 관리"));
         form(d,"enable-monitor","모니터링 계정 설정",["admin_password"],item.name);
         form(d,"create","앱 로그인과 소유 DB 생성",["role","database","password","admin_password"],item.name);
         form(d,"create-role","로그인 역할 생성",["role","password","admin_password"],item.name);
@@ -387,7 +358,7 @@ async function refresh() {
         form(d,"change-admin-password","postgres 비밀번호 변경",["admin_password","password"],item.name);
         form(d,"disable-login","로그인 비활성화",["role","admin_password"],item.name);
     }
-    restoreExpandedSections(savedSections);
+    ManagerCards.restore(document, savedSections);
 }
 (async () => {
     try {

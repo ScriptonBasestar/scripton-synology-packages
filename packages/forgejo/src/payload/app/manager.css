@@ -1,84 +1,85 @@
-:root {
-    --manager-accent: #176a77;
-}
-body {
-    max-width: 94rem;
-    margin: auto;
-    padding: clamp(1rem, 2.8vw, 3rem);
-    color: var(--tblr-body-color);
-    background: var(--tblr-bg-surface-secondary);
-    font: 16px/1.5 system-ui, sans-serif;
+.manager-forgejo .instance-address {
     overflow-wrap: anywhere;
 }
-h1 { margin: 0 0 1.25rem; font-size: clamp(1.45rem, 2vw, 2rem); }
-h2 { margin: 1.25rem 0 .5rem; font-size: 1rem; }
-.fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .8rem 1.25rem; }
-fieldset, .instances {
+.manager-forgejo .fields {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+    gap: .75rem 1rem;
+}
+.manager-forgejo label {
+    display: grid;
+    align-content: start;
+    gap: .35rem;
+    margin-bottom: .75rem;
+    font-weight: 500;
+}
+.manager-forgejo .form-control,
+.manager-forgejo .form-select {
     min-width: 0;
-    margin: 0 0 1rem;
-    padding: 1rem 1.35rem 1.25rem;
+}
+.manager-forgejo fieldset {
+    min-width: 0;
+    margin: .75rem 0 1rem;
+    padding: 1rem;
     border: 1px solid var(--tblr-border-color);
     border-radius: var(--tblr-border-radius);
-    background: var(--tblr-bg-surface);
-    box-shadow: var(--tblr-box-shadow-card);
 }
-legend { float: none; width: auto; padding: 0 .35rem; font-size: 1.12rem; font-weight: 700; }
-.instances { list-style: none; padding-block: .35rem; }
-.instances > li { padding-block: .9rem; }
-.instances > li + li { border-top: 1px solid var(--tblr-border-color); }
-.instance-heading { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1rem; }
-.instance-heading strong { min-width: 6rem; font-size: 1.05rem; }
-.instance-heading form { margin-left: auto; }
-.instance-ports { color: var(--tblr-secondary-color); white-space: nowrap; }
-.instance-address { overflow-wrap: anywhere; }
-.instances details { margin: .4rem 0 0; }
-.instances details > summary { width: fit-content; padding: .3rem 0; font-weight: 600; }
-.instances details > fieldset { margin: .6rem 0; box-shadow: none; }
-.domain-form { margin: .6rem 0 0; padding: .8rem; background: var(--tblr-bg-surface-secondary); border-radius: .5rem; }
-.domain-form .fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-label { display: grid; align-content: start; gap: .25rem; margin: .4rem 0; font-weight: 600; }
-input:not([type=hidden]), select {
-    width: 100%; min-width: 0; min-height: 2.45rem; padding: .48rem .65rem;
-    border: 1px solid var(--tblr-border-color); border-radius: var(--tblr-border-radius);
-    background: var(--tblr-bg-forms); color: inherit; font: inherit;
+.manager-forgejo legend {
+    float: none;
+    width: auto;
+    padding: 0 .4rem;
+    font-size: 1rem;
+    font-weight: 600;
 }
-button:not(.btn) {
-    padding: .48rem .9rem; min-height: 2.4rem; border: 1px solid transparent;
-    border-radius: var(--tblr-border-radius); background: var(--manager-accent); color: white;
-    font: inherit; cursor: pointer;
+.manager-forgejo details > summary {
+    cursor: pointer;
+    font-weight: 600;
 }
-button:not(.btn):hover { background: #104756; }
-:focus-visible { outline: 3px solid #0087af; outline-offset: 2px; }
-p, details { margin: .7rem 0; }
-summary { cursor: pointer; color: var(--manager-accent); }
-.create-instance > summary { margin-bottom: 1rem; color: white; }
-.create-instance form { margin-top: .5rem; }
-.create-progress:not([hidden]) { display: inline-block; margin-inline-start: .6rem; }
-pre { max-width: 100%; overflow: auto; padding: 1rem; background: var(--tblr-bg-surface-secondary); border-radius: .4rem; }
-#notice, [role=status] { padding: .8rem 1rem; border-left: 4px solid var(--manager-accent); background: white; }
-#notice { border-color: #ac401d; }
-.database:has(option[value=sqlite3]:checked) label:not(:first-child),
-.network:has(option[value=lan]:checked) label:not(:first-child) { display: none; }
-footer { margin-top: 1.5rem; color: var(--tblr-secondary-color); font-size: .85rem; }
-@media (max-width: 68rem) {
-    .fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.manager-forgejo [data-slot=sections] > details > summary {
+    padding: .8rem 0;
 }
-@media (max-width: 48rem) {
-    .fields, .domain-form .fields { grid-template-columns: minmax(0, 1fr); }
-    fieldset, .instances { padding-inline: .85rem; }
-    .instance-heading form { margin-left: 0; }
-    .instance-address { flex-basis: 100%; }
+.manager-forgejo .domain-form {
+    padding: 1rem;
+    background: var(--tblr-bg-surface-secondary);
+    border-radius: var(--tblr-border-radius);
 }
-
-.instance-toolbar { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: .5rem; margin-bottom: .65rem; }
+.manager-forgejo .database:has(option[value=sqlite3]:checked) label:not(:first-child),
+.manager-forgejo .network:has(option[value=lan]:checked) label:not(:first-child) {
+    display: none;
+}
+.manager-forgejo pre {
+    max-width: 100%;
+    overflow: auto;
+    padding: 1rem;
+    background: var(--tblr-bg-surface-secondary);
+    border-radius: var(--tblr-border-radius);
+}
+.manager-forgejo .create-instance {
+    margin-top: 1rem;
+}
+.manager-forgejo .create-instance > summary {
+    display: inline-block;
+}
+.manager-forgejo .create-progress:not([hidden]) {
+    display: inline-block;
+    margin-inline-start: .6rem;
+}
 #lifecycle-toast:not([hidden]) {
-    position: fixed; right: 1rem; bottom: 1rem; z-index: 1050;
-    display: flex; align-items: flex-start; gap: .8rem;
-    max-width: min(32rem, calc(100vw - 2rem)); padding: .8rem 1rem;
-    border: 1px solid var(--tblr-border-color); border-left: 4px solid var(--manager-accent);
-    border-radius: var(--tblr-border-radius); background: var(--tblr-bg-surface);
+    position: fixed;
+    right: 1rem;
+    bottom: 1rem;
+    z-index: 1050;
+    display: flex;
+    align-items: flex-start;
+    gap: 1rem;
+    max-width: min(32rem, calc(100vw - 2rem));
     box-shadow: var(--tblr-box-shadow-card);
 }
-#lifecycle-toast[data-state="error"] { border-left-color: #ac401d; }
-#lifecycle-toast[data-state="pending"] { border-left-color: #b17a00; }
-#lifecycle-dismiss:not(.btn) { padding: 0 .25rem; min-height: auto; color: inherit; background: transparent; }
+#lifecycle-toast[data-state=error] {
+    color: var(--tblr-danger);
+    border-color: var(--tblr-danger);
+}
+#lifecycle-toast[data-state=pending] {
+    color: var(--tblr-warning);
+    border-color: var(--tblr-warning);
+}

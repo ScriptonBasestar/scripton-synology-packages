@@ -14,37 +14,6 @@ function showLifecycle(message, state) {
     lifecycleToast.hidden = false;
 }
 
-function expandedInstances() {
-    const result = new Map();
-    for (const row of manager.querySelectorAll(".instances > li[data-instance]")) {
-        const details = new Map();
-        for (const item of row.querySelectorAll(":scope > details")) {
-            details.set(item.className, item.open);
-        }
-        result.set(row.dataset.instance, details);
-    }
-    return result;
-}
-
-function restoreExpandedInstances(saved) {
-    for (const row of manager.querySelectorAll(".instances > li[data-instance]")) {
-        const details = saved.get(row.dataset.instance);
-        if (!details) continue;
-        for (const item of row.querySelectorAll(":scope > details")) {
-            if (details.has(item.className)) item.open = details.get(item.className);
-        }
-    }
-}
-
-manager.addEventListener("click", event => {
-    const control = event.target.closest("[data-expand-instances], [data-expand-instance]");
-    if (!control) return;
-    const row = control.closest(".instances > li");
-    const open = (row ? control.dataset.expandInstance : control.dataset.expandInstances) === "open";
-    const scope = row || manager;
-    const selector = row ? ":scope > details" : ".instances > li > details";
-    for (const detail of scope.querySelectorAll(selector)) detail.open = open;
-});
 const options = {referrerPolicy: "same-origin", credentials: "same-origin", mode: "same-origin", redirect: "error", cache: "no-store"};
 
 let sessionToken;
@@ -125,7 +94,17 @@ async function requestManager(body, savedDetails) {
     if (result) result.remove();
     notice.hidden = true;
     manager.replaceChildren(...page.body.childNodes);
-    if (savedDetails) restoreExpandedInstances(savedDetails);
+    for (const field of manager.querySelectorAll("input:not([type=hidden]), select, textarea")) {
+        if (field.matches('input[type=checkbox], input[type=radio]')) {
+            field.classList.add("form-check-input");
+        } else {
+            field.classList.add(field.tagName === "SELECT" ? "form-select" : "form-control");
+        }
+    }
+    for (const button of manager.querySelectorAll("button:not(.btn)")) {
+        button.classList.add("btn", "btn-primary");
+    }
+    if (savedDetails) ManagerCards.restore(manager, savedDetails);
     for (const detail of manager.querySelectorAll(".instance-backup")) {
         const button = detail.querySelector("button");
         button.dataset.instanceStopped = String(!button.disabled);
@@ -176,7 +155,7 @@ manager.addEventListener("submit", async event => {
     const lifecycle = action === "start" || action === "stop";
     const archiving = action === "archive";
     const backingUp = action === "backup";
-    const savedDetails = (lifecycle || archiving || backingUp) ? expandedInstances() : null;
+    const savedDetails = (lifecycle || archiving || backingUp) ? ManagerCards.capture(manager) : null;
     const progress = creating && form.querySelector(".create-progress");
     const fields = creating && form.querySelector("fieldset");
     submitting = true;

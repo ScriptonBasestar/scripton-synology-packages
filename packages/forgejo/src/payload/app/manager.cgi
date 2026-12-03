@@ -947,6 +947,8 @@ def page(token, message="", preview=None, focus=None, lifecycle_result=None, por
     )
     with open(ROOT + "/target/share/manager-domain.tmpl", encoding="utf-8") as stream:
         domain_template = Template(stream.read())
+    with open(ROOT + "/target/app/instance-card.html", encoding="utf-8") as stream:
+        card_template = Template(stream.read())
     for name in names:
         try:
             status_code = subprocess.run(
@@ -996,34 +998,20 @@ def page(token, message="", preview=None, focus=None, lifecycle_result=None, por
             if valid_url else safe(root_url or "주소 확인 필요")
         )
         badge = {0: "bg-success-lt", 3: "bg-secondary-lt"}.get(status_code, "bg-warning-lt")
-        row = (
-            '<li data-instance="' + safe(name, quote=True)
-            + '"><div class="instance-heading"><strong>'
-            + safe(name)
-            + '</strong><span class="badge ' + badge + '">'
-            + safe(state)
-            + '</span><span class="instance-ports">HTTP ' + safe(port)
-            + ' · SSH ' + safe(ssh_port) + '</span><span class="instance-address">'
-            + address + '</span>'
-            + '<form method="post"><input type="hidden" name="token" value="'
-            + safe(token)
-            + '">'
-            + '<input type="hidden" name="instance" value="'
-            + safe(name)
-            + '">'
-            + '<button class="btn btn-primary btn-sm" name="action" value="start"'
-            + ("" if status_code == 3 else " disabled")
-            + '>시작</button> '
-            + '<button class="btn btn-outline-secondary btn-sm" name="action" value="stop"'
-            + ("" if status_code == 0 else " disabled")
-            + '>중지</button></form></div>'
-            + '<div class="instance-toolbar" aria-label="' + safe(name, quote=True)
-            + ' 상세 보기"><button type="button" class="btn btn-outline-secondary btn-sm"'
-            + ' data-expand-instance="open">펼치기</button>'
-            + '<button type="button" class="btn btn-outline-secondary btn-sm"'
-            + ' data-expand-instance="close">접기</button></div>'
-            + domain_form
+        actions = (
+            '<form method="post" class="d-flex gap-2">'
+            '<input type="hidden" name="token" value="' + safe(token, quote=True) + '">'
+            '<input type="hidden" name="instance" value="' + safe(name, quote=True) + '">'
+            '<button class="btn btn-primary btn-sm" name="action" value="start"'
+            + ("" if status_code == 3 else " disabled") + '>시작</button>'
+            '<button class="btn btn-outline-secondary btn-sm" name="action" value="stop"'
+            + ("" if status_code == 0 else " disabled") + '>중지</button></form>'
         )
+        meta = (
+            '<span class="text-secondary">HTTP ' + safe(port) + ' · SSH ' + safe(ssh_port) +
+            '</span> <span class="instance-address">' + address + '</span>'
+        )
+        row = domain_form
         if domain.get("mode") == "ddns":
             public = domain_connection.normalize_host(domain["public_host"])
             ddns = domain_connection.normalize_host(domain["ddns_host"])
@@ -1175,22 +1163,25 @@ def page(token, message="", preview=None, focus=None, lifecycle_result=None, por
             )
         row += '<details class="instance-admin"><summary>관리자 계정</summary>'
         row += admin_controls(name, token, config, work_path(config))
-        row += '</details></li>'
-        rows.append(row)
-    body = """<!doctype html><html lang="ko"><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Forgejo 인스턴스</title><link rel="stylesheet" href="manager.css?v=@SPK_VERSION@"><h1>Forgejo 인스턴스</h1>"""
+        row += '</details>'
+        rows.append(card_template.substitute(
+            instance=safe(name, quote=True),
+            name=safe(name),
+            status='<span class="badge ' + badge + '">' + safe(state) + '</span>',
+            meta=meta, actions=actions, sections=row,
+        ))
+    body = "<!doctype html><html lang=\"ko\"><body>"
     if message:
         result_attr = (' data-lifecycle-result="' + lifecycle_result + '"') if lifecycle_result else ""
         body += '<p role="status"' + result_attr + '>' + safe(message) + "</p>"
     body += (
-        '<div class="instance-toolbar" aria-label="인스턴스 상세 보기">'
-        '<button type="button" class="btn btn-outline-secondary btn-sm" data-expand-instances="open">'
+        '<div class="d-flex flex-wrap justify-content-end gap-2 mb-3" aria-label="인스턴스 상세 보기">'
+        '<button type="button" class="btn btn-outline-secondary btn-sm" data-expand-all="open">'
         '모두 펼치기</button>'
-        '<button type="button" class="btn btn-outline-secondary btn-sm" data-expand-instances="close">'
+        '<button type="button" class="btn btn-outline-secondary btn-sm" data-expand-all="close">'
         '모두 접기</button></div>'
     )
-    body += '<ul class="instances">' + "".join(rows) + "</ul>"
+    body += '<div class="instances">' + "".join(rows) + "</div>"
     body += (
         '''<details class="create-instance"><summary class="btn btn-primary">인스턴스 추가</summary>
 <form method="post"><fieldset><legend>인스턴스 추가</legend>
@@ -1225,7 +1216,7 @@ def page(token, message="", preview=None, focus=None, lifecycle_result=None, por
 입력한 계정에 관리자 권한이 부여됩니다.</p></details>
 <p>새 인스턴스는 중지 상태로 추가됩니다. 사용할 준비가 되면 목록에서 시작하세요.</p>
 <button class="btn btn-primary" type="submit">인스턴스 추가</button>
-<span class="create-progress" role="status" hidden></span></fieldset></form></details></html>"""
+<span class="create-progress" role="status" hidden></span></fieldset></form></details></body></html>"""
     )
     return body
 

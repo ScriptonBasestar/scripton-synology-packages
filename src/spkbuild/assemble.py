@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import gzip
 import hashlib
+import html
 import io
 import json
 import lzma
@@ -26,6 +27,7 @@ import time
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
+from string import Template
 
 from .deb import DebError, Symlink, read_debs
 from .elf import ElfError, load_problems
@@ -102,6 +104,46 @@ def _files(directory: Path) -> list[Path]:
     return sorted(p for p in directory.rglob("*") if p.is_file())
 
 
+def _include_manager_ui(pkg: Package, ch: Channel, rendered: dict[str, tuple[bytes, int]]) -> None:
+    prefix = "payload/app/"
+    fragment = rendered.pop(prefix + "manager-body.html", None)
+    if fragment is None:
+        return
+
+    shared = pkg.root.parent.parent / "shared" / "manager-ui"
+    for path in _files(shared):
+        name = path.relative_to(shared).as_posix()
+        if prefix + name in rendered:
+            raise AssembleError(f"{pkg.name}: shared manager file conflicts with {name}")
+        if name != "manager.html":
+            rendered[prefix + name] = (path.read_bytes(), 0o644)
+
+    card = Template(rendered[prefix + "instance-card.html"][0].decode())
+    empty_card = card.substitute(
+        dict.fromkeys(("instance", "name", "status", "meta", "actions", "sections"), "")
+    )
+    version = html.escape(ch.spk_version, quote=True)
+    product_style = (
+        f'<link rel="stylesheet" href="manager.css?v={version}">'
+        if prefix + "manager.css" in rendered
+        else ""
+    )
+    values = {
+        "MANAGER_BODY": fragment[0].decode(),
+        "EMPTY_CARD": empty_card,
+        "TITLE": html.escape(ch.displayname),
+        "SPK_VERSION": version,
+        "PKG_ID": html.escape(ch.id, quote=True),
+        "PRODUCT_STYLE": product_style,
+        "GUIDE_URL": f"https://github.com/ScriptonBasestar/scripton-synology-packages/blob/master/docs/{pkg.name}.md",
+    }
+    shell = shared / "manager.html"
+    rendered[prefix + "manager.html"] = (
+        render(shell.read_text(), values, str(shell)).encode(),
+        0o644,
+    )
+
+
 def render_templates(pkg: Package, ch: Channel, arch: str) -> dict[str, tuple[bytes, int]]:
     """Render every template; returns SPK-relative or payload-relative path -> (data, mode).
 
@@ -156,6 +198,7 @@ def render_templates(pkg: Package, ch: Channel, arch: str) -> dict[str, tuple[by
             if pkg.name == "forgejo" and rel == "lib/lifecycle_backup.py":
                 rendered[f"scripts/{path.name}"] = (data, 0o644)
 
+    _include_manager_ui(pkg, ch, rendered)
     port_config = _port_config(rendered)
     expected = {"protocol-file": _sc_path(ch)}
     if port_config is not None and port_config != expected:
