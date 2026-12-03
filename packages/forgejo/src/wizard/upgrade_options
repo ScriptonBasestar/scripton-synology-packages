@@ -3,7 +3,7 @@
     "step_title": "Update settings",
     "items": [
       {
-        "type": "textfield",
+        "type": "combobox",
         "desc": "Enter the absolute path to an existing writable backup directory. A backup is required when the Forgejo upstream version changes.",
         "subitems": [
           {
@@ -11,7 +11,9 @@
             "desc": "Backup folder",
             "validator": {
               "allowBlank": true
-            }
+            },
+            "editable": true,
+            "store": []
           }
         ]
       },

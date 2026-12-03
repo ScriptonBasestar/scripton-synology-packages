@@ -5,9 +5,7 @@
       "desc": "Forgejo",
       "icon": "images/@PKG_ID@-{0}.png",
       "type": "url",
-      "protocol": "http",
-      "port": "@PORT_HTTP@",
-      "url": "/",
+      "url": "/webman/3rdparty/@PKG_ID@/open.cgi",
       "allUsers": true,
       "grantPrivilege": "all",
       "advanceGrantPrivilege": true

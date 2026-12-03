@@ -11,13 +11,24 @@
             "desc": "설치 방식",
             "defaultValue": "auto",
             "editable": false,
-            "store": [["auto", "기존 설치가 있으면 재사용"], ["fresh", "빈 공유 폴더에 새로 설치"]],
-            "validator": { "allowBlank": false }
+            "store": [
+              [
+                "auto",
+                "기존 설치가 있으면 재사용"
+              ],
+              [
+                "fresh",
+                "빈 공유 폴더에 새로 설치"
+              ]
+            ],
+            "validator": {
+              "allowBlank": false
+            }
           }
         ]
       },
       {
-        "type": "textfield",
+        "type": "combobox",
         "desc": "@DISPLAYNAME@의 설정, 저장소, LFS 객체, 로그와 SQLite 데이터를 저장할 공유 폴더입니다. PostgreSQL DB는 별도로 저장됩니다. 폴더가 없으면 패키지 볼륨에 생성됩니다.",
         "subitems": [
           {
@@ -30,7 +41,14 @@
                 "expr": "/^[\\w _-]+$/",
                 "errorText": "최상위 공유 폴더 이름(영문, 숫자, 공백, _, -)을 입력하세요."
               }
-            }
+            },
+            "editable": true,
+            "store": [
+              [
+                "@PKG_ID@",
+                "@PKG_ID@"
+              ]
+            ]
           }
         ]
       },
@@ -39,6 +57,56 @@
       },
       {
         "desc": "다른 볼륨에 두려면 먼저 제어판에서 공유 폴더를 만든 뒤 그 이름을 입력하세요. 패키지를 제거해도 이 폴더는 유지됩니다. 기존 설치를 재사용하려면 app.ini가 있는 폴더를 입력하세요."
+      },
+      {
+        "type": "combobox",
+        "desc": "백업을 보관할 기존 공유 폴더를 선택하거나 해당 폴더 안의 절대 경로를 직접 입력하세요. 선택 사항이며, 패키지 계정에 쓰기 권한이 필요합니다.",
+        "subitems": [
+          {
+            "key": "wizard_default_backup",
+            "desc": "기본 백업 폴더",
+            "editable": true,
+            "store": [],
+            "validator": {
+              "allowBlank": true
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "step_title": "접속 포트",
+    "items": [
+      {
+        "type": "textfield",
+        "desc": "새 설치에 사용할 HTTP와 SSH 포트입니다. 서로 다른 미사용 포트를 입력하세요. 기존 설치를 재사용하면 기존 포트가 유지됩니다. DSM 방화벽이 켜져 있으면 선택한 포트에 대한 방화벽 허용 규칙이 필요합니다.",
+        "subitems": [
+          {
+            "key": "wizard_http_port",
+            "desc": "HTTP",
+            "defaultValue": "@PORT_HTTP@",
+            "validator": {
+              "allowBlank": false,
+              "regex": {
+                "expr": "/^[0-9]{1,5}$/",
+                "errorText": "1024부터 65535까지 입력하세요."
+              }
+            }
+          },
+          {
+            "key": "wizard_ssh_port",
+            "desc": "SSH",
+            "defaultValue": "@PORT_SSH@",
+            "validator": {
+              "allowBlank": false,
+              "regex": {
+                "expr": "/^[0-9]{1,5}$/",
+                "errorText": "1024부터 65535까지 입력하세요."
+              }
+            }
+          }
+        ]
       }
     ]
   },
@@ -54,24 +122,61 @@
             "desc": "데이터베이스 종류",
             "defaultValue": "sqlite3",
             "editable": false,
-            "store": ["sqlite3", "postgres"],
-            "validator": { "allowBlank": false }
+            "store": [
+              "sqlite3",
+              "postgres"
+            ],
+            "validator": {
+              "allowBlank": false
+            }
           }
         ]
       },
       {
         "type": "textfield",
         "subitems": [
-          { "key": "wizard_db_host", "desc": "PostgreSQL 호스트", "defaultValue": "127.0.0.1", "validator": { "allowBlank": true } },
-          { "key": "wizard_db_port", "desc": "PostgreSQL 포트", "defaultValue": "5433", "validator": { "allowBlank": true } },
-          { "key": "wizard_db_name", "desc": "PostgreSQL 데이터베이스", "validator": { "allowBlank": true } },
-          { "key": "wizard_db_user", "desc": "PostgreSQL 사용자", "validator": { "allowBlank": true } }
+          {
+            "key": "wizard_db_host",
+            "desc": "PostgreSQL 호스트",
+            "defaultValue": "127.0.0.1",
+            "validator": {
+              "allowBlank": true
+            }
+          },
+          {
+            "key": "wizard_db_port",
+            "desc": "PostgreSQL 포트",
+            "defaultValue": "5433",
+            "validator": {
+              "allowBlank": true
+            }
+          },
+          {
+            "key": "wizard_db_name",
+            "desc": "PostgreSQL 데이터베이스",
+            "validator": {
+              "allowBlank": true
+            }
+          },
+          {
+            "key": "wizard_db_user",
+            "desc": "PostgreSQL 사용자",
+            "validator": {
+              "allowBlank": true
+            }
+          }
         ]
       },
       {
         "type": "password",
         "subitems": [
-          { "key": "wizard_db_password", "desc": "PostgreSQL 비밀번호", "validator": { "allowBlank": true } }
+          {
+            "key": "wizard_db_password",
+            "desc": "PostgreSQL 비밀번호",
+            "validator": {
+              "allowBlank": true
+            }
+          }
         ]
       },
       {
@@ -127,7 +232,7 @@
         ]
       },
       {
-        "desc": "설치 후 내부 네트워크에서 http://&lt;NAS의 LAN 주소&gt;:@PORT_HTTP@/ 로 접속하세요. 외부 도메인은 DSM 메뉴의 @DISPLAYNAME@ Instance Manager에서 인스턴스별로 연결합니다. SSH 포트는 @PORT_SSH@입니다."
+        "desc": "설치 후 내부 네트워크의 NAS 주소와 선택한 HTTP 포트로 접속하세요. 외부 도메인은 DSM 메뉴의 @DISPLAYNAME@ Instance Manager에서 연결합니다."
       }
     ]
   }

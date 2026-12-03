@@ -11,13 +11,24 @@
             "desc": "Installation mode",
             "defaultValue": "auto",
             "editable": false,
-            "store": [["auto", "Reuse an existing installation if present"], ["fresh", "Create a new installation in an empty folder"]],
-            "validator": { "allowBlank": false }
+            "store": [
+              [
+                "auto",
+                "Reuse an existing installation if present"
+              ],
+              [
+                "fresh",
+                "Create a new installation in an empty folder"
+              ]
+            ],
+            "validator": {
+              "allowBlank": false
+            }
           }
         ]
       },
       {
-        "type": "textfield",
+        "type": "combobox",
         "desc": "Shared folder for @DISPLAYNAME@ configuration, repositories, LFS objects, logs and SQLite data. A PostgreSQL database is stored separately. The folder is created on the package volume if it does not exist.",
         "subitems": [
           {
@@ -30,7 +41,14 @@
                 "expr": "/^[\\w _-]+$/",
                 "errorText": "Use a top-level shared folder name (letters, digits, space, _ and -)."
               }
-            }
+            },
+            "editable": true,
+            "store": [
+              [
+                "@PKG_ID@",
+                "@PKG_ID@"
+              ]
+            ]
           }
         ]
       },
@@ -39,6 +57,56 @@
       },
       {
         "desc": "To place the data on another volume, create the shared folder in Control Panel first and enter its name here. Uninstalling keeps the folder. To reuse an installation, enter the folder containing its app.ini."
+      },
+      {
+        "type": "combobox",
+        "desc": "Select an existing backup share or enter an absolute path inside it. Optional. The package user needs write access.",
+        "subitems": [
+          {
+            "key": "wizard_default_backup",
+            "desc": "Default backup folder",
+            "editable": true,
+            "store": [],
+            "validator": {
+              "allowBlank": true
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "step_title": "Network ports",
+    "items": [
+      {
+        "type": "textfield",
+        "desc": "Ports for a new installation. Choose distinct unused HTTP and SSH ports. Reused installations retain their ports. When DSM Firewall is enabled, allow the selected ports in its rules.",
+        "subitems": [
+          {
+            "key": "wizard_http_port",
+            "desc": "HTTP",
+            "defaultValue": "@PORT_HTTP@",
+            "validator": {
+              "allowBlank": false,
+              "regex": {
+                "expr": "/^[0-9]{1,5}$/",
+                "errorText": "Enter a port from 1024 to 65535."
+              }
+            }
+          },
+          {
+            "key": "wizard_ssh_port",
+            "desc": "SSH",
+            "defaultValue": "@PORT_SSH@",
+            "validator": {
+              "allowBlank": false,
+              "regex": {
+                "expr": "/^[0-9]{1,5}$/",
+                "errorText": "Enter a port from 1024 to 65535."
+              }
+            }
+          }
+        ]
       }
     ]
   },
@@ -54,24 +122,61 @@
             "desc": "Database type",
             "defaultValue": "sqlite3",
             "editable": false,
-            "store": ["sqlite3", "postgres"],
-            "validator": { "allowBlank": false }
+            "store": [
+              "sqlite3",
+              "postgres"
+            ],
+            "validator": {
+              "allowBlank": false
+            }
           }
         ]
       },
       {
         "type": "textfield",
         "subitems": [
-          { "key": "wizard_db_host", "desc": "PostgreSQL host", "defaultValue": "127.0.0.1", "validator": { "allowBlank": true } },
-          { "key": "wizard_db_port", "desc": "PostgreSQL port", "defaultValue": "5433", "validator": { "allowBlank": true } },
-          { "key": "wizard_db_name", "desc": "PostgreSQL database", "validator": { "allowBlank": true } },
-          { "key": "wizard_db_user", "desc": "PostgreSQL user", "validator": { "allowBlank": true } }
+          {
+            "key": "wizard_db_host",
+            "desc": "PostgreSQL host",
+            "defaultValue": "127.0.0.1",
+            "validator": {
+              "allowBlank": true
+            }
+          },
+          {
+            "key": "wizard_db_port",
+            "desc": "PostgreSQL port",
+            "defaultValue": "5433",
+            "validator": {
+              "allowBlank": true
+            }
+          },
+          {
+            "key": "wizard_db_name",
+            "desc": "PostgreSQL database",
+            "validator": {
+              "allowBlank": true
+            }
+          },
+          {
+            "key": "wizard_db_user",
+            "desc": "PostgreSQL user",
+            "validator": {
+              "allowBlank": true
+            }
+          }
         ]
       },
       {
         "type": "password",
         "subitems": [
-          { "key": "wizard_db_password", "desc": "PostgreSQL password", "validator": { "allowBlank": true } }
+          {
+            "key": "wizard_db_password",
+            "desc": "PostgreSQL password",
+            "validator": {
+              "allowBlank": true
+            }
+          }
         ]
       },
       {
@@ -127,7 +232,7 @@
         ]
       },
       {
-        "desc": "After installation, open http://&lt;NAS LAN address&gt;:@PORT_HTTP@/ on your local network. Configure public domains per instance in @DISPLAYNAME@ Instance Manager from the DSM menu. Git over SSH uses port @PORT_SSH@."
+        "desc": "After installation connect to the NAS LAN address and chosen HTTP port. Configure public domains in @DISPLAYNAME@ Instance Manager from the DSM menu."
       }
     ]
   }

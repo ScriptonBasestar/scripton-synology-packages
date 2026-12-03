@@ -59,6 +59,7 @@ syslog.openlog(PACKAGE + "-manager", facility=syslog.LOG_USER)
 diagnostic("stage=entry euid=%d web=%d" % (os.geteuid(), "REQUEST_METHOD" in os.environ))
 sys.path.insert(0, ROOT + "/target/lib")
 import domain_connection  # noqa: E402
+import admin_accounts  # noqa: E402
 
 
 class UserError(Exception):
@@ -549,11 +550,44 @@ def apply_settings(form):
         os.close(lock_fd)
 
 
+def admin_controls(name, token, config, work):
+    safe = html.escape
+    try:
+        admins = admin_accounts.list_admins(ROOT, config, work)
+    except (admin_accounts.AdminError, UnicodeError) as error:
+        return ('<fieldset><legend>' + safe(name) + ' 관리자 계정</legend><p>'
+                + safe(str(error)) + '</p></fieldset>')
+    if not admins:
+        return ('<fieldset><legend>' + safe(name) + ' 관리자 계정</legend>'
+                '<p>이 인스턴스에 관리자 계정이 없습니다.</p></fieldset>')
+    options = ''.join(
+        '<option value="' + safe(item["name"], quote=True) + '">'
+        + safe(item["name"]) + ' · ' + safe(item["email"])
+        + (' (비활성)' if not item["active"] else '') + '</option>'
+        for item in admins
+    )
+    return (
+        '<fieldset><legend>' + safe(name) + ' 관리자 계정</legend>'
+        '<form method="post"><input type="hidden" name="token" value="'
+        + safe(token, quote=True) + '"><input type="hidden" name="instance" value="'
+        + safe(name, quote=True) + '"><input type="hidden" name="action" value="admin-password">'
+        '<label>관리자 계정 <select name="admin_account">' + options + '</select></label>'
+        '<label>임시 비밀번호 <input name="new_password" type="password" minlength="10" '
+        'autocomplete="new-password" required></label>'
+        '<label>임시 비밀번호 확인 <input name="confirm_password" type="password" minlength="10" '
+        'autocomplete="new-password" required></label>'
+        '<p>변경 후 해당 관리자는 Forgejo 로그인 시 비밀번호를 다시 설정해야 합니다. '
+        '명령 실행 중 임시 비밀번호가 NAS의 로컬 프로세스 목록에 잠시 보일 수 있습니다.</p>'
+        '<button>임시 비밀번호 설정</button></form></fieldset>'
+    )
+
+
 def page(token, message="", preview=None):
     safe = html.escape
     result = run_control(["list"])
     share = shared_folder()
     rows = []
+    admin_sections = []
     domain_sections = []
     names = [name for name in result.splitlines() if name]
     states = {
@@ -578,10 +612,13 @@ def page(token, message="", preview=None):
         )
         state = {0: "실행 중", 3: "중지됨"}.get(status.returncode, "상태 확인 실패")
         config = instance_config(share, name)
+        admin_sections.append(admin_controls(name, token, config, work_path(config)))
         domain = states[name]
         with open(config, encoding="utf-8", newline="") as stream:
             config_text = stream.read()
-        port = server_values(config_text).get("HTTP_PORT", "")
+        server = server_values(config_text)
+        port = server.get("HTTP_PORT", "")
+        ssh_port = server.get("SSH_PORT", "")
         if not port.isdecimal() or not 1 <= int(port) <= 65535:
             raise UserError("인스턴스 HTTP 포트를 확인할 수 없습니다.")
         domain_form = domain_template.substitute(
@@ -591,19 +628,38 @@ def page(token, message="", preview=None):
             public_host=safe(domain.get("public_host", ""), quote=True),
             ddns_host=safe(domain.get("ddns_host", "") or shared_ddns, quote=True),
         )
+        if not ssh_port.isdecimal() or not 1 <= int(ssh_port) <= 65535:
+            ssh_port = "확인 필요"
+        root_url = server.get("ROOT_URL", "")
+        try:
+            parsed_url = urllib.parse.urlsplit(root_url)
+            valid_url = (parsed_url.scheme in ("http", "https") and parsed_url.hostname
+                         and parsed_url.username is None and parsed_url.password is None
+                         and parsed_url.port != 0 and not parsed_url.fragment)
+        except ValueError:
+            valid_url = False
+        address = (
+            '<a href="' + safe(root_url, quote=True)
+            + '" target="_blank" rel="noopener noreferrer">' + safe(root_url) + "</a>"
+            if valid_url else safe(root_url or "주소 확인 필요")
+        )
+        badge = {0: "bg-success-lt", 3: "bg-secondary-lt"}.get(status.returncode, "bg-warning-lt")
         rows.append(
             "<li><div class=\"instance-heading\"><strong>"
             + safe(name)
-            + "</strong> · "
+            + '</strong><span class="badge ' + badge + '">'
             + safe(state)
+            + '</span><span class="instance-ports">HTTP ' + safe(port)
+            + ' · SSH ' + safe(ssh_port) + '</span><span class="instance-address">'
+            + address + '</span>'
             + '<form method="post"><input type="hidden" name="token" value="'
             + safe(token)
             + '">'
             + '<input type="hidden" name="instance" value="'
             + safe(name)
             + '">'
-            + '<button name="action" value="start">시작</button> '
-            '<button name="action" value="stop">중지</button></form></div>'
+            + '<button class="btn btn-primary btn-sm" name="action" value="start">시작</button> '
+            '<button class="btn btn-outline-secondary btn-sm" name="action" value="stop">중지</button></form></div>'
             + domain_form
             + "</li>"
         )
@@ -803,8 +859,10 @@ def page(token, message="", preview=None):
 <p>새 공개 도메인은 해당 인스턴스의 도메인 연결에서 외부 연결을 확인하세요.</p>
 <button>변경 내용 확인</button></fieldset></form>"""
     )
+    body += "".join(admin_sections)
     body += (
-        '''<form method="post"><fieldset><legend>인스턴스 추가</legend>
+        '''<details class="create-instance"><summary class="btn btn-primary">인스턴스 추가</summary>
+<form method="post"><fieldset><legend>인스턴스 추가</legend>
 <input type="hidden" name="token" value="'''
         + safe(token)
         + """">
@@ -833,7 +891,7 @@ def page(token, message="", preview=None):
 """ + safe(", ".join("." + suffix for suffix in RESERVED_SUFFIXES)) + """로 끝나는 이름도 사용할 수 없습니다.
 영문과 숫자로 시작하고 끝나는 40자 이내 이름을 입력하세요. '.', '_', '-'는 연속해서 쓸 수 없습니다.
 입력한 계정에 관리자 권한이 부여됩니다.</p></details>
-<button>인스턴스 추가</button></fieldset></form></html>"""
+<button class="btn btn-primary">인스턴스 추가</button></fieldset></form></details></html>"""
     )
     return body
 
@@ -920,6 +978,25 @@ def main():
             environment["INSTANCE_BIND"] = "127.0.0.1" if mode == "ddns" else "0.0.0.0"
             run_control(["create", name], environment)
             message = "인스턴스를 추가했습니다."
+        elif action == "admin-password":
+            account = form.get("admin_account", "")
+            password = form.get("new_password", "")
+            if len(password) < 10:
+                raise UserError("임시 비밀번호는 10자 이상이어야 합니다.")
+            if not hmac.compare_digest(password.encode(), form.get("confirm_password", "").encode()):
+                raise UserError("입력한 비밀번호가 서로 다릅니다.")
+            share, config = config_path(name)
+            with instance_lock(share):
+                # The manager lock prevents concurrent instance removal.
+                if name != "primary":
+                    marker = os.path.join(work_path(config), ".registered")
+                    if os.path.islink(marker) or not os.path.isfile(marker):
+                        raise UserError("인스턴스를 찾을 수 없습니다.")
+                try:
+                    admin_accounts.change_password(ROOT, config, work_path(config), account, password)
+                except admin_accounts.AdminError as error:
+                    raise UserError(str(error)) from error
+            message = "임시 비밀번호를 설정했습니다. 해당 계정으로 로그인하여 변경하세요."
         elif action == "preview":
             changes = validated_settings(form)
             _, path = config_path(name)

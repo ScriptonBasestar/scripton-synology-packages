@@ -129,7 +129,11 @@ def render_templates(pkg: Package, ch: Channel, arch: str) -> dict[str, tuple[by
                     raise AssembleError(f"{path}: rendered file is not valid JSON: {exc}") from exc
             mode = 0o755 if src_name == "scripts" or rel.endswith(".sh") else 0o644
             rendered[f"{spk_name}/{rel}"] = (data, mode)
-            if src_name == "wizard" and rel in ("uninstall_uifile.sh", "upgrade_uifile.sh"):
+            if src_name == "wizard" and rel in (
+                "install_uifile.sh",
+                "uninstall_uifile.sh",
+                "upgrade_uifile.sh",
+            ):
                 rendered[f"{spk_name}/{rel[:-3]}_krn.sh"] = (data, mode)
 
     payload_dir = src / "payload"
@@ -180,6 +184,8 @@ def icon_paths(pkg: Package) -> dict[int, Path]:
 def firewall_sc(ch: Channel) -> bytes:
     ports = ",".join(str(p) for p in ch.ports.values())
     title = f"{ch.displayname} ({', '.join(name.upper() for name in ch.ports)})"
+    if ch.id in ("scripton-forgejo", "scripton-forgejo-lts"):
+        title += " - default ports"
     lines = [
         f"[{ch.id}]",
         f'title="{title}"',
@@ -240,10 +246,17 @@ def info_file(
         fields += [
             ("dsmuidir", _DSM_UI_DIR),
             ("dsmappname", f"com.scripton.packages.{ch.id}"),
-            ("adminport", str(ch.ports[ch.admin_port])),
-            ("adminprotocol", "http"),
-            ("adminurl", "/"),
         ]
+        # Forgejo's DSM application launches the configured instance URL. A
+        # fixed INFO adminport would reject a wizard-selected alternative.
+        if pkg.name != "forgejo":
+            fields.extend(
+                [
+                    ("adminport", str(ch.ports[ch.admin_port])),
+                    ("adminprotocol", "http"),
+                    ("adminurl", "/"),
+                ]
+            )
     fields += [
         ("checksum", checksum),
         ("extractsize", str(extractsize_kb)),

@@ -5,6 +5,8 @@ import configparser
 import html
 import json
 import os
+import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -34,6 +36,35 @@ try:
     description = preview.format(inventory, host, port)
 except (OSError, ValueError, configparser.Error):
     description = "현재 설정 정보를 읽을 수 없습니다." if ko else "Could not read the current configuration."
+# Offer known DSM shares; free-form absolute input remains available.
+choices = []
+try:
+    output = subprocess.run(["/usr/syno/sbin/synoshare", "--enum"], capture_output=True,
+                            text=True, timeout=5, check=True).stdout.splitlines()
+    for name in output[4:]:
+        name = name.strip()
+        if not re.fullmatch(r"[\w _-]+", name):
+            continue
+        try:
+            path = subprocess.run(["/usr/syno/sbin/synoshare", "--get-real-path", name],
+                                  capture_output=True, text=True, timeout=5, check=True).stdout.strip()
+        except subprocess.CalledProcessError:
+            mapping = subprocess.run(["/usr/syno/sbin/synoshare", "--getmap", name],
+                                     capture_output=True, text=True, timeout=5, check=True).stdout
+            found = re.search(r"\[(/volume[0-9]+/[^\]\n]+)\]", mapping)
+            path = found.group(1) if found else ""
+        if re.fullmatch(r"/volume[0-9]+/[^/]+", path) and Path(path).is_dir():
+            choices.append(path)
+except (OSError, subprocess.SubprocessError):
+    pass
+field = pages[0]["items"][0]["subitems"][0]
+field["store"] = [[path, path] for path in choices]
+try:
+    value = (share / "custom/conf/backup-destination").read_text(encoding="utf-8").strip()
+    if value.startswith("/") and "\n" not in value and "\r" not in value:
+        field["defaultValue"] = value
+except (OSError, NameError):
+    pass
 pages[0]["items"].insert(0, {"desc": description})
 print(json.dumps(pages, ensure_ascii=True))
 PY

@@ -61,16 +61,14 @@ start_instance() {
     mkdir -p "$(dirname "${PID_FILE}")" "${home}" || { fail "cannot prepare instance runtime"; return 1; }
     cd "${work}" || return 1
     ready_url=""
-    if [ "$1" != primary ] || [ "${command_name}" = volatile-start ] || [ "${SYNOPKG_PKG_STATUS:-}" = UPGRADE ]; then
-        bind=$(awk '/^HTTP_ADDR[[:space:]]*=/ {sub(/^[^=]*=[[:space:]]*/, ""); print; exit}' "${app_ini}")
-        port=$(awk '/^HTTP_PORT[[:space:]]*=/ {sub(/^[^=]*=[[:space:]]*/, ""); print; exit}' "${app_ini}")
-        root=$(awk '/^ROOT_URL[[:space:]]*=/ {sub(/^[^=]*=[[:space:]]*/, ""); print; exit}' "${app_ini}")
-        protocol=$(awk '/^PROTOCOL[[:space:]]*=/ {sub(/^[^=]*=[[:space:]]*/, ""); print; exit}' "${app_ini}")
-        case "${bind}" in '' | 0.0.0.0) bind=127.0.0.1 ;; esac
-        if [ "${protocol}" = http ] && valid_ipv4 "${bind}" && port_valid "${port}"; then
-            url_path=$(printf '%s' "${root}" | sed 's|^[a-z]*://[^/]*||')
-            ready_url="http://${bind}:${port}${url_path%/}/api/healthz"
-        fi
+    bind=$(awk '/^HTTP_ADDR[[:space:]]*=/ {sub(/^[^=]*=[[:space:]]*/, ""); print; exit}' "${app_ini}")
+    port=$(awk '/^HTTP_PORT[[:space:]]*=/ {sub(/^[^=]*=[[:space:]]*/, ""); print; exit}' "${app_ini}")
+    root=$(awk '/^ROOT_URL[[:space:]]*=/ {sub(/^[^=]*=[[:space:]]*/, ""); print; exit}' "${app_ini}")
+    protocol=$(awk '/^PROTOCOL[[:space:]]*=/ {sub(/^[^=]*=[[:space:]]*/, ""); print; exit}' "${app_ini}")
+    case "${bind}" in '' | 0.0.0.0) bind=127.0.0.1 ;; esac
+    if [ "${protocol}" = http ] && valid_ipv4 "${bind}" && port_valid "${port}"; then
+        url_path=$(printf '%s' "${root}" | sed 's|^[a-z]*://[^/]*||')
+        ready_url="http://${bind}:${port}${url_path%/}/api/healthz"
     fi
     HOME="${home}" USER="$(id -un)" nohup "${FORGEJO_BIN}" web \
         --config "${app_ini}" --work-path "${work}" --pid "${PID_FILE}" \

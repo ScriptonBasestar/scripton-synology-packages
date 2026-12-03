@@ -3,3 +3,18 @@ if [ ! -x /usr/bin/python3 ]; then
     echo "The Forgejo instance manager requires DSM's built-in /usr/bin/python3." >&2
     exit 1
 fi
+
+# shellcheck source-path=SCRIPTDIR source=common
+. "$(dirname "$0")/common"
+[ "${SYNOPKG_PKG_STATUS:-}" != UPGRADE ] || exit 0
+case "${wizard_install_mode:-auto}" in
+    reuse) exit 0 ;;
+    auto)
+        name="${wizard_share_name:-@PKG_ID@}"
+        case "${name}" in ''|*/*|.|..) fail "invalid shared folder name"; exit 1 ;; esac
+        for volume in /volume[0-9]*; do
+            # The original config may only be readable after DSM applies the share ACL.
+            [ ! -d "${volume}/${name}/custom" ] || exit 0
+        done ;;
+esac
+check_install_ports "${wizard_http_port:-@PORT_HTTP@}" "${wizard_ssh_port:-@PORT_SSH@}"

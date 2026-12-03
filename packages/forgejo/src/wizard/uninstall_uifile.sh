@@ -6,6 +6,8 @@ import configparser
 import html
 import json
 import os
+import re
+import subprocess
 
 korean = os.environ.get("SYNOPKG_DSM_LANGUAGE") == "krn"
 labels = {
@@ -99,9 +101,38 @@ try:
                                 ["purge", labels["purge"]]],
                       "validator": {"allowBlank": False}}],
     })
-    items.append({"type": "textfield", "desc": labels["backup_desc"],
-                  "subitems": [{"key": "wizard_backup_dir", "desc": labels["backup_label"],
-                                "validator": {"allowBlank": True}}]})
+    choices = []
+    try:
+        output = subprocess.run(["/usr/syno/sbin/synoshare", "--enum"], capture_output=True,
+                                text=True, timeout=5, check=True).stdout.splitlines()
+        for share_item in output[4:]:
+            share_item = share_item.strip()
+            if not re.fullmatch(r"[\w _-]+", share_item):
+                continue
+            try:
+                path = subprocess.run(["/usr/syno/sbin/synoshare", "--get-real-path", share_item],
+                                      capture_output=True, text=True, timeout=5, check=True).stdout.strip()
+            except subprocess.CalledProcessError:
+                mapping = subprocess.run(["/usr/syno/sbin/synoshare", "--getmap", share_item],
+                                         capture_output=True, text=True, timeout=5, check=True).stdout
+                found = re.search(r"\[(/volume[0-9]+/[^\]\n]+)\]", mapping)
+                path = found.group(1) if found else ""
+            if re.fullmatch(r"/volume[0-9]+/[^/]+", path) and os.path.isdir(path):
+                choices.append([path, path])
+    except (OSError, subprocess.SubprocessError):
+        pass
+    backup_field = {"key": "wizard_backup_dir", "desc": labels["backup_label"],
+                    "editable": True, "store": choices, "validator": {"allowBlank": True}}
+    try:
+        with open(os.path.join(share, "custom", "conf", "backup-destination"),
+                  encoding="utf-8") as stream:
+            value = stream.read().strip()
+        if value.startswith("/") and "\n" not in value and "\r" not in value:
+            backup_field["defaultValue"] = value
+    except OSError:
+        pass
+    items.append({"type": "combobox", "desc": labels["backup_desc"],
+                  "subitems": [backup_field]})
     items.append({"type": "textfield", "desc": labels["confirm_desc"],
                   "subitems": [{"key": "wizard_confirm_share", "desc": labels["confirm_label"],
                                 "validator": {"allowBlank": True}}]})

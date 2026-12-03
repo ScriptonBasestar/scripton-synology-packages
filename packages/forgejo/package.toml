@@ -43,9 +43,9 @@ aarch64 = "forgejo-{version}-linux-arm64.xz"
 id = "scripton-forgejo"
 displayname = "Forgejo"
 version = "17.0.2"
-revision = 17
+revision = 18
 track = "latest"
-changelog = "Configure domains per instance in the manager and verify write authorization before submitting changes."
+changelog = "Choose shared folders and ports at installation and manage Forgejo administrators in the Tabler dashboard."
 admin_port = "http"
 ports = { http = 8630, ssh = 8631 }
 vars = {}
@@ -54,9 +54,9 @@ vars = {}
 id = "scripton-forgejo-lts"
 displayname = "Forgejo LTS"
 version = "15.0.12"
-revision = 17
+revision = 18
 track = "major"
-changelog = "Configure domains per instance in the manager and verify write authorization before submitting changes."
+changelog = "Choose shared folders and ports at installation and manage Forgejo administrators in the Tabler dashboard."
 admin_port = "http"
 ports = { http = 8635, ssh = 8636 }
 vars = {}

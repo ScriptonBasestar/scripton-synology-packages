@@ -3,7 +3,7 @@
 # generated secrets plus the administrator account entered in the wizard.
 # Forgejo's web installer is never exposed: with INSTALL_LOCK=false anyone who
 # reached the port first could claim the instance.
-# An existing app.ini is changed only when the wizard explicitly requests DDNS.
+# Existing installations retain their configured ports, accounts and data.
 
 # shellcheck source-path=SCRIPTDIR source=common
 . "$(dirname "$0")/common"
@@ -19,12 +19,20 @@ if [ ! -r "${share}" ] || [ ! -x "${share}" ]; then
 fi
 if [ "${SYNOPKG_PKG_STATUS:-}" = UPGRADE ] && [ -n "${wizard_upgrade_backup:-}" ]; then
     lifecycle_backup backup "${share}" "${wizard_upgrade_backup}" || exit 1
+    /usr/bin/python3 -I "${TARGET_DIR}/lib/backup_preference.py" store \
+        "${share}" "${wizard_upgrade_backup}" || {
+        fail "백업은 완료했지만 기본 백업 경로를 저장하지 못했습니다."
+        exit 1
+    }
 fi
 install_mode="${wizard_install_mode:-auto}"
 if [ "${SYNOPKG_PKG_STATUS:-}" = "UPGRADE" ]; then
     install_mode="reuse"
 fi
 reuse_configuration() {
+    if [ -z "${INSTANCE_WORK_PATH:-}" ] && [ -n "${wizard_default_backup:-}" ]; then
+        /usr/bin/python3 -I "${TARGET_DIR}/lib/backup_preference.py" store "${share}" "${wizard_default_backup}" || return 1
+    fi
     echo "keeping existing ${app_ini} and database"
 }
 
@@ -63,6 +71,21 @@ case "${install_mode}" in
         done
         ;;
 esac
+
+# Validate a selected destination before creating any instance data.
+if [ -z "${INSTANCE_WORK_PATH:-}" ] && [ -n "${wizard_default_backup:-}" ]; then
+    if ! /usr/bin/python3 -I "${TARGET_DIR}/lib/backup_preference.py" validate \
+        "${share}" "${wizard_default_backup}"; then
+        fail "백업 폴더를 확인하세요. 다른 공유 폴더의 기존 경로와 패키지 쓰기 권한이 필요합니다."
+        exit 1
+    fi
+fi
+
+http_port="${INSTANCE_HTTP_PORT:-${wizard_http_port:-@PORT_HTTP@}}"
+ssh_port="${INSTANCE_SSH_PORT:-${wizard_ssh_port:-@PORT_SSH@}}"
+if [ -z "${INSTANCE_WORK_PATH:-}" ]; then
+    check_install_ports "${http_port}" "${ssh_port}" || exit 1
+fi
 
 # Database fields are ignored when a retained configuration exists.
 db_type="${wizard_db_type:-sqlite3}"
@@ -214,8 +237,6 @@ if [ -z "${domain}" ]; then
     echo "could not detect the LAN address; using hostname '${domain}' (adjust DOMAIN in ${app_ini})"
 fi
 http_bind="${INSTANCE_BIND:-${wizard_bind:-0.0.0.0}}"
-http_port="${INSTANCE_HTTP_PORT:-@PORT_HTTP@}"
-ssh_port="${INSTANCE_SSH_PORT:-@PORT_SSH@}"
 root_url="${INSTANCE_ROOT_URL:-${wizard_root_url:-http://${domain}:${http_port}/}}"
 access_mode="lan"
 # Additional instances are created by the manager with their chosen mode.
@@ -390,4 +411,11 @@ fi
 db_password_file=""
 domain_published=""
 trap 'exit 1' HUP INT TERM
+if [ -z "${INSTANCE_WORK_PATH:-}" ] && [ -n "${wizard_default_backup:-}" ]; then
+    if ! /usr/bin/python3 -I "${TARGET_DIR}/lib/backup_preference.py" store \
+        "${share}" "${wizard_default_backup}"; then
+        fail "Forgejo는 생성했지만 기본 백업 경로를 저장하지 못했습니다. 설치 복구 후 백업 경로를 다시 지정하세요."
+        exit 1
+    fi
+fi
 echo "created ${app_ini} and administrator '${admin_user}'"
