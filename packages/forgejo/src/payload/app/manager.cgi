@@ -296,12 +296,15 @@ def run_control(args, environment=None, pass_fds=()):
             "administrator username": "관리자 이름과 예약 이름 목록을 확인하세요. 예: siteadmin.",
         }
         detail = next((value for key, value in known.items() if "error: " + key in diagnostics), "")
-        if (
-            not detail
-            and "error: port " in diagnostics
-            and " is already configured by " in diagnostics
-        ):
-            detail = known["is already configured by"]
+        reserved_port = re.search(r"error: port ([0-9]{1,5}) is already configured by ", diagnostics)
+        unavailable_port = re.search(
+            r"error: (HTTP|SSH) 포트 ([0-9]{1,5})를 사용할 수 없습니다", diagnostics
+        )
+        if not detail and reserved_port:
+            detail = "포트 " + reserved_port.group(1) + "은 다른 인스턴스에서 예약되어 있습니다."
+        if not detail and unavailable_port:
+            detail = (unavailable_port.group(1) + " 포트 " + unavailable_port.group(2)
+                      + "를 사용할 수 없습니다. 다른 포트를 선택하세요.")
         if not detail:
             detail = "패키지 상태와 입력값을 확인하세요."
         if action == "create":
@@ -682,11 +685,58 @@ def render_preview(preview, token):
     return body
 
 
+def listening_ports():
+    ports = set()
+    complete = True
+    for path in ("/proc/net/tcp", "/proc/net/tcp6"):
+        try:
+            with open(path, encoding="ascii") as stream:
+                next(stream)
+                for line in stream:
+                    fields = line.split()
+                    if len(fields) < 4:
+                        raise ValueError("malformed socket data")
+                    if fields[3] == "0A":
+                        port = int(fields[1].rsplit(":", 1)[1], 16)
+                        if not 1 <= port <= 65535:
+                            raise ValueError("invalid socket port")
+                        ports.add(port)
+        except (OSError, UnicodeError, ValueError, IndexError, StopIteration):
+            complete = False
+    return ports, complete
+
+
+def port_inventory(reservations):
+    listening, complete = listening_ports()
+    reserved = {port for _, _, port in reservations}
+    all_ports = sorted(listening | reserved)
+    data_ports = ",".join(str(port) for port in all_ports)
+    lines = [
+        "<li>" + html.escape(name) + " · " + html.escape(kind) + " "
+        + str(port) + "</li>"
+        for name, kind, port in reservations
+    ]
+    if not lines:
+        lines.append("<li>확인된 예약 포트가 없습니다.</li>")
+    listening_text = ", ".join(str(port) for port in sorted(listening)) or "없음"
+    warning = ("" if complete else
+               "<p>일부 수신 포트를 읽지 못했습니다. 생성 시 다시 확인합니다.</p>")
+    return (
+        '<details id="port-inventory" data-ports="' + data_ports
+        + '" data-complete="' + ("yes" if complete else "no") + '">'
+        '<summary>사용 중인 TCP 포트 보기</summary>'
+        '<p>Forgejo가 예약한 포트는 중지된 인스턴스도 포함합니다.</p><ul>'
+        + "".join(lines) + "</ul><p>현재 수신 중인 TCP 포트: "
+        + listening_text + "</p>" + warning + "</details>"
+    )
+
+
 def page(token, message="", preview=None, focus=None):
     safe = html.escape
     result = run_control(["list"])
     share = shared_folder()
     rows = []
+    reservations = []
     names = [name for name in result.splitlines() if name]
     states = {
         name: domain_connection.load_state(work_path(instance_config(share, name)))
@@ -716,6 +766,7 @@ def page(token, message="", preview=None, focus=None):
         server = server_values(config_text)
         port = server.get("HTTP_PORT", "")
         ssh_port = server.get("SSH_PORT", "")
+        ssh_listen_port = server.get("SSH_LISTEN_PORT", "")
         if not port.isdecimal() or not 1 <= int(port) <= 65535:
             raise UserError("인스턴스 HTTP 포트를 확인할 수 없습니다.")
         domain_form = domain_template.substitute(
@@ -725,8 +776,11 @@ def page(token, message="", preview=None, focus=None):
             public_host=safe(domain.get("public_host", ""), quote=True),
             ddns_host=safe(domain.get("ddns_host", "") or shared_ddns, quote=True),
         )
+        reservations.append((name, "HTTP", int(port)))
         if not ssh_port.isdecimal() or not 1 <= int(ssh_port) <= 65535:
             ssh_port = "확인 필요"
+        if ssh_listen_port.isdecimal() and 1 <= int(ssh_listen_port) <= 65535:
+            reservations.append((name, "SSH 수신", int(ssh_listen_port)))
         root_url = server.get("ROOT_URL", "")
         try:
             parsed_url = urllib.parse.urlsplit(root_url)
@@ -900,10 +954,11 @@ def page(token, message="", preview=None, focus=None):
         + safe(token)
         + """">
 <input type="hidden" name="action" value="create">
+""" + port_inventory(reservations) + """
 <div class="fields"><label>이름 <input name="instance" required pattern="[a-z][a-z0-9-]*"></label>
-<label>HTTP 포트 <input name="http_port" type="number" min="1" max="65535" required></label>
-<label>SSH 포트 <input name="ssh_port" type="number" min="1" max="65535" required></label>
-</div><h2>네트워크</h2><div class="fields network"><label>접속 방식 <select name="access_mode"><option value="lan">로컬 네트워크</option>
+<label>HTTP 포트 <input name="http_port" type="number" min="1" max="65535" aria-describedby="port-warning" required></label>
+<label>SSH 포트 <input name="ssh_port" type="number" min="1" max="65535" aria-describedby="port-warning" required></label>
+</div><p id="port-warning" aria-live="polite" hidden></p><h2>네트워크</h2><div class="fields network"><label>접속 방식 <select name="access_mode"><option value="lan">로컬 네트워크</option>
 <option value="ddns">공개 도메인과 DDNS</option></select></label>
 <label>공개 도메인 (DDNS 선택 시) <input name="public_host"></label>
 <label>NAS의 DDNS 호스트 (DDNS 선택 시) <input name="ddns_host"></label>
@@ -924,7 +979,9 @@ def page(token, message="", preview=None, focus=None):
 """ + safe(", ".join("." + suffix for suffix in RESERVED_SUFFIXES)) + """로 끝나는 이름도 사용할 수 없습니다.
 영문과 숫자로 시작하고 끝나는 40자 이내 이름을 입력하세요. '.', '_', '-'는 연속해서 쓸 수 없습니다.
 입력한 계정에 관리자 권한이 부여됩니다.</p></details>
-<button class="btn btn-primary">인스턴스 추가</button></fieldset></form></details></html>"""
+<p>새 인스턴스는 중지 상태로 추가됩니다. 사용할 준비가 되면 목록에서 시작하세요.</p>
+<button class="btn btn-primary" type="submit">인스턴스 추가</button>
+<span class="create-progress" role="status" hidden></span></fieldset></form></details></html>"""
     )
     return body
 
@@ -1012,7 +1069,7 @@ def main():
             environment["wizard_access_mode"] = mode
             environment["INSTANCE_BIND"] = "127.0.0.1" if mode == "ddns" else "0.0.0.0"
             run_control(["create", name], environment)
-            message = "인스턴스를 추가했습니다."
+            message = name + " 인스턴스를 중지 상태로 추가했습니다. 목록에서 시작을 누르면 접속할 수 있습니다."
         elif action == "admin-password":
             account = form.get("admin_account", "")
             password = form.get("new_password", "")

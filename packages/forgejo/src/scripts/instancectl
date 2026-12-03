@@ -165,6 +165,7 @@ create_instance() {
         *) fail "access mode must be lan or ddns"; return 1 ;;
     esac
     check_ports || return 1
+    check_install_ports "${INSTANCE_HTTP_PORT}" "${INSTANCE_SSH_PORT}" 1 || return 1
     [ ! -L "${instances}" ] || { fail "instance directory must not be a symlink"; return 1; }
     mkdir -p "${instances}" || { fail "cannot create instances directory"; return 1; }
     work="${instances}/${instance}"

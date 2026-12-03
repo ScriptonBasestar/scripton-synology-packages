@@ -130,16 +130,20 @@ remove_forgejo_data() {
 
 # Probe both sockets before a fresh install writes secrets, config or database.
 check_install_ports() {
-    if ! detail=$(/usr/bin/python3 -I - "$1" "$2" 2>&1 <<'PY'
+    if ! detail=$(/usr/bin/python3 -I - "$1" "$2" "${3:-1024}" 2>&1 <<'PY'
 import contextlib
 import re
 import socket
 import sys
 
-ports = sys.argv[1:]
-if not all(re.fullmatch(r"[1-9][0-9]{0,4}", s) and 1024 <= int(s) <= 65535 for s in ports):
-    sys.exit("HTTP 및 SSH 포트에는 1024~65535 사이의 정수를 입력하세요.")
-if ports[0] == ports[1]:
+ports = sys.argv[1:3]
+minimum = int(sys.argv[3])
+if minimum not in (1, 1024):
+    sys.exit("invalid minimum port")
+pattern = r"[0-9]{1,5}" if minimum == 1 else r"[1-9][0-9]{0,4}"
+if not all(re.fullmatch(pattern, s) and minimum <= int(s) <= 65535 for s in ports):
+    sys.exit("HTTP 및 SSH 포트에는 {}~65535 사이의 정수를 입력하세요.".format(minimum))
+if int(ports[0]) == int(ports[1]):
     sys.exit("HTTP 및 SSH에는 서로 다른 포트를 지정하세요.")
 with contextlib.ExitStack() as stack:
     for label, port in zip(("HTTP", "SSH"), ports):

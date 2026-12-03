@@ -53,6 +53,7 @@ p, details { margin: .7rem 0; }
 summary { cursor: pointer; color: var(--manager-accent); }
 .create-instance > summary { margin-bottom: 1rem; color: white; }
 .create-instance form { margin-top: .5rem; }
+.create-progress:not([hidden]) { display: inline-block; margin-inline-start: .6rem; }
 pre { max-width: 100%; overflow: auto; padding: 1rem; background: var(--tblr-bg-surface-secondary); border-radius: .4rem; }
 #notice, [role=status] { padding: .8rem 1rem; border-left: 4px solid var(--manager-accent); background: white; }
 #notice { border-color: #ac401d; }

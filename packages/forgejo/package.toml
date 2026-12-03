@@ -43,9 +43,9 @@ aarch64 = "forgejo-{version}-linux-arm64.xz"
 id = "scripton-forgejo"
 displayname = "Forgejo"
 version = "17.0.2"
-revision = 22
+revision = 23
 track = "latest"
-changelog = "Show backup controls beside the selected option and default to the data share backups folder."
+changelog = "Display instance creation progress, stopped state and port usage in the manager."
 admin_port = "http"
 ports = { http = 8630, ssh = 8631 }
 vars = {}
@@ -54,9 +54,9 @@ vars = {}
 id = "scripton-forgejo-lts"
 displayname = "Forgejo LTS"
 version = "15.0.12"
-revision = 22
+revision = 23
 track = "major"
-changelog = "Show backup controls beside the selected option and default to the data share backups folder."
+changelog = "Display instance creation progress, stopped state and port usage in the manager."
 admin_port = "http"
 ports = { http = 8635, ssh = 8636 }
 vars = {}
