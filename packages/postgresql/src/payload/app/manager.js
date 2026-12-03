@@ -194,7 +194,7 @@ function migrationPanel(card, item) {
     function buttons() {
         run.disabled=locked || active || !target.input.value;
         const exposed=job && ["target-starting","completed"].includes(job.phase);
-        const available=active && job && job.state!=="running";
+        const available=active && job && !["running","cutover-running","recover-running"].includes(job.state);
         commit.textContent=exposed ? "대상 확인 및 전환 완료" : "검증한 대상으로 전환";
         commit.disabled=locked || !available || (job.state!=="ready" && !exposed);
         recover.disabled=locked || !available || exposed;
@@ -203,7 +203,7 @@ function migrationPanel(card, item) {
         active=data.active;
         job=data.job || null;
         if (job && job.worker_alive===false && job.state==="running") job.state="interrupted";
-        const states={ready:"전환 대기 · 원본과 대상이 중지됨",running:"처리 중",completed:"전환 완료",
+        const states={"cutover-running":"전환 중","recover-running":"원본 복구 중",ready:"전환 대기 · 원본과 대상이 중지됨",running:"처리 중",completed:"전환 완료",
             recovered:"원본 복구 완료",failed:"작업 실패",interrupted:"작업 중단"};
 
         status.textContent=job ? [job.source_version,job.target_version].filter(Boolean).join(" → ")
