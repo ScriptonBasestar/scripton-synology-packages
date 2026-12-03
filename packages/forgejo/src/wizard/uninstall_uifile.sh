@@ -19,11 +19,11 @@ labels = {
     "backup_label": "백업 폴더" if korean else "Backup directory",
     "confirm_label": "공유 폴더 이름 확인" if korean else "Confirm shared folder name",
     "backup_desc": (
-        "백업하려면 다른 공유 폴더에 이미 존재하는 절대 경로를 입력하세요. "
-        "예: /volume1/backups/forgejo. 패키지 사용자에게 쓰기 권한이 필요합니다."
+        "백업 경로를 입력하세요. 데이터 공유 폴더의 backups를 사용하려면 @data/backups, "
+        "다른 공유 폴더는 /volume1/backups/forgejo처럼 입력하세요. 패키지 사용자에게 쓰기 권한이 필요합니다."
         if korean else
-        "For backup, enter an existing absolute directory in a different shared folder, "
-        "for example /volume1/backups/forgejo. The package user needs write access."
+        "Enter @data/backups to use the data share backups folder or an absolute directory "
+        "such as /volume1/backups/forgejo. The package user needs write access."
     ),
     "confirm_desc": (
         "데이터를 삭제하려면 위에 표시된 공유 폴더 이름을 정확히 입력하세요. "
@@ -33,9 +33,11 @@ labels = {
         "Deletion cannot be undone without a backup."
     ),
     "retained": (
+        "데이터 공유 폴더 안 backups 폴더의 백업은 데이터 삭제 시 보관됩니다. "
         "공유 폴더 자체는 유지됩니다. PostgreSQL 데이터베이스, DSM 역방향 프록시 규칙, "
         "DNS 레코드와 인증서는 별도로 확인하세요."
         if korean else
+        "Backups in the data share backups folder are retained when data is removed. "
         "The shared folder remains. PostgreSQL databases, DSM reverse proxy rules, "
         "DNS records and certificates require separate attention."
     ),
@@ -127,7 +129,7 @@ try:
         with open(os.path.join(share, "custom", "conf", "backup-destination"),
                   encoding="utf-8") as stream:
             value = stream.read().strip()
-        if value.startswith("/") and "\n" not in value and "\r" not in value:
+        if (value.startswith("/") or value == "@data/backups" or value.startswith("@data/backups/")) and "\n" not in value and "\r" not in value:
             backup_field["defaultValue"] = value
     except OSError:
         pass

@@ -27,6 +27,7 @@ OWNED_ROOTS = {
     ".forgejo-package-state",
 }
 DSM_ROOTS = {"#recycle", "@eaDir", ".forgejo-instances.lock"}
+BACKUP_ROOT = "backups"
 
 
 def within(path, parent):
@@ -35,7 +36,8 @@ def within(path, parent):
 
 def resolve_share(value):
     share = Path(value).resolve(strict=True)
-    if len(share.parts) != 3 or not share.is_dir() or not re.fullmatch(r"volume[0-9]+", share.parent.name):
+    if (len(share.parts) != 3 or not share.is_dir()
+            or not re.fullmatch(r"volume[0-9]+", share.parent.name)):
         raise ValueError("the Forgejo share must be a top-level /volumeN shared folder")
     return share
 
@@ -92,7 +94,10 @@ def read_config(work, share):
                 configured_path = Path(raw)
                 if not configured_path.is_absolute():
                     configured_path = work / configured_path
-                if not within(configured_path.resolve(), share):
+                resolved = configured_path.resolve()
+                if within(resolved, share / BACKUP_ROOT):
+                    raise ValueError("configuration references reserved backup directory")
+                if not within(resolved, share):
                     raise ValueError(
                         "configuration references a path outside the share: " + section + "." + key
                     )
@@ -109,25 +114,73 @@ def read_config(work, share):
     return parser, kind
 
 
-def destination(value, share):
-    target = Path(value)
-    if not target.is_absolute():
-        raise ValueError("backup directory must be an absolute path")
+def destination(value, share, create=False):
+    if value == "@data/backups" or value.startswith("@data/backups/"):
+        suffix = value[len("@data/backups"):].lstrip("/")
+        parts = Path(suffix).parts
+        target = share / BACKUP_ROOT
+        for part in parts:
+            if part in (".", "..") or not part:
+                raise ValueError("invalid backup directory")
+            target /= part
+    else:
+        target = Path(value)
+        if not target.is_absolute() or ".." in target.parts:
+            raise ValueError("backup directory must be an absolute path or @data/backups")
+    backup_root = share / BACKUP_ROOT
+    if within(target, backup_root):
+        if target == share:
+            raise ValueError("invalid backup directory")
+        relative = target.relative_to(share)
+        descriptor = os.open(str(share), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        missing = False
+        try:
+            for part in relative.parts:
+                if missing:
+                    continue
+                try:
+                    child = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
+                                    dir_fd=descriptor)
+                except FileNotFoundError:
+                    if not create:
+                        if not os.access("/proc/self/fd/" + str(descriptor), os.W_OK | os.X_OK):
+                            raise ValueError("backup parent directory is not writable") from None
+                        missing = True
+                        continue
+                    os.mkdir(part, 0o700, dir_fd=descriptor)
+                    child = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
+                                    dir_fd=descriptor)
+                os.close(descriptor)
+                descriptor = child
+            if not missing and not os.access("/proc/self/fd/" + str(descriptor), os.W_OK | os.X_OK):
+                raise ValueError("backup directory is not writable")
+        finally:
+            os.close(descriptor)
+        return target
+
     target = target.resolve(strict=True)
     if not target.is_dir() or within(target, share):
-        raise ValueError("backup directory must be outside the Forgejo share")
+        raise ValueError("backup directory must be outside the Forgejo share or under backups")
     parts = target.parts
     if len(parts) < 3 or not re.fullmatch(r"volume[0-9]+", parts[1]):
         raise ValueError("backup directory must be inside a /volumeN shared folder")
-    if Path(*parts[:3]) == share:
-        raise ValueError("backup must use a separate shared folder")
     return target
+
+
+def backup_free_space(target):
+    while not target.exists():
+        target = target.parent
+    return shutil.disk_usage(target).free
 
 
 def snapshot(share):
     result = {}
     root_dev = share.stat().st_dev
     for entry in sorted(share.iterdir()):
+        if entry.name == BACKUP_ROOT:
+            if entry.is_symlink() or not entry.is_dir():
+                raise ValueError("reserved backups must be a directory, not a symlink")
+            continue
         if entry.name in DSM_ROOTS:
             continue
         if entry.name not in OWNED_ROOTS:
@@ -164,6 +217,8 @@ def snapshot(share):
                     (st.st_dev, st.st_ino),
                 )
             elif stat.S_ISLNK(st.st_mode):
+                if within(path.resolve(), share / BACKUP_ROOT):
+                    raise ValueError("data symlink references excluded backups: " + str(path))
                 if not within(path.resolve(), share):
                     raise ValueError("symlink target is outside the share: " + str(path))
                 result[relative] = ("link", st.st_mode, os.readlink(path), (st.st_dev, st.st_ino))
@@ -218,7 +273,7 @@ def dump_postgres(parser, output, share):
 def backup(share, target, configs):
     before = snapshot(share)
     required = sum(item[2] for item in before.values() if item[0] == "file")
-    if shutil.disk_usage(target).free < required:
+    if backup_free_space(target) < required:
         raise ValueError("insufficient free space for the backup")
     stamp = time.strftime("%Y%m%d-%H%M%S", time.gmtime())
     with tempfile.TemporaryDirectory(prefix=".forgejo-backup-", dir=str(target)) as staging:
@@ -231,7 +286,8 @@ def backup(share, target, configs):
                 dumps.append(dump)
         archive = temp / "backup.tar"
         fd = os.open(str(archive), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-        with os.fdopen(fd, "wb") as output, tarfile.open(fileobj=output, mode="w", dereference=False) as tf:
+        with os.fdopen(fd, "wb") as output, \
+                tarfile.open(fileobj=output, mode="w", dereference=False) as tf:
             for name in sorted(before):
                 tf.inodes.clear()
                 tf.add(str(share / name), arcname="data/" + name, recursive=False)
@@ -397,8 +453,8 @@ def main():
             target = destination(sys.argv[3], share)
             required = sum(item[2] for item in current.values() if item[0] == "file")
             if (
-                not os.access(target, os.W_OK | os.X_OK)
-                or shutil.disk_usage(target).free < required
+                (target.exists() and not os.access(target, os.W_OK | os.X_OK))
+                or backup_free_space(target) < required
             ):
                 raise ValueError("backup destination is not writable or has insufficient space")
             if any(kind == "postgres" for _, _, kind in configs) and not os.access(PG, os.X_OK):
@@ -408,7 +464,7 @@ def main():
     if mode == "purge":
         before = snapshot(share)
     else:
-        before = backup(share, destination(sys.argv[3], share), configs)
+        before = backup(share, destination(sys.argv[3], share, create=True), configs)
     if mode != "backup":
         purge(share, before)
         print("Forgejo local data removed; external PostgreSQL databases remain.")

@@ -4,7 +4,7 @@
     "items": [
       {
         "type": "combobox",
-        "desc": "Enter the absolute path to an existing writable backup directory. A backup is required when the Forgejo upstream version changes. Example: /volume1/backups/forgejo.",
+        "desc": "Entering a path backs up before update and saves the default. A backup is required when the Forgejo version changes. Enter @data/backups, @data/backups/daily, or an existing absolute path in another share, for example /volume1/backups/forgejo.",
         "subitems": [
           {
             "key": "wizard_upgrade_backup",

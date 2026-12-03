@@ -28,6 +28,26 @@ for page in pages:
                 field["forceSelection"] = False
                 if field["key"] == "wizard_default_backup":
                     field["emptyText"] = "/volume1/backups/forgejo"
+# Report listener collisions as a hint. Installation validates the selected
+# ports again after the old service has stopped.
+occupied = set()
+for socket_table in ("/proc/net/tcp", "/proc/net/tcp6"):
+    try:
+        for row in Path(socket_table).read_text().splitlines()[1:]:
+            fields = row.split()
+            if len(fields) > 3 and fields[3] == "0A":
+                occupied.add(int(fields[1].rsplit(":", 1)[1], 16))
+    except (OSError, ValueError):
+        continue
+default_ports = [int("@PORT_HTTP@"), int("@PORT_SSH@")]
+busy_ports = [port for port in default_ports if port in occupied]
+if busy_ports:
+    pages[1]["items"].append({"desc": (
+        "현재 사용 중인 기본 포트: " if ko else "Default ports currently in use: "
+    ) + ", ".join(map(str, busy_ports)) + (
+        ". 기존 설치를 재사용할 때는 기존 포트를 유지합니다." if ko else
+        ". Reused installations keep their existing ports."
+    )})
 # DSM 7.2.2 introduced the custom Vue wizard renderer. Keep the legacy
 # editable field on older systems or if DSM does not supply a build number.
 version = os.environ.get("SYNOPKG_DSM_VERSION_BUILD", "")
@@ -45,6 +65,24 @@ if builds and int(builds[-1]) >= 72806:
             if not any(field.get("key") == "wizard_default_backup"
                        for field in item.get("subitems", []))
         ]
+    # The modern port editor shares the same field names as the legacy page.
+    port_source = (Path(sys.argv[1]) / "install_ports.js").read_text(encoding="utf-8")
+    port_options = {"http": "@PORT_HTTP@", "ssh": "@PORT_SSH@",
+                    "korean": ko, "occupied": sorted(occupied)}
+    port_page = next(index for index, page in enumerate(pages)
+                     if any(field.get("key") == "wizard_http_port"
+                            for item in page.get("items", [])
+                            for field in item.get("subitems", [])))
+    pages[port_page] = {
+        "custom_render_fn": port_source.replace("__PORT_OPTIONS__", json.dumps(port_options)),
+        "custom_render_name": "forgejo_install_ports"
+    }
+    location_source = (Path(sys.argv[1]) / "install_location.js").read_text(encoding="utf-8")
+    location_options = {"defaultShare": "@PKG_ID@", "korean": ko}
+    pages[0] = {
+        "custom_render_fn": location_source.replace("__LOCATION_OPTIONS__", json.dumps(location_options)),
+        "custom_render_name": "forgejo_install_location"
+    }
     source = (Path(sys.argv[1]) / "backup_browser.js").read_text(encoding="utf-8")
     options = {"key": "wizard_default_backup", "initial": "", "korean": ko}
     pages.insert(1, {"custom_render_fn": source.replace("__BACKUP_OPTIONS__", json.dumps(options)),

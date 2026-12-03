@@ -60,7 +60,7 @@
       },
       {
         "type": "combobox",
-        "desc": "Select an existing share or enter an absolute path, e.g. /volume1/backups/forgejo. Create it first and grant the package user write access.",
+        "desc": "Backup is optional. Enter @data/backups or @data/backups/daily for a subfolder in the data share, or an existing absolute path in another share, for example /volume1/backups/forgejo.",
         "subitems": [
           {
             "key": "wizard_default_backup",

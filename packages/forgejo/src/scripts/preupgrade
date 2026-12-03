@@ -3,7 +3,7 @@
 . "$(dirname "$0")/common"
 old="${SYNOPKG_OLD_PKGVER:-}"
 if [ "${old%-*}" != "@UPSTREAM_VERSION@" ] && [ -z "${wizard_upgrade_backup:-}" ]; then
-    fail "Forgejo 버전 변경 전 백업이 필요합니다. 업데이트 마법사에 별도 공유 폴더의 백업 경로를 입력하세요."
+    fail "Forgejo 버전 변경 전 백업이 필요합니다. 업데이트 마법사에서 백업 위치를 지정하세요."
     exit 1
 fi
 if [ -n "${wizard_upgrade_backup:-}" ]; then

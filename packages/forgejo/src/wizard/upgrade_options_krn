@@ -4,7 +4,7 @@
     "items": [
       {
         "type": "combobox",
-        "desc": "백업을 저장할 폴더의 절대 경로를 입력하세요. 업스트림 Forgejo 버전 변경에는 필수입니다. 폴더는 미리 만들고 패키지 계정에 쓰기 권한을 주세요. 예: /volume1/backups/forgejo.",
+        "desc": "위치를 입력하면 업데이트 전 백업하고 기본값으로 저장합니다. Forgejo 버전 변경에는 백업이 필수입니다. 데이터 공유 폴더의 @data/backups 또는 @data/backups/daily, 다른 공유 폴더의 기존 절대 경로를 입력하세요. 예: /volume1/backups/forgejo.",
         "subitems": [
           {
             "key": "wizard_upgrade_backup",

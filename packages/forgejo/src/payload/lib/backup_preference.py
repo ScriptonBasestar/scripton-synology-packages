@@ -9,16 +9,18 @@ sys.path.insert(0, str(Path(__file__).parent))
 from lifecycle_backup import destination, resolve_share
 
 
-def validate(share_name, backup_path):
+def validate(share_name, backup_path, create=False):
     share = resolve_share(share_name)
-    backup = destination(backup_path, share)
-    if not os.access(backup, os.W_OK | os.X_OK):
+    backup = destination(backup_path, share, create=create)
+    if backup.exists() and not os.access(backup, os.W_OK | os.X_OK):
         raise ValueError("backup directory is not writable by the package user")
+    if backup == share / "backups" or share / "backups" in backup.parents:
+        return "@data/" + str(backup.relative_to(share))
     return str(backup)
 
 
 def store(share_name, backup_path):
-    value = validate(share_name, backup_path)
+    value = validate(share_name, backup_path, create=True)
     folder = Path(share_name) / "custom" / "conf"
     target = folder / "backup-destination"
     if target.is_symlink():
