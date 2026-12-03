@@ -146,9 +146,15 @@ case "${db_type}" in
             127.0.0.1 | localhost) db_ssl_mode="disable" ;;
             *) db_ssl_mode="verify-full" ;;
         esac
+        client_version=$(PGHOST="${db_server}" PGPORT="${db_port}" PGDATABASE="${db_name}" \
+            PGUSER="${db_user}" PGPASSWORD="${db_password}" PGSSLMODE="${db_ssl_mode}" PGCONNECT_TIMEOUT=10 \
+            /usr/bin/python3 -I "${TARGET_DIR}/lib/lifecycle_backup.py" select-pg-client) || {
+            fail "cannot select a compatible PostgreSQL client for this database"
+            exit 1
+        }
         # Refuse databases containing application objects, including another
         # Forgejo channel or a partially completed earlier installation.
-        objects=$(PGPASSWORD="${db_password}" PGSSLMODE="${db_ssl_mode}" PGCONNECT_TIMEOUT=10 \
+        objects=$(SCRIPTON_PG_VERSION="${client_version}" PGPASSWORD="${db_password}" PGSSLMODE="${db_ssl_mode}" PGCONNECT_TIMEOUT=10 \
             "${pg}" psql -X -w -A -t -v ON_ERROR_STOP=1 \
             --host="${db_server}" --port="${db_port}" --username="${db_user}" \
             --dbname="${db_name}" -c "SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname NOT IN ('pg_catalog', 'information_schema') AND n.nspname NOT LIKE 'pg_toast%' AND n.nspname NOT LIKE 'pg_temp_%'") || {

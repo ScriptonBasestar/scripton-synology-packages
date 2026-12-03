@@ -227,31 +227,7 @@ def snapshot(share):
     return result
 
 
-def dump_postgres(parser, output, share):
-    if not os.access(PG, os.X_OK):
-        raise ValueError("Install the PostgreSQL package and a compatible pg_dump runtime before backup")
-    host = parser.get("database", "HOST", fallback="")
-    match = re.fullmatch(r"([A-Za-z0-9.-]+):([0-9]+)", host)
-    if not match:
-        raise ValueError("unsupported PostgreSQL host")
-    name = parser.get("database", "NAME", fallback="")
-    user = parser.get("database", "USER", fallback="")
-    if not name or not user:
-        raise ValueError("PostgreSQL database and user are required")
-    uri = parser.get("database", "PASSWD_URI", fallback="")
-    if not uri.startswith("file:"):
-        raise ValueError("PostgreSQL password must use a local password file")
-    password = Path(uri[5:]).resolve(strict=True)
-    if not within(password, share) or not password.is_file():
-        raise ValueError("PostgreSQL password file is outside the share")
-    env = os.environ.copy()
-    env.update(
-        PGPASSWORD=password.read_text(encoding="utf-8"),
-        PGSSLMODE=parser.get("database", "SSL_MODE", fallback="disable"),
-        PGCONNECT_TIMEOUT="10",
-    )
-    connection = ["--no-password", "--host", match.group(1), "--port", match.group(2),
-                  "--username", user, "--dbname", name]
+def select_pg_client(env, connection):
     env.pop("SCRIPTON_PG_VERSION", None)
     server = subprocess.check_output(
         [PG, "psql", "-XAt", *connection, "-c", "SHOW server_version_num"], env=env,
@@ -278,8 +254,35 @@ def dump_postgres(parser, output, share):
         if not newer:
             raise ValueError(f"install a pg_dump runtime compatible with PostgreSQL {major}")
         selected = min(newer, key=lambda version: (version[0], -version[1]))
-    if selected != default_version:
-        env["SCRIPTON_PG_VERSION"] = ".".join(map(str, selected))
+    return ".".join(map(str, selected))
+
+
+def dump_postgres(parser, output, share):
+    if not os.access(PG, os.X_OK):
+        raise ValueError("Install the PostgreSQL package and a compatible pg_dump runtime before backup")
+    host = parser.get("database", "HOST", fallback="")
+    match = re.fullmatch(r"([A-Za-z0-9.-]+):([0-9]+)", host)
+    if not match:
+        raise ValueError("unsupported PostgreSQL host")
+    name = parser.get("database", "NAME", fallback="")
+    user = parser.get("database", "USER", fallback="")
+    if not name or not user:
+        raise ValueError("PostgreSQL database and user are required")
+    uri = parser.get("database", "PASSWD_URI", fallback="")
+    if not uri.startswith("file:"):
+        raise ValueError("PostgreSQL password must use a local password file")
+    password = Path(uri[5:]).resolve(strict=True)
+    if not within(password, share) or not password.is_file():
+        raise ValueError("PostgreSQL password file is outside the share")
+    env = os.environ.copy()
+    env.update(
+        PGPASSWORD=password.read_text(encoding="utf-8"),
+        PGSSLMODE=parser.get("database", "SSL_MODE", fallback="disable"),
+        PGCONNECT_TIMEOUT="10",
+    )
+    connection = ["--no-password", "--host", match.group(1), "--port", match.group(2),
+                  "--username", user, "--dbname", name]
+    env["SCRIPTON_PG_VERSION"] = select_pg_client(env, connection)
     subprocess.run([PG, "pg_dump", "--format=custom", "--file", str(output), *connection],
                    env=env, check=True)
     subprocess.run([PG, "pg_restore", "--list", str(output)], env=env, check=True,
@@ -446,6 +449,9 @@ def purge(share, expected):
 
 
 def main():
+    if sys.argv[1:] == ["select-pg-client"]:
+        print(select_pg_client(os.environ.copy(), []))
+        return
     if len(sys.argv) < 3:
         raise ValueError(
             "usage: backup SHARE BACKUP_DIR | backup-purge SHARE BACKUP_DIR SHARE_NAME "
