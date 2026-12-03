@@ -1,7 +1,7 @@
 "use strict";
 const notice = document.querySelector("#notice");
 const options = {credentials:"same-origin", mode:"same-origin", cache:"no-store", redirect:"error"};
-let csrf, syno, tokenTime = 0, renewal;
+let csrf, syno, tokenTime = 0, renewal, runtimes = [];
 function el(tag, text, css) {
     const node = document.createElement(tag);
     if (text !== undefined) node.textContent = text;
@@ -31,8 +31,39 @@ async function request(fields) {
 }
 const labels = {admin_password:"이 인스턴스의 postgres 비밀번호",password:"새 로그인 비밀번호",
     role:"PostgreSQL 로그인 역할", owner:"기존 소유자 역할", database:"데이터베이스 이름",instance:"인스턴스 이름",port:"루프백 TCP 포트"};
+function selectField(labelText) {
+    const label=el("label",labelText,"col-md-4");
+    const input=el("select",undefined,"form-select");
+    label.append(input);
+    return {label,input};
+}
+function versionFields(f) {
+    const major=selectField("PostgreSQL 메이저"), version=selectField("마이너 버전");
+    const warning=el("p",undefined,"text-warning mb-1");
+    const majors=[...new Set(runtimes.map(r=>String(r.major)))].sort((a,b)=>Number(a)-Number(b));
+    for (const m of majors) major.input.add(new Option(m === "18" ? "18 (기본값)" : m,m));
+    major.input.value="18";
+    version.input.name="version_choice"; version.input.required=true;
+    function updateVersions() {
+        version.input.replaceChildren();
+        for (const r of runtimes.filter(r=>String(r.major)===major.input.value)) {
+            if (r.latest) version.input.add(new Option("최신 마이너 추적 · " + r.version,"major:" + r.version),0);
+            version.input.add(new Option(r.version + " 고정","pin:" + r.version));
+        }
+        version.input.selectedIndex=0;
+        updateWarning();
+    }
+    function updateWarning() {
+        warning.textContent=version.input.value.startsWith("pin:")
+            ? "고정하면 이후 보안 및 데이터 손상 수정이 자동으로 적용되지 않습니다." : "";
+    }
+    major.input.onchange=updateVersions; version.input.onchange=updateWarning;
+    updateVersions();
+    f.append(major.label,version.label,warning);
+}
 function form(parent, action, title, fields, name) {
     const f = el("form", undefined, "row g-2 my-2");
+    if (action === "create-instance") versionFields(f);
     for (const field of fields) {
         const label = el("label",labels[field],"col-md-4");
         const input = el("input",undefined,"form-control");
@@ -59,6 +90,10 @@ function form(parent, action, title, fields, name) {
         button.disabled = true; message(title + " 처리 중…");
         try {
             const fields = Object.fromEntries(new FormData(f));
+            if (fields.version_choice) {
+                [fields.track,fields.version]=fields.version_choice.split(":");
+                delete fields.version_choice;
+            }
             await request({...fields, action, instance:name || fields.instance});
             f.reset();
             await refresh();
@@ -115,12 +150,109 @@ function monitor(parent,name) {
     pause.onchange=()=>pause.checked ? clearTimeout(timer) : poll();
     manual.onclick=poll;
 }
+function migrationPanel(card, item) {
+    const d=el("details",undefined,"mt-3");
+    d.id="migration-"+item.name;
+    d.append(el("summary","버전 업데이트 및 메이저 이관")); card.append(d);
+    const status=el("p",undefined,"my-2");
+    const f=el("form",undefined,"row g-2 align-items-end");
+    const target=selectField("대상 버전"), method=selectField("적용 방식");
+    const password=el("input",undefined,"form-control");
+    password.type="password"; password.autocomplete="current-password";
+    const passwordLabel=el("label","이 인스턴스의 postgres 비밀번호","col-md-4");
+    passwordLabel.append(password);
+    const confirm=el("input"); confirm.type="checkbox";
+    const consent=el("label", " 앱의 쓰기를 중지하고 서비스 중단을 확인했습니다.","col-12");
+    consent.prepend(confirm);
+    const hint=el("p","작업 백업과 이전 데이터는 인스턴스 폴더의 manager/migration 아래에 보관됩니다.");
+    const run=el("button","업데이트 준비 시작","btn btn-primary");
+    const commit=el("button","검증한 대상으로 전환","btn btn-primary");
+    const recover=el("button","전환 전 원본 복구","btn btn-outline-secondary");
+    const controls=el("div",undefined,"d-flex gap-2 flex-wrap");
+    for (const button of [run,commit,recover]) {button.type="button"; controls.append(button);}
+    let job=null, timer, locked=false;
+    const installed=item.runtime_version || "";
+    for (const r of runtimes) {
+        const [major, minor]=r.version.split(".").map(Number);
+        const [current, patch]=installed.split(".").map(Number);
+        if (major>current || (major===current && minor>patch)) target.input.add(new Option(r.version,r.version));
+    }
+    function modes() {
+        method.input.replaceChildren();
+        if (target.input.value.split(".")[0]===installed.split(".")[0]) {
+            method.input.add(new Option("마이너 업데이트","minor"));
+        } else {
+            method.input.add(new Option("논리 백업 및 복원","logical"));
+            method.input.add(new Option("pg_upgrade 호환성 검사 및 복사","copy"));
+        }
+    }
+    target.input.onchange=modes; modes();
+    function buttons() {
+        run.disabled=locked || item.migration_active || (job && ["running","ready","interrupted"].includes(job.state)) || !target.input.value;
+        commit.disabled=locked || !job || job.state !== "ready";
+        recover.disabled=locked || !job || !["ready","interrupted","failed","recovery-required"].includes(job.state);
+    }
+    function paint(data) {
+        job=data.job || null;
+        const states={ready:"전환 대기 · 원본과 대상이 중지됨",running:"처리 중",completed:"전환 완료",
+            recovered:"원본 복구 완료",failed:"작업 실패",interrupted:"작업 중단"};
+
+        status.textContent=job ? [job.source_version,job.target_version].filter(Boolean).join(" → ")
+            + " · " + [states[job.state] || job.state,job.phase,job.message].filter(Boolean).join(" · ") : "이관 작업 기록 없음";
+        buttons();
+    }
+    async function poll() {
+        clearTimeout(timer);
+        if (!d.open || !d.isConnected) return;
+        try {paint(await request({action:"migration-status",instance:item.name}));}
+        catch(err) {status.textContent=err.message;}
+        if (d.open && d.isConnected) timer=setTimeout(poll,5000);
+    }
+    async function submit(action) {
+        if (locked) return;
+        const minor=action==="start" && method.input.value==="minor";
+        if (!confirm.checked || (!minor && action!=="recover" && !password.value)) {message("서비스 중단 확인과 현재 postgres 비밀번호가 필요합니다.",true);return;}
+        locked=true; buttons();
+        try {
+            await request({action:minor ? "apply-minor" : "migration-"+action,instance:item.name,version:target.input.value,
+                method:method.input.value,admin_password:password.value,ack:"yes",job_id:job?.id || "",
+                track:item.runtime_track==="pin" ? "pin" : "major"});
+            password.value=""; confirm.checked=false;
+            if (minor) {await refresh();message("마이너 버전을 적용했습니다.");return;}
+            message("요청을 접수했습니다. 이관 작업 상태에서 진행 결과를 확인하세요.");
+            if (action==="cutover" || action==="recover") {
+                await refresh();
+            } else {
+                await refresh();
+                const opened=document.getElementById("migration-"+item.name);
+                if (opened) opened.open=true;
+            }
+        } catch(err) {message(err.message,true);}
+        finally {locked=false;buttons();}
+    }
+    run.onclick=()=>submit("start"); commit.onclick=()=>submit("cutover"); recover.onclick=()=>submit("recover");
+    d.ontoggle=()=>d.open ? poll() : clearTimeout(timer);
+    f.onsubmit=e=>e.preventDefault();
+    f.append(target.label,method.label,passwordLabel,consent,controls);
+    d.append(hint,status,f); buttons();
+}
 async function refresh() {
-    const data=await request(); csrf=data.token;
+    const data=await request(); csrf=data.token; runtimes=data.runtimes;
     const container=document.querySelector("#instances"); container.replaceChildren();
     for (const item of data.instances) {
         const c=el("article",undefined,"card card-body mb-3"); container.append(c);
-        c.append(el("h2",item.name),el("p",(item.running ? "실행 중" : "중지됨") + " · 127.0.0.1:" + item.port));
+        if (item.unavailable) {
+            c.append(el("h2",item.name),el("p","상태를 읽을 수 없습니다. 진행 중인 작업 또는 패키지 로그를 확인하세요."));
+            const retry=el("button","다시 조회","btn btn-outline-secondary");
+            retry.onclick=()=>refresh().catch(err=>message(err.message,true));
+            c.append(retry); continue;
+        }
+        if (item.migration_active) {
+            c.append(el("h2",item.name),el("p","버전 변경 작업 중"));
+            migrationPanel(c,item); continue;
+        }
+        c.append(el("h2",item.name),el("p","PostgreSQL " + item.runtime_version + " · " +
+            (item.runtime_track === "pin" ? "마이너 고정" : item.runtime_major + ".x 최신 추적")),el("p",(item.running ? "실행 중" : "중지됨") + " · 127.0.0.1:" + item.port));
         const endpoint="127.0.0.1:" + item.port;
         const copy=el("button","연결 주소 복사","btn btn-outline-secondary btn-sm");
         copy.onclick=async () => {
@@ -131,6 +263,20 @@ async function refresh() {
         form(actions,"start","시작",[],item.name).disabled=item.running;
         form(actions,"stop","중지",[],item.name).disabled=!item.running;
         actions.append(copy);
+        if (item.runtime_planned && item.runtime_planned!==item.runtime_version) {
+            c.append(el("p","다음 시작 예정 버전 " + item.runtime_planned));
+        }
+        migrationPanel(c,item);
+        const policy=el("button",item.runtime_track==="pin" ? "최신 마이너 추적으로 변경" : "현재 마이너에 고정",
+                        "btn btn-outline-secondary");
+        policy.onclick=async () => {
+            const track=item.runtime_track==="pin" ? "major" : "pin";
+            if (track==="pin" && !window.confirm("현재 버전에 고정하면 이후 보안 수정이 자동 적용되지 않습니다. 고정할까요?")) return;
+            policy.disabled=true;
+            try {await request({action:"set-policy",instance:item.name,track}); await refresh();message("업데이트 정책을 저장했습니다.");}
+            catch(err) {message(err.message,true);policy.disabled=false;}
+        };
+        actions.append(policy);
         if (!item.running) continue;
         monitor(c,item.name);
         const d=el("details",undefined,"mt-3"); c.append(d); d.append(el("summary","계정 및 데이터베이스 관리"));

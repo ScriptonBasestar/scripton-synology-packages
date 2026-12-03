@@ -208,12 +208,56 @@ def instance_info(name):
     return json.loads(control("info", name))
 
 
+def migration(form, name):
+    if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,39}", name):
+        raise UserError("인스턴스 이름을 확인하세요.")
+    shares = [os.path.realpath(entry.path) for entry in os.scandir(ROOT + "/shares")
+              if entry.is_dir()]
+    if len(shares) != 1:
+        raise UserError("패키지 전용 공유 폴더를 확인하세요.")
+    action = form["action"][len("migration-"):]
+    payload = {"action": action, "instance": name, "share": shares[0]}
+    if action == "start":
+        info = instance_info(name)
+        if form.get("ack") != "yes":
+            raise UserError("서비스 중단과 백업 경로를 확인하세요.")
+        payload.update(source_version=info["runtime_version"], port=info["port"],
+                       target_version=form["version"], method=form["method"],
+                       admin_password=form["admin_password"], track=form.get("track", "major"))
+    if action in ("recover", "cutover"):
+        if form.get("ack") != "yes":
+            raise UserError("작업 대상과 서비스 전환을 확인하세요.")
+        payload.update(admin_password=form.get("admin_password", ""), job_id=form.get("job_id", ""))
+    run = subprocess.run([sys.executable, "-I", ROOT + "/target/lib/pg_migration.py"],
+                         input=json.dumps(payload), text=True, capture_output=True, timeout=45,
+                         env={"PATH": "/usr/bin:/bin", "HOME": ROOT + "/var"})
+    reply = json.loads(run.stdout)
+    if not reply.get("ok"):
+        raise UserError(reply.get("error", "이관 상태를 확인하세요."))
+    return reply["result"]
+
+
 def execute(form):
     action = form["action"]
     name = form.get("instance", "")
+    if action in ("migration-start", "migration-status", "migration-cutover", "migration-recover"):
+        return migration(form, name)
+    if action == "apply-minor":
+        instance_info(name)
+        if form.get("ack") != "yes":
+            raise UserError("마이너 업데이트를 적용할 서비스 중단 시간을 확인하세요.")
+        control("apply-minor", name, extra={"PG_RUNTIME_VERSION": form["version"],
+                                            "PG_RUNTIME_TRACK": form["track"]})
+        return None
+    if action == "set-policy":
+        instance_info(name)
+        control("set-policy", name, extra={"PG_RUNTIME_TRACK": form["track"]})
+        return None
     if action == "create-instance":
         control("create", name, extra={"PG_INSTANCE_PORT": form["port"],
-                "PG_ADMIN_PASSWORD": form["admin_password"]})
+                "PG_ADMIN_PASSWORD": form["admin_password"],
+                "PG_RUNTIME_VERSION": form.get("version", "18"),
+                "PG_RUNTIME_TRACK": form.get("track", "major")})
         return None
     info = instance_info(name)
     if action in ("start", "stop"):
@@ -236,7 +280,8 @@ def execute(form):
             request["password"] = form["password"]
     result = subprocess.run([sys.executable, "-I", ROOT + "/target/lib/pg_admin.py"],
                             input=json.dumps(request), text=True, capture_output=True,
-                            env={"PATH": "/usr/bin:/bin", "HOME": ROOT + "/var"},
+                            env={"PATH": "/usr/bin:/bin", "HOME": ROOT + "/var",
+                                 "SCRIPTON_PG_VERSION": info["runtime_version"]},
                             timeout=45)
     reply = json.loads(result.stdout)
     if not reply["ok"]:
@@ -256,8 +301,13 @@ def handle():
             token = make_token(user, session, origin)
             secure = "; Secure" if origin.startswith("https:") else ""
             headers.append(f"Set-Cookie: {TOKEN_COOKIE}={token}; Path=/webman/3rdparty/{PACKAGE}/; HttpOnly; SameSite=Strict{secure}")
-        instances = [dict(instance_info(n), name=n) for n in control("list").splitlines()]
-        return {"token": token, "instances": instances}, headers
+        instances = []
+        for name in control("list").splitlines():
+            try:
+                instances.append(dict(instance_info(name), name=name))
+            except UserError:
+                instances.append({"name": name, "unavailable": True})
+        return {"token": token, "instances": instances, "runtimes": json.loads(control("runtimes"))}, headers
     if os.environ.get("REQUEST_METHOD") != "POST":
         raise UserError("지원하지 않는 요청입니다.")
     form = read_form()

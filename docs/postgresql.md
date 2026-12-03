@@ -9,7 +9,7 @@ PGDG(PostgreSQL 공식 Debian 저장소)의 bookworm 패키지와, 그 프로그
 | --- | --- | --- | --- | --- |
 | pg18 | `scripton-postgresql-18` | 18.7 | 5433 (루프백) | `scripton-postgresql-18` |
 
-PostgreSQL 메이저 버전마다 패키지가 따로다. 데이터 디렉터리 형식이 메이저마다 달라서, 한 패키지 안에서는 마이너 업데이트만 한다.
+패키지 ID는 기존 18 설치와의 호환을 위해 유지한다. 설치 마법사에서 PostgreSQL 15~19를 선택할 수 있고, 기본값은 18의 최신 마이너다. 각 인스턴스는 선택한 버전의 서버·클라이언트와 라이브러리를 사용한다. SPK의 버전과 인스턴스의 실제 PostgreSQL 버전은 관리 화면에서 구분해 확인한다.
 
 ## 런타임 구성
 
@@ -18,7 +18,7 @@ PostgreSQL 메이저 버전마다 패키지가 따로다. 데이터 디렉터리
   DSM이 자체 PostgreSQL에 5432와 기본 소켓을 쓰기 때문이다.
 - DSM 관리자용 바로가기에서 인스턴스를 관리한다. TCP 포트는 NAS 내부에서만 사용한다. LAN이나 인터넷에서 접속하는 구성은 지원하지 않는다.
 - 인증: `scram-sha-256`
-- 클러스터: UTF8, `builtin` 로캘 제공자 `C.UTF-8`. 문자열 정렬은 코드 포인트 순서다.
+- 클러스터: UTF8이며, 새 클러스터의 로캘 초기화 옵션은 메이저별로 적용한다.
 - 포함: `postgresql-18`과 `postgresql-client-18`의 프로그램(`psql`, `pg_dump`, `pg_basebackup` 등)과 contrib 확장
 - 제외: JIT(LLVM, `jit = off`), Cyrus SASL 플러그인, 그 밖의 확장 패키지(PL/Python, pgvector 등)
 
@@ -131,23 +131,20 @@ SSL_MODE = disable
 
 ## 업그레이드
 
-### 마이너 (예: 18.7 → 18.8)
+### 새 설치와 마이너 선택
 
-패키지 업데이트로 끝난다. 실행 중이면 `preupgrade`가 서버를 멈춘 뒤 프로그램을 바꾼다.
-[PostgreSQL 릴리스 노트](https://www.postgresql.org/docs/18/release.html)에 후속 조치(`REINDEX` 등)가 있으면 직접 실행한다.
-`<버전>-<revision>`의 revision만 오른 업데이트는 동봉 라이브러리나 패키징이 바뀐 것이다.
+설치 마법사와 **인스턴스 추가**에서 메이저를 선택한다. **최신 마이너 추적**은 선택한 메이저에서 패키지가 제공하는 최신 버전을 사용한다. **특정 마이너 고정**은 선택한 버전을 계속 사용하므로 이후 보안·오류 수정을 받으려면 직접 업데이트해야 한다. 실행 중인 서버의 정확한 버전과 업데이트 정책은 인스턴스 카드에서 확인한다.
 
-### 메이저 (다음 메이저 패키지가 나온 뒤)
+기존 18 클러스터의 데이터 경로, 포트와 계정은 재사용한다. 서버마다 데이터 디렉터리가 다르므로 16과 19를 한 NAS에서 다른 포트로 실행할 수 있다. DB를 사용하는 앱의 점검 시간에 마이너를 적용한다. 적용 전 해당 릴리스 노트에서 재색인 등 후속 조치를 확인한다. [PostgreSQL 릴리스 노트](https://www.postgresql.org/docs/release/)
 
-새 메이저는 다른 패키지 ID·포트·공유 폴더를 쓴다. 이 패키지는 다른 메이저의 클러스터를 열지 않는다.
+### 메이저 이관 (예: 16 → 19)
 
-1. 백업한다.
-2. 새 패키지를 **새 공유 폴더**로 설치한다.
-3. 새 패키지의 `pg_dumpall`로 5433의 이전 서버를 덤프해 새 서버에 복원한다.
-   `postgres` 역할이 이미 있다는 오류는 예상되는 것이고, 복원 뒤 `postgres` 비밀번호는 이전 서버의 값이 된다.
-4. 확장, 콜레이션, 인증 설정, 릴리스 노트의 호환성 변경을 확인한 뒤 앱의 접속 포트를 바꾼다.
+1. 인스턴스 카드의 **버전 업데이트 및 메이저 이관**을 열고 대상 버전과 방식을 선택한다. 논리 방식은 원본을 덤프하고 새 클러스터에 복원한다. 복사 방식은 대상 메이저의 `pg_upgrade --check`로 호환성을 확인하고 파일을 복사한다.
+2. 여유 공간과 확장 호환성을 확인하고 앱 쓰기를 중지한다. 작업을 시작하면 서비스가 중단된다. 작업 백업과 원본 데이터는 인스턴스의 `manager/migration` 아래에 보관된다. 같은 볼륨에 있으므로 장애 복구용 별도 백업도 준비한다.
+3. 마법사가 준비 완료를 표시하면 **검증한 대상으로 전환**하거나 **전환 전 원본 복구**를 선택한다. 전환 전까지 앱은 중지한 상태로 둔다. 진행 상태는 관리 화면을 다시 열어 확인할 수 있다.
+4. 전환 후에는 같은 포트에서 앱 접속과 주요 데이터를 확인한다. 대상이 서비스 쓰기를 받을 수 있게 된 뒤에는 원본으로 자동 복귀하지 않는다. 19에서 발생한 쓰기를 보존해야 하기 때문이다.
 
-두 패키지 사이의 `pg_upgrade`는 지원하지 않으며 검증하지 않았다.
+메이저를 건너뛰는 이관은 중간 메이저의 릴리스 노트와 확장의 지원 범위도 확인한다. 복제 슬롯이나 사용자 테이블스페이스 등 자동 이전 대상에서 제외되는 구성이 있으면 원본을 유지하고 전용 이관 절차를 사용한다. [PostgreSQL 버전 정책](https://www.postgresql.org/support/versioning/) · [pg_upgrade](https://www.postgresql.org/docs/19/pgupgrade.html)
 
 ## 주의: 서버가 실행하는 외부 명령
 
@@ -163,10 +160,14 @@ archive_command = 'unset LD_LIBRARY_PATH; /path/to/archive.sh "%p" "%f"'
 
 ## 지원 기간과 업데이트
 
-| 대상 | 지원 종료 | 근거 (2026-11-30 확인) |
+| 대상 | 지원 종료 | 근거 |
 | --- | --- | --- |
 | 동봉 Debian 12 라이브러리 (LTS) | 2028-06-30 | [Debian wiki: LTS/Bookworm](https://wiki.debian.org/LTS/Bookworm) |
-| PostgreSQL 18 (마지막 릴리스) | 2030-11-14 | [Versioning policy](https://www.postgresql.org/support/versioning/) |
+| PostgreSQL 15 | 2027-11-11 | [Versioning policy](https://www.postgresql.org/support/versioning/) |
+| PostgreSQL 16 | 2028-11-09 | [Versioning policy](https://www.postgresql.org/support/versioning/) |
+| PostgreSQL 17 | 2029-11-08 | [Versioning policy](https://www.postgresql.org/support/versioning/) |
+| PostgreSQL 19 | 2031-11-19 | [Versioning policy](https://www.postgresql.org/support/versioning/) |
+| PostgreSQL 18 | 2030-11-14 | [Versioning policy](https://www.postgresql.org/support/versioning/) |
 
 라이브러리 지원이 먼저 끝나므로 **2028-06-30 전에** 이전 계획이 필요하다.
 

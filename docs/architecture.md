@@ -2,7 +2,7 @@
 
 ## 목표와 범위
 
-- **1단계(현재)**: DSM 7.2+용 `.spk`를 재현 가능하게 빌드한다. 패키지는 Forgejo와 PostgreSQL 18.
+- **1단계(현재)**: DSM 7.2+용 `.spk`를 재현 가능하게 빌드한다. 패키지는 Forgejo와 PostgreSQL(기본 18).
 - **확장**: 공개 패키지 저장소(spkrepo 호환 피드)로 DSM 패키지 센터에 소스로 등록하고,
   Scripton 자체 제품(nd-stack, gitrump, sigdock)을 완성되는 순서로 추가한다.
 
@@ -18,7 +18,7 @@
 | 재현성 | USTAR, uid/gid 0, 고정 mtime(`SOURCE_DATE_EPOCH` 또는 HEAD 커밋 시각), gzip 헤더 고정 | 같은 커밋 → 같은 SPK 바이트. 저장소 피드에 올린 파일을 누구나 재검증할 수 있다. |
 | 권한 | DSM 7 `run-as: package` (root 없음) | DSM 7은 서드파티 root 실행을 사실상 막는다. 1024 이상 포트를 쓴다(Git SSH는 Forgejo 내장 SSH 서버). |
 | 데이터 위치 | 마법사로 고른 **공유 폴더**에 전부(설정·DB·파일·애플리케이션 로그) | DSM은 제거 시 `var/`를 지운다. 공유 폴더는 남으므로 재설치와 볼륨 이전이 단순해진다. `var/`에는 pid와 콘솔 로그만 둔다. 실행 중인 DB의 파일 복사는 일관되지 않으므로 백업 방법은 패키지 문서를 따른다. |
-| 채널 | 채널마다 **별도 패키지 ID** (`scripton-forgejo`, `scripton-forgejo-lts`, `scripton-postgresql-18`) | DSM 패키지 센터에는 채널 개념이 없다. ID를 나누면 동시에 설치할 수 있고, 메이저 업그레이드(LTS→stable, PostgreSQL 메이저)가 사용자 선택이 된다. |
+| 채널 | 채널마다 **별도 패키지 ID** (`scripton-forgejo`, `scripton-forgejo-lts`, `scripton-postgresql-18`) | DSM 패키지 센터에는 채널 개념이 없다. ID를 나누면 동시에 설치할 수 있고, Forgejo 채널 전환은 사용자가 선택한다. PostgreSQL은 기존 패키지 ID를 유지하며 인스턴스 단위로 메이저 버전을 선택하고 이관한다. |
 | 포트 | 패키지·채널마다 고유, `validate`가 저장소 전체 중복 검사 | 모든 패키지를 한 NAS에 같이 깔 수 있어야 한다. SynoCommunity forgejo(8620), DSM 자체 PostgreSQL(5432)과 겹치지 않는다. |
 
 ## 디렉터리
@@ -49,7 +49,7 @@ dist/                               빌드 산출물 SPK (git 무시)
 
 ## 로드맵
 
-1. 현재: Forgejo stable/LTS SPK, PostgreSQL 18 SPK
+1. 현재: Forgejo stable/LTS SPK, PostgreSQL 15~19 통합 SPK
 2. (완료) CI에서 `lint`·`validate`·`build`, `master` push마다 채널별 GitHub Release 발행
 3. (진행) 정적 패키지 센터 소스: GitHub Pages `synology.scripton.cloud`, 아키텍처별 색인, SPK는 Release에서 다운로드 ([release.md](release.md#패키지-센터-소스-github-pages)). 남은 것: DSM 장비 등록 검증, SPK 코드 서명
 4. (완료) 업스트림 변화 매일 감지 → 같은 메이저와 동봉 패키지 변경은 lock 갱신 PR, 새 메이저는 이슈 ([release.md](release.md))

@@ -229,7 +229,7 @@ def snapshot(share):
 
 def dump_postgres(parser, output, share):
     if not os.access(PG, os.X_OK):
-        raise ValueError("PostgreSQL 18 pg_dump is required for a PostgreSQL backup")
+        raise ValueError("Install the PostgreSQL package and a compatible pg_dump runtime before backup")
     host = parser.get("database", "HOST", fallback="")
     match = re.fullmatch(r"([A-Za-z0-9.-]+):([0-9]+)", host)
     if not match:
@@ -250,24 +250,40 @@ def dump_postgres(parser, output, share):
         PGSSLMODE=parser.get("database", "SSL_MODE", fallback="disable"),
         PGCONNECT_TIMEOUT="10",
     )
-    command = [
-        PG,
-        "pg_dump",
-        "--format=custom",
-        "--no-password",
-        "--host",
-        match.group(1),
-        "--port",
-        match.group(2),
-        "--username",
-        user,
-        "--file",
-        str(output),
-        "--dbname",
-        name,
-    ]
-    subprocess.run(command, env=env, check=True)
-    subprocess.run([PG, "pg_restore", "--list", str(output)], check=True, stdout=subprocess.DEVNULL)
+    connection = ["--no-password", "--host", match.group(1), "--port", match.group(2),
+                  "--username", user, "--dbname", name]
+    env.pop("SCRIPTON_PG_VERSION", None)
+    server = subprocess.check_output(
+        [PG, "psql", "-XAt", *connection, "-c", "SHOW server_version_num"], env=env,
+        text=True, timeout=30,
+    ).strip()
+    if not server.isdecimal():
+        raise ValueError("cannot read PostgreSQL server version")
+    major = int(server) // 10000
+    root = Path(PG).parent.parent
+    bundled = subprocess.check_output([PG, "pg_dump", "--version"], env=env, text=True)
+    found = re.search(r"PostgreSQL\) (\d+)\.(\d+)", bundled)
+    if not found:
+        raise ValueError("cannot identify packaged pg_dump")
+    default_version = (int(found[1]), int(found[2]))
+    available = {default_version}
+    for directory in (root / "runtimes").glob("*"):
+        if re.fullmatch(r"[0-9]+\.[0-9]+", directory.name) and directory.is_dir():
+            available.add(tuple(map(int, directory.name.split("."))))
+    matches = [version for version in available if version[0] == major]
+    if matches:
+        selected = max(matches)
+    else:
+        newer = [version for version in available if version[0] > major]
+        if not newer:
+            raise ValueError(f"install a pg_dump runtime compatible with PostgreSQL {major}")
+        selected = min(newer, key=lambda version: (version[0], -version[1]))
+    if selected != default_version:
+        env["SCRIPTON_PG_VERSION"] = ".".join(map(str, selected))
+    subprocess.run([PG, "pg_dump", "--format=custom", "--file", str(output), *connection],
+                   env=env, check=True)
+    subprocess.run([PG, "pg_restore", "--list", str(output)], env=env, check=True,
+                   stdout=subprocess.DEVNULL)
 
 
 def backup(share, target, configs):
@@ -458,7 +474,7 @@ def main():
             ):
                 raise ValueError("backup destination is not writable or has insufficient space")
             if any(kind == "postgres" for _, _, kind in configs) and not os.access(PG, os.X_OK):
-                raise ValueError("PostgreSQL 18 pg_dump is required for a PostgreSQL backup")
+                raise ValueError("Install the PostgreSQL package and a compatible pg_dump runtime before backup")
         print("preflight passed")
         return
     if mode == "purge":

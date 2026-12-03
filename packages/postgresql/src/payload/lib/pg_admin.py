@@ -120,6 +120,8 @@ def psql(port, data, user, secret, sql, admin=False):
         "PGSSLMODE": "disable",
         "PGOPTIONS": "-c statement_timeout=10000 -c lock_timeout=5000",
     }
+    if os.environ.get("SCRIPTON_PG_VERSION"):
+        env["SCRIPTON_PG_VERSION"] = os.environ["SCRIPTON_PG_VERSION"]
     try:
         result = subprocess.run(
             [PG, "psql", "-X", "-w", "-q", "-A", "-t", "-v", "ON_ERROR_STOP=1",
