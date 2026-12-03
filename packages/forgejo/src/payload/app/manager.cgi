@@ -607,13 +607,86 @@ def admin_controls(name, token, config, work):
     )
 
 
-def page(token, message="", preview=None):
+def render_preview(preview, token):
+    safe = html.escape
+    body = ""
+    name, changes, config_hash, port, previous = preview
+    body += "<fieldset><legend>변경 내용 확인</legend><p>인스턴스 " + safe(name) + "</p><ul>"
+    body += "".join(
+        "<li>"
+        + safe(key)
+        + ": "
+        + safe(previous.get(key, "(기본값)"))
+        + " → "
+        + safe(value)
+        + "</li>"
+        for key, value in changes.items()
+    )
+    body += (
+        '</ul><form method="post"><input type="hidden" name="token" value="'
+        + safe(token)
+        + '">'
+    )
+    body += '<input type="hidden" name="instance" value="' + safe(name) + '">'
+    body += (
+        '<input type="hidden" name="root_url" value="'
+        + safe(changes["ROOT_URL"], quote=True)
+        + '">'
+    )
+    body += (
+        '<input type="hidden" name="bind" value="'
+        + safe(changes["HTTP_ADDR"], quote=True)
+        + '">'
+    )
+    body += '<input type="hidden" name="config_hash" value="' + safe(config_hash) + '">'
+    body += '<button name="action" value="apply">설정 적용</button></form></fieldset>'
+    target = "127.0.0.1" if changes["HTTP_ADDR"] == "127.0.0.1" else "<NAS 주소>"
+    body += (
+        "<p>DSM 리버스 프록시 대상은 HTTP "
+        + safe(target)
+        + ":"
+        + safe(port)
+        + "입니다. 원본에는 외부 URL의 호스트와 포트를 지정하세요.</p>"
+    )
+    if changes["HTTP_ADDR"] == "0.0.0.0":
+        body += "<p>0.0.0.0은 NAS의 모든 IPv4 네트워크 인터페이스에서 접속을 받습니다.</p>"
+    body += (
+        "<p>Nginx 예시</p><pre>"
+        + safe(
+            "location / {\n    proxy_pass http://"
+            + target
+            + ":"
+            + port
+            + ";\n    proxy_set_header Host $host;\n"
+            "    proxy_http_version 1.1;\n"
+            "    proxy_set_header Upgrade $http_upgrade;\n"
+            '    proxy_set_header Connection "upgrade";\n'
+            "    proxy_set_header X-Real-IP $remote_addr;\n"
+            "    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n"
+            "    proxy_set_header X-Forwarded-Proto $scheme;\n}"
+        )
+        + "</pre>"
+    )
+    body += (
+        "<p>Caddy 예시</p><pre>"
+        + safe(
+            urllib.parse.urlsplit(changes["ROOT_URL"]).netloc
+            + " {\n    reverse_proxy "
+            + target
+            + ":"
+            + port
+            + "\n}"
+        )
+        + "</pre>"
+    )
+    return body
+
+
+def page(token, message="", preview=None, focus=None):
     safe = html.escape
     result = run_control(["list"])
     share = shared_folder()
     rows = []
-    admin_sections = []
-    domain_sections = []
     names = [name for name in result.splitlines() if name]
     states = {
         name: domain_connection.load_state(work_path(instance_config(share, name)))
@@ -637,7 +710,6 @@ def page(token, message="", preview=None):
         )
         state = {0: "실행 중", 3: "중지됨"}.get(status.returncode, "상태 확인 실패")
         config = instance_config(share, name)
-        admin_sections.append(admin_controls(name, token, config, work_path(config)))
         domain = states[name]
         with open(config, encoding="utf-8", newline="") as stream:
             config_text = stream.read()
@@ -669,7 +741,7 @@ def page(token, message="", preview=None):
             if valid_url else safe(root_url or "주소 확인 필요")
         )
         badge = {0: "bg-success-lt", 3: "bg-secondary-lt"}.get(status.returncode, "bg-warning-lt")
-        rows.append(
+        row = (
             "<li><div class=\"instance-heading\"><strong>"
             + safe(name)
             + '</strong><span class="badge ' + badge + '">'
@@ -686,7 +758,6 @@ def page(token, message="", preview=None):
             + '<button class="btn btn-primary btn-sm" name="action" value="start">시작</button> '
             '<button class="btn btn-outline-secondary btn-sm" name="action" value="stop">중지</button></form></div>'
             + domain_form
-            + "</li>"
         )
         if domain.get("mode") == "ddns":
             public = domain_connection.normalize_host(domain["public_host"])
@@ -784,107 +855,44 @@ def page(token, message="", preview=None):
                 )
                 item += '<input type="hidden" name="bind" value="127.0.0.1">'
                 item += '<button name="action" value="preview">도메인 적용 검토</button></form>'
-            domain_sections.append(item + "</fieldset>")
+            verification_open = " open" if focus == (name, "domain") else ""
+            row += ('<details class="instance-verification"' + verification_open + '>'
+                    '<summary>도메인 연결 상태와 확인</summary>' + item + '</fieldset></details>')
+        active_preview = preview if preview and preview[0] == name else None
+        current_url = active_preview[1]["ROOT_URL"] if active_preview else root_url
+        bind = active_preview[1]["HTTP_ADDR"] if active_preview else server.get("HTTP_ADDR", "0.0.0.0")
+        unknown_bind = ('<option value="" selected disabled>현재 수신 주소: '
+                        + safe(bind) + ' · 변경할 방식을 선택하세요</option>'
+                        if bind not in ("127.0.0.1", "0.0.0.0") else "")
+        loopback_selected = " selected" if bind == "127.0.0.1" else ""
+        external_selected = " selected" if bind == "0.0.0.0" else ""
+        opened = " open" if active_preview else ""
+        row += (
+            '<details class="instance-proxy"' + opened + '><summary>외부 주소와 프록시</summary>'
+            '<fieldset><form method="post"><input type="hidden" name="token" value="'
+            + safe(token, quote=True) + '"><input type="hidden" name="action" value="preview">'
+            '<input type="hidden" name="instance" value="' + safe(name, quote=True) + '">'
+            '<label>외부 URL <input type="url" name="root_url" required value="'
+            + safe(current_url, quote=True) + '"></label>'
+            '<label>접속 방식 <select name="bind" required>' + unknown_bind +
+            '<option value="127.0.0.1"' + loopback_selected + '>같은 NAS의 프록시</option>'
+            '<option value="0.0.0.0"' + external_selected + '>외부 프록시 또는 직접 접속</option>'
+            '</select></label><p>프록시 대상은 이 인스턴스의 HTTP 포트 '
+            + safe(port) + '입니다. 새 공개 도메인은 먼저 도메인 연결에서 확인하세요.</p>'
+            '<button>변경 내용 확인</button></form></fieldset>'
+        )
+        if active_preview:
+            row += render_preview(active_preview, token)
+        row += '</details><details class="instance-admin"><summary>관리자 계정</summary>'
+        row += admin_controls(name, token, config, work_path(config))
+        row += '</details></li>'
+        rows.append(row)
     body = """<!doctype html><html lang="ko"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Forgejo 인스턴스</title><link rel="stylesheet" href="manager.css?v=@SPK_VERSION@"><h1>Forgejo 인스턴스</h1>"""
     if message:
         body += '<p role="status">' + safe(message) + "</p>"
     body += '<ul class="instances">' + "".join(rows) + "</ul>"
-    body += "".join(domain_sections)
-    if preview:
-        name, changes, config_hash, port, previous = preview
-        body += "<fieldset><legend>변경 내용 확인</legend><p>인스턴스 " + safe(name) + "</p><ul>"
-        body += "".join(
-            "<li>"
-            + safe(key)
-            + ": "
-            + safe(previous.get(key, "(기본값)"))
-            + " → "
-            + safe(value)
-            + "</li>"
-            for key, value in changes.items()
-        )
-        body += (
-            '</ul><form method="post"><input type="hidden" name="token" value="'
-            + safe(token)
-            + '">'
-        )
-        body += '<input type="hidden" name="instance" value="' + safe(name) + '">'
-        body += (
-            '<input type="hidden" name="root_url" value="'
-            + safe(changes["ROOT_URL"], quote=True)
-            + '">'
-        )
-        body += (
-            '<input type="hidden" name="bind" value="'
-            + safe(changes["HTTP_ADDR"], quote=True)
-            + '">'
-        )
-        body += '<input type="hidden" name="config_hash" value="' + safe(config_hash) + '">'
-        body += '<button name="action" value="apply">설정 적용</button></form></fieldset>'
-        target = "127.0.0.1" if changes["HTTP_ADDR"] == "127.0.0.1" else "<NAS 주소>"
-        body += (
-            "<p>DSM 리버스 프록시 대상은 HTTP "
-            + safe(target)
-            + ":"
-            + safe(port)
-            + "입니다. 원본에는 외부 URL의 호스트와 포트를 지정하세요.</p>"
-        )
-        if changes["HTTP_ADDR"] == "0.0.0.0":
-            body += "<p>0.0.0.0은 NAS의 모든 IPv4 네트워크 인터페이스에서 접속을 받습니다.</p>"
-        body += (
-            "<p>Nginx 예시</p><pre>"
-            + safe(
-                "location / {\n    proxy_pass http://"
-                + target
-                + ":"
-                + port
-                + ";\n    proxy_set_header Host $host;\n"
-                "    proxy_http_version 1.1;\n"
-                "    proxy_set_header Upgrade $http_upgrade;\n"
-                '    proxy_set_header Connection "upgrade";\n'
-                "    proxy_set_header X-Real-IP $remote_addr;\n"
-                "    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n"
-                "    proxy_set_header X-Forwarded-Proto $scheme;\n}"
-            )
-            + "</pre>"
-        )
-        body += (
-            "<p>Caddy 예시</p><pre>"
-            + safe(
-                urllib.parse.urlsplit(changes["ROOT_URL"]).netloc
-                + " {\n    reverse_proxy "
-                + target
-                + ":"
-                + port
-                + "\n}"
-            )
-            + "</pre>"
-        )
-    options = "".join(
-        '<option value="' + safe(name, quote=True) + '">' + safe(name) + "</option>"
-        for name in result.splitlines()
-        if name
-    )
-    body += (
-        '''<form method="post"><fieldset><legend>외부 주소와 프록시</legend>
-<input type="hidden" name="token" value="'''
-        + safe(token)
-        + """">
-<input type="hidden" name="action" value="preview">
-<label>인스턴스 <select name="instance">"""
-        + options
-        + """</select></label>
-<label>외부 URL <input type="url" name="root_url" required></label>
-<label>접속 방식 <select name="bind"><option value="127.0.0.1">같은 NAS의 프록시</option>
-<option value="0.0.0.0">외부 프록시 또는 직접 접속</option></select></label>
-<p>프록시 대상은 선택한 인스턴스의 HTTP 포트입니다.
-같은 NAS의 프록시는 127.0.0.1을 사용하고, 외부 프록시는 NAS 주소를 사용하세요.</p>
-<p>새 공개 도메인은 해당 인스턴스의 도메인 연결에서 외부 연결을 확인하세요.</p>
-<button>변경 내용 확인</button></fieldset></form>"""
-    )
-    body += "".join(admin_sections)
     body += (
         '''<details class="create-instance"><summary class="btn btn-primary">인스턴스 추가</summary>
 <form method="post"><fieldset><legend>인스턴스 추가</legend>
@@ -948,6 +956,7 @@ def main():
     method = os.environ.get("REQUEST_METHOD", "")
     message = ""
     preview = None
+    focus = None
     origin = request_origin()
     if method == "POST":
         form = read_form()
@@ -971,6 +980,7 @@ def main():
         elif action in ("domain-configure", "domain-dns", "domain-challenge", "domain-confirm"):
             try:
                 message = domain_action(action, name, form)
+                focus = (name, "domain")
             except ValueError as error:
                 allowed = {
                     "다른 인스턴스에서 이미 이 도메인을 사용합니다.",
@@ -1051,7 +1061,7 @@ def main():
     )
     if origin.startswith("https://"):
         cookie += "; Secure"
-    response("200 OK", page(token, message, preview), ["Set-Cookie: " + cookie])
+    response("200 OK", page(token, message, preview, focus), ["Set-Cookie: " + cookie])
 
 
 try:
