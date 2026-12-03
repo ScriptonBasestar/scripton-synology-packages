@@ -28,3 +28,4 @@ Human docs are Korean (`README.md`, `docs/`); agent-facing text is English.
 - Never auto-apply a new upstream major; `track` only decides whether it is reported. A new PostgreSQL major is a new package ID with its own port and shared folder.
 - Remove an arch from `unverified_arches` only after the SPK was installed on a real device of that arch.
 - Layout and contracts: `docs/architecture.md`, `docs/package-manifest.md`.
+- Before designing a DSM package manager UI, changing wizard inputs, or diagnosing launch, authentication or write failures, read [the package UI guide](docs/package-manager-ui.md).
