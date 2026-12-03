@@ -173,9 +173,9 @@ libpq5 = ["pgdg"]
 id = "scripton-postgresql-18"
 displayname = "PostgreSQL"
 version = "18.7"
-revision = 6
+revision = 7
 # The channel version follows the default 18 runtime; other major versions are bundled.
 track = "major"
-changelog = "설치 공유 폴더 선택 및 제거 전 보존 안내를 추가했습니다."
+changelog = "설치 마법사의 공유 폴더 목록을 드롭다운으로 바꾸고 화면 높이에 맞춰 스크롤할 수 있게 했습니다."
 ports = { postgres = 5433 }
 vars = { PG_MAJOR = "18" }

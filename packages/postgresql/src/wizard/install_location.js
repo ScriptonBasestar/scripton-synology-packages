@@ -4,7 +4,7 @@
     const ko = options.korean;
     const text = ko ? {
         title: "데이터 공유 폴더",
-        help: "서버 데이터와 이관 백업를 저장할 공유 폴더입니다. 패키지 프로그램이 설치될 볼륨은 DSM 패키지 센터에서 선택합니다.",
+        help: "서버 데이터와 이관 백업을 저장할 공유 폴더입니다. 패키지 프로그램이 설치될 볼륨은 DSM 패키지 센터에서 선택합니다.",
         defaults: "기본 공유 폴더 사용",
         create: "새 공유 폴더 만들기",
         select: "기존 공유 폴더 선택",
@@ -44,9 +44,45 @@
         data: function () {
             return { choice: "default", name: "", mode: "auto", shares: [], status: "", busy: false };
         },
-        mounted: function () { this.$nextTick(this.updateValidity); },
+        mounted: function () {
+            this.$nextTick(() => {
+                if (!this.$refs.scroller) return;
+                this.updateValidity();
+                this.fitToWizard();
+                this.layoutObserver = new ResizeObserver(this.fitToWizard);
+                for (let node = this.$refs.scroller.parentElement; node; node = node.parentElement) {
+                    this.layoutObserver.observe(node);
+                }
+                window.addEventListener("resize", this.fitToWizard);
+            });
+        },
+        beforeDestroy: function () {
+            if (this.layoutObserver) this.layoutObserver.disconnect();
+            window.removeEventListener("resize", this.fitToWizard);
+        },
         watch: { choice: "updateValidity", name: "updateValidity", mode: "updateValidity" },
         methods: {
+            fitToWizard: function () {
+                const panel = this.$refs.scroller;
+                if (!panel || !panel.getClientRects().length) return;
+                const top = panel.getBoundingClientRect().top;
+                let bottom = document.documentElement.clientHeight;
+                for (let node = panel.parentElement; node; node = node.parentElement) {
+                    if (getComputedStyle(node).overflowY !== "visible") {
+                        const edge = node.getBoundingClientRect().top + node.clientTop + node.clientHeight;
+                        bottom = Math.min(bottom, edge);
+                    }
+                }
+                const next = this.$props.getOwner().getButton("next");
+                const element = next?.getEl?.()?.dom || next?.el?.dom || next?.$el;
+                if (element?.getClientRects?.().length) {
+                    const footerTop = element.getBoundingClientRect().top;
+                    if (footerTop > top) bottom = Math.min(bottom, footerTop - 12);
+                }
+                // Leave padding inside the scroller. Subtracting padding from an
+                // auto-sized ancestor on each resize would shrink the panel repeatedly.
+                if (bottom > top) panel.style.maxHeight = Math.floor(bottom - top) + "px";
+            },
             updateValidity: function () {
                 const owner = this.$props.getOwner();
                 this.checkState(owner);
@@ -106,24 +142,30 @@
             const shareSelect = self.choice === "select" ? h("div", { class: "postgresql-location-detail" }, [
                 h("button", { attrs: { type: "button", disabled: self.busy }, on: { click: self.load } }, text.load),
                 h("span", { attrs: { role: "status" } }, self.status),
-                h("ul", self.shares.map(function (share) {
-                    return h("li", { key: share.name }, [
-                        h("button", { attrs: { type: "button" }, on: { click: function () { self.name = share.name; } } }, share.additional && share.additional.real_path || share.name)
-                    ]);
-                }))
+                h("select", {
+                    attrs: { "aria-label": text.folder, disabled: self.busy || !self.shares.length },
+                    domProps: { value: self.name },
+                    on: { change: function (event) { self.name = event.target.value; } }
+                }, [
+                    h("option", { attrs: { value: "", disabled: true } }, text.select),
+                    ...self.shares.map(function (share) {
+                        return h("option", { key: share.name, attrs: { value: share.name } },
+                            share.additional && share.additional.real_path || share.name);
+                    })
+                ])
             ]) : null;
-            const nameInput = self.choice !== "default" ? h("div", { class: "postgresql-location-detail" }, [
+            const nameInput = self.choice === "create" ? h("div", { class: "postgresql-location-detail" }, [
                 h("label", { attrs: { for: "postgresql-share-name" } }, text.folder),
-                self.choice === "create" ? h("input", {
+                h("input", {
                     attrs: { id: "postgresql-share-name", type: "text", placeholder: options.defaultShare },
                     domProps: { value: self.name },
                     on: { input: function (event) { self.name = event.target.value; } }
-                }) : h("p", self.name),
+                }),
                 !self.name.trim() || !/^[\p{L}\p{N}_ -]+$/u.test(self.name) ? h("p", text.missing) : null
             ]) : null;
-            const css = ".postgresql-location{max-width:48rem;color:#29394a;line-height:1.5}.postgresql-location-choice{display:flex;gap:.7rem;align-items:center;padding:.65rem .8rem;margin:.5rem 0;border:1px solid #cbd8e0;border-radius:6px;background:#fff;cursor:pointer}.postgresql-location-detail{margin:.5rem 0 1rem 1.7rem;padding:.8rem;background:#f3f7f9;border-radius:6px}.postgresql-location-detail label{display:block;font-weight:600}.postgresql-location input[type=text],.postgresql-location select{width:min(100%,28rem);padding:.5rem;border:1px solid #9fb1bd;border-radius:4px}.postgresql-location button{padding:.4rem .65rem;border:1px solid #9fb1bd;border-radius:4px;background:#fff;color:#23516c;cursor:pointer}.postgresql-location ul{list-style:none;padding:0;max-height:10rem;overflow:auto}.postgresql-location li{margin:.2rem 0}";
+            const css = ".postgresql-location{box-sizing:border-box;overflow-y:auto;scrollbar-gutter:stable;scrollbar-color:#71869a #edf2f5;padding:0 .5rem .6rem 0;max-width:48rem;color:#29394a;line-height:1.5}.postgresql-location-choice{display:flex;gap:.7rem;align-items:center;padding:.65rem .8rem;margin:.5rem 0;border:1px solid #cbd8e0;border-radius:6px;background:#fff;cursor:pointer}.postgresql-location-detail{margin:.5rem 0 1rem 1.7rem;padding:.8rem;background:#f3f7f9;border-radius:6px}.postgresql-location-detail label{display:block;font-weight:600}.postgresql-location input[type=text],.postgresql-location select{width:min(100%,28rem);padding:.5rem;border:1px solid #9fb1bd;border-radius:4px}.postgresql-location button{padding:.4rem .65rem;border:1px solid #9fb1bd;border-radius:4px;background:#fff;color:#23516c;cursor:pointer}";
             return h("pkg-center-step-content", [
-                h("div", { class: "postgresql-location" }, [
+                h("div", { class: "postgresql-location", ref: "scroller", attrs: { tabindex: "0", role: "region", "aria-label": text.title } }, [
                     h("style", css), h("p", text.help),
                     choice("default", text.defaults + " · " + options.defaultShare),
                     choice("select", text.select),
