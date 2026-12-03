@@ -209,6 +209,10 @@ DSM에 로그인한 탭의 메뉴에서 Instance Manager를 열어 **목록 조�
 
 ## 백업
 
+한 인스턴스를 백업하려면 Manager에서 중지한 뒤 해당 인스턴스의 **백업 → 백업하기**를 누른다. 저장 위치는 설치 마법사에서 선택한 백업 폴더이며 기본값은 데이터 공유 폴더의 `backups/`다. 완료 경로와 실패 사유는 같은 항목에서 확인한다. PostgreSQL을 연결한 인스턴스는 구성된 계정으로 DB 덤프를 생성할 수 있어야 한다.
+
+중지된 추가 인스턴스는 **인스턴스 제거**에서 이름을 확인한 뒤 목록에서 제거할 수 있다. 원래 파일은 공유 폴더의 `backups/archived-instances/` 아래로 이동하며, 연결한 PostgreSQL DB는 그대로 유지된다. 기본 인스턴스 `primary`는 패키지 센터에서 관리한다.
+
 SQLite를 사용하면 공유 폴더를 백업한다(Hyper Backup 등). PostgreSQL을 사용하면 공유 폴더와
 PostgreSQL DB를 모두 백업한다. 일관된 사본을 위해 Forgejo를 중지하고 DB 백업 절차를 따른다.
 PostgreSQL의 백업 방법은 [PostgreSQL 문서](postgresql.md#백업과-복원)를 참고한다.

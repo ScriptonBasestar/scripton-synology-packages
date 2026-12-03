@@ -37,10 +37,13 @@ function restoreExpandedInstances(saved) {
 }
 
 manager.addEventListener("click", event => {
-    const control = event.target.closest("[data-expand-instances]");
+    const control = event.target.closest("[data-expand-instances], [data-expand-instance]");
     if (!control) return;
-    const open = control.dataset.expandInstances === "open";
-    for (const detail of manager.querySelectorAll(".instances > li > details")) detail.open = open;
+    const row = control.closest(".instances > li");
+    const open = (row ? control.dataset.expandInstance : control.dataset.expandInstances) === "open";
+    const scope = row || manager;
+    const selector = row ? ":scope > details" : ".instances > li > details";
+    for (const detail of scope.querySelectorAll(selector)) detail.open = open;
 });
 const options = {referrerPolicy: "same-origin", credentials: "same-origin", mode: "same-origin", redirect: "error", cache: "no-store"};
 
@@ -80,6 +83,32 @@ async function fetchManager(body) {
     return page;
 }
 
+async function pollBackup(detail) {
+    if (!detail.isConnected) return;
+    const form = detail.querySelector("form");
+    const status = detail.querySelector(".backup-status");
+    const button = form.querySelector("button");
+    try {
+        const data = new URLSearchParams({action: "backup-status", token: form.elements.token.value,
+                                          instance: form.elements.instance.value});
+        const page = await fetchManager(data);
+        if (!detail.isConnected) return;
+        const result = page.querySelector("[data-backup-state]");
+        if (!result) throw new Error("백업 상태 응답을 확인할 수 없습니다.");
+        status.textContent = result.textContent;
+        const running = result.dataset.backupState === "running";
+        const starting = detail.dataset.backupStarting === "true";
+        button.disabled = running || starting || button.dataset.instanceStopped !== "true";
+        if (running || starting) setTimeout(() => pollBackup(detail), 5000);
+    } catch (error) {
+        if (detail.isConnected) {
+            button.disabled = true;
+            status.textContent = "백업 상태 확인 실패. 다시 확인합니다. " + error.message;
+            setTimeout(() => pollBackup(detail), 10000);
+        }
+    }
+}
+
 async function requestManager(body, savedDetails) {
     if (body) {
         const check = new URLSearchParams({action: "check-write", token: body.get("token")});
@@ -97,6 +126,11 @@ async function requestManager(body, savedDetails) {
     notice.hidden = true;
     manager.replaceChildren(...page.body.childNodes);
     if (savedDetails) restoreExpandedInstances(savedDetails);
+    for (const detail of manager.querySelectorAll(".instance-backup")) {
+        const button = detail.querySelector("button");
+        button.dataset.instanceStopped = String(!button.disabled);
+        pollBackup(detail);
+    }
     if (lifecycle) showLifecycle(lifecycle.message, lifecycle.state);
 }
 
@@ -140,7 +174,9 @@ manager.addEventListener("submit", async event => {
     const action = data.get("action");
     const creating = action === "create";
     const lifecycle = action === "start" || action === "stop";
-    const savedDetails = lifecycle ? expandedInstances() : null;
+    const archiving = action === "archive";
+    const backingUp = action === "backup";
+    const savedDetails = (lifecycle || archiving || backingUp) ? expandedInstances() : null;
     const progress = creating && form.querySelector(".create-progress");
     const fields = creating && form.querySelector("fieldset");
     submitting = true;
@@ -152,6 +188,33 @@ manager.addEventListener("submit", async event => {
             showLifecycle(data.get("instance") + " 인스턴스를 " +
                 (action === "start" ? "시작" : "중지") + "하는 중입니다…", "pending");
         }
+        if (backingUp) {
+            notice.hidden = true;
+            const detail = form.closest(".instance-backup");
+            detail.dataset.backupStarting = "true";
+            if (button) { button.disabled = true; button.setAttribute("aria-busy", "true"); }
+            showLifecycle(data.get("instance") + " 인스턴스 백업을 시작하는 중입니다…", "pending");
+            try {
+                const check = new URLSearchParams({action: "check-write", token: data.get("token")});
+                if (await fetchManager(check) !== null) throw new Error("서버와 관리 화면의 버전이 일치하지 않습니다.");
+                const response = await fetchManager(data);
+                if (!response.querySelector("[data-backup-started]")) throw new Error("백업 요청 응답을 확인할 수 없습니다.");
+                showLifecycle(data.get("instance") + " 인스턴스 백업을 시작했습니다. 백업 항목에서 상태를 확인하세요.", "success");
+            } catch (error) {
+                showLifecycle("백업 요청 결과를 확인하지 못했습니다. 아래 상태를 확인하세요. " + error.message, "error");
+            } finally {
+                detail.dataset.backupStarting = "false";
+                if (button) button.removeAttribute("aria-busy");
+                pollBackup(detail);
+            }
+            return;
+        }
+        if (archiving) {
+            notice.hidden = true;
+            for (const control of form.querySelectorAll("button")) control.disabled = true;
+            if (button) button.setAttribute("aria-busy", "true");
+            showLifecycle(data.get("instance") + " 인스턴스를 보존하고 제거하는 중입니다…", "pending");
+        }
         if (creating) {
             notice.hidden = true;
             fields.disabled = true;
@@ -160,6 +223,10 @@ manager.addEventListener("submit", async event => {
             progress.textContent = data.get("instance") + " 인스턴스를 추가하는 중입니다…";
         }
         await requestManager(data, savedDetails);
+        if (archiving) {
+            const status = manager.querySelector('p[role="status"]');
+            if (status) showLifecycle(status.textContent, "success");
+        }
         if (creating) {
             const status = manager.querySelector('[role="status"]');
             if (status) {
@@ -168,7 +235,7 @@ manager.addEventListener("submit", async event => {
             }
         }
     } catch (error) {
-        if (lifecycle) {
+        if (lifecycle || archiving) {
             try {
                 await requestManager(null, savedDetails);
                 showLifecycle("요청을 완료하지 못했습니다. 목록의 현재 상태를 확인하세요. " + error.message, "error");

@@ -196,9 +196,51 @@ create_instance() {
 }
 
 case "${command_name}" in
-    list | status | start | stop | volatile-start | volatile-stop | create | package-start | package-stop | package-status) ;;
+    list | status | start | stop | volatile-start | volatile-stop | create | archive | backup | backup-worker | backup-status | package-start | package-stop | package-status) ;;
     *) echo "usage: $0 {list|status|start|stop|create} [ID]" >&2; exit 1 ;;
 esac
+
+if [ "${command_name}" = backup-status ]; then
+    if [ "${instance}" != primary ]; then valid_id "${instance}" || exit 1; fi
+    job="${VAR_DIR}/backup-jobs/${instance}"
+    if [ ! -f "${job}/state" ]; then echo none; exit 0; fi
+    state=$(cat "${job}/state") || exit 1
+    if [ "${state}" = running ]; then
+        if [ -f "${job}/pid" ]; then
+            read -r pid started boot <"${job}/pid" || state=interrupted
+            case "${pid:-}" in '' | *[!0-9]*) state=interrupted ;; *)
+                current_boot=$(cat /proc/sys/kernel/random/boot_id) || state=interrupted
+                current_start=$(awk '{print $22}' "/proc/${pid}/stat" 2>/dev/null) || state=interrupted
+                [ "${boot:-}" = "${current_boot:-}" ] && [ -n "${started:-}" ] &&
+                    [ "${started}" = "${current_start:-}" ] || state=interrupted ;;
+            esac
+        else
+            state=interrupted
+        fi
+        # The worker may have finished between reading state and checking its PID.
+        if [ "${state}" = interrupted ]; then
+            state=$(cat "${job}/state") || exit 1
+            [ "${state}" != running ] || state=interrupted
+        fi
+    fi
+    printf '%s\n' "${state}"
+    if [ "${state}" = completed ] || [ "${state}" = failed ]; then
+        cat "${job}/result"
+    fi
+    exit 0
+fi
+
+if [ "${command_name}" = list ]; then
+    list_instances
+    exit $?
+fi
+if [ "${command_name}" = status ]; then
+    select_instance "${instance}" || exit 1
+    [ -f "${app_ini}" ] || { fail "instance does not exist"; exit 1; }
+    if running_pid >/dev/null; then echo running; exit 0; fi
+    echo stopped
+    exit 3
+fi
 
 if [ "${INSTANCE_LOCK_HELD:-}" != 1 ]; then
     exec 9>"${share}/.forgejo-instances.lock" || { fail "cannot open instance lock"; exit 1; }
@@ -207,16 +249,13 @@ else
     expected=$(readlink -f "${share}/.forgejo-instances.lock") || exit 1
     [ "${held}" = "${expected}" ] || { fail "incorrect inherited instance lock"; exit 1; }
 fi
-flock -x 9 || { fail "cannot lock instance state"; exit 1; }
+if [ "${INSTANCE_LOCK_NOWAIT:-}" = 1 ]; then
+    flock -x -n 9 || { fail "instance state is busy"; exit 1; }
+else
+    flock -x 9 || { fail "cannot lock instance state"; exit 1; }
+fi
 
 case "${command_name}" in
-    list) list_instances ;;
-    status)
-        select_instance "${instance}" || exit 1
-        [ -f "${app_ini}" ] || { fail "instance does not exist"; exit 1; }
-        if running_pid >/dev/null; then echo running; exit 0; fi
-        echo stopped
-        exit 3 ;;
     start)
         start_instance "${instance}" || exit 1
         select_instance "${instance}" || exit 1
@@ -229,6 +268,64 @@ case "${command_name}" in
     volatile-start) start_instance "${instance}" ;;
     volatile-stop) stop_instance "${instance}" ;;
     create) create_instance ;;
+    backup)
+        select_instance "${instance}" || exit 1
+        if running_pid >/dev/null; then
+            fail "stop the instance before backup"
+            exit 1
+        fi
+        jobs="${VAR_DIR}/backup-jobs"
+        job="${jobs}/${instance}"
+        [ ! -L "${jobs}" ] && [ ! -L "${job}" ] || { fail "invalid backup job directory"; exit 1; }
+        mkdir -p "${job}" || { fail "cannot create backup job directory"; exit 1; }
+        rm -f "${job}/pid" "${job}/result"
+        printf 'running\n' >"${job}/state.new" && mv "${job}/state.new" "${job}/state" || exit 1
+        INSTANCE_LOCK_HELD=1 nohup "$0" backup-worker "${instance}" </dev/null >/dev/null 2>&1 &
+        worker_pid=$!
+        worker_start=$(awk '{print $22}' "/proc/${worker_pid}/stat" 2>/dev/null) || worker_start=""
+        boot=$(cat /proc/sys/kernel/random/boot_id) || exit 1
+        printf '%s %s %s\n' "${worker_pid}" "${worker_start}" "${boot}" >"${job}/pid.new" &&
+            mv "${job}/pid.new" "${job}/pid" || exit 1
+        echo "backup started" ;;
+    backup-worker)
+        job="${VAR_DIR}/backup-jobs/${instance}"
+        destination="@data/backups"
+        preference="${share}/custom/conf/backup-destination"
+        if [ -f "${preference}" ] && [ ! -L "${preference}" ]; then
+            destination=$(cat "${preference}") || exit 1
+        fi
+        if /usr/bin/python3 -I "${TARGET_DIR}/lib/lifecycle_backup.py" instance-backup \
+            "${share}" "${instance}" "${destination}" >"${job}/result.new" 2>&1; then
+            state=completed
+        else
+            state=failed
+        fi
+        mv "${job}/result.new" "${job}/result" || exit 1
+        printf '%s\n' "${state}" >"${job}/state.new" && mv "${job}/state.new" "${job}/state" || exit 1 ;;
+    archive)
+        [ "${instance}" != primary ] || { fail "the primary instance cannot be removed"; exit 1; }
+        select_instance "${instance}" || exit 1
+        if running_pid >/dev/null; then
+            fail "stop the instance before removing it"
+            exit 1
+        fi
+        archive_root="${share}/backups/archived-instances"
+        for path in "${share}/backups" "${archive_root}"; do
+            [ ! -L "${path}" ] || { fail "archive directory must not be a symlink"; exit 1; }
+            if [ ! -d "${path}" ]; then
+                mkdir "${path}" || { fail "cannot create archive directory"; exit 1; }
+            fi
+        done
+        archive_dir=$(mktemp -d "${archive_root}/${instance}.XXXXXXXX") || {
+            fail "cannot create archive destination"
+            exit 1
+        }
+        if ! mv "${work}" "${archive_dir}/instance"; then
+            rmdir "${archive_dir}" 2>/dev/null || :
+            fail "cannot archive instance; check its original directory and ${archive_dir}"
+            exit 1
+        fi
+        printf 'archived: %s\n' "${archive_dir}/instance" ;;
     package-start)
         result=0
         started=""

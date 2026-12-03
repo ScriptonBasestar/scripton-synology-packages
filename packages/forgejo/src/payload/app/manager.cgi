@@ -258,7 +258,8 @@ def request_origin():
 
 
 def run_control(args, environment=None, pass_fds=()):
-    env = {"PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "HOME": ROOT + "/var"}
+    env = {"PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "HOME": ROOT + "/var",
+           "INSTANCE_LOCK_NOWAIT": "1"}
     if environment:
         env.update(environment)
     result = subprocess.run(
@@ -273,6 +274,7 @@ def run_control(args, environment=None, pass_fds=()):
         action = args[0]
         diagnostics = result.stderr.decode("utf-8", "replace")
         known = {
+            "instance state is busy": "다른 인스턴스 작업이 진행 중입니다. 완료 후 다시 시도하세요.",
             "cannot connect to PostgreSQL with the supplied settings": (
                 "PostgreSQL 접속 정보를 확인하세요."
             ),
@@ -338,13 +340,21 @@ def work_path(config):
     return os.path.dirname(os.path.dirname(os.path.dirname(config)))
 
 
+def acquire_manager_lock(descriptor):
+    try:
+        fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError as error:
+        raise UserError("다른 인스턴스 작업이 진행 중입니다. 완료 후 다시 시도하세요.",
+                        "409 Conflict") from error
+
+
 @contextlib.contextmanager
 def instance_lock(share):
     descriptor = os.open(
         os.path.join(share, ".forgejo-instances.lock"), os.O_CREAT | os.O_RDWR, 0o600
     )
     try:
-        fcntl.flock(descriptor, fcntl.LOCK_EX)
+        acquire_manager_lock(descriptor)
         yield
     finally:
         os.close(descriptor)
@@ -489,7 +499,7 @@ def apply_settings(form):
     share, path = config_path(name)
     lock_fd = os.open(os.path.join(share, ".forgejo-instances.lock"), os.O_CREAT | os.O_RDWR, 0o600)
     try:
-        fcntl.flock(lock_fd, fcntl.LOCK_EX)
+        acquire_manager_lock(lock_fd)
         if lock_fd != 9:
             os.dup2(lock_fd, 9)
             os.close(lock_fd)
@@ -774,7 +784,7 @@ def apply_ports(form):
     share, path = config_path(name)
     lock_fd = os.open(os.path.join(share, ".forgejo-instances.lock"), os.O_CREAT | os.O_RDWR, 0o600)
     try:
-        fcntl.flock(lock_fd, fcntl.LOCK_EX)
+        acquire_manager_lock(lock_fd)
         if lock_fd != 9:
             os.dup2(lock_fd, 9)
             os.close(lock_fd)
@@ -1007,6 +1017,11 @@ def page(token, message="", preview=None, focus=None, lifecycle_result=None, por
             + '<button class="btn btn-outline-secondary btn-sm" name="action" value="stop"'
             + ("" if status_code == 0 else " disabled")
             + '>중지</button></form></div>'
+            + '<div class="instance-toolbar" aria-label="' + safe(name, quote=True)
+            + ' 상세 보기"><button type="button" class="btn btn-outline-secondary btn-sm"'
+            + ' data-expand-instance="open">펼치기</button>'
+            + '<button type="button" class="btn btn-outline-secondary btn-sm"'
+            + ' data-expand-instance="close">접기</button></div>'
             + domain_form
         )
         if domain.get("mode") == "ddns":
@@ -1135,6 +1150,29 @@ def page(token, message="", preview=None, focus=None, lifecycle_result=None, por
             row += render_preview(active_preview, token)
         row += '</details>'
         row += render_port_controls(name, token, server, port_preview)
+        row += (
+            '<details class="instance-backup"><summary>백업</summary><fieldset>'
+            '<p>중지된 인스턴스를 설치 시 지정한 백업 폴더에 저장합니다.</p>'
+            '<p class="backup-status" role="status">백업 상태 확인 중…</p>'
+            '<form method="post"><input type="hidden" name="token" value="'
+            + safe(token, quote=True) + '"><input type="hidden" name="instance" value="'
+            + safe(name, quote=True) + '"><input type="hidden" name="action" value="backup">'
+            '<button type="submit" class="btn btn-outline-primary"'
+            + ("" if status_code == 3 else " disabled")
+            + '>백업하기</button></form></fieldset></details>'
+        )
+        if name != "primary":
+            row += (
+                '<details class="instance-remove"><summary>인스턴스 제거</summary><fieldset>'
+                '<p>중지된 인스턴스를 목록에서 제거하고 데이터는 공유 폴더에 보존합니다.</p>'
+                '<form method="post"><input type="hidden" name="token" value="'
+                + safe(token, quote=True) + '"><input type="hidden" name="instance" value="'
+                + safe(name, quote=True) + '"><input type="hidden" name="action" value="archive">'
+                '<label>확인을 위해 인스턴스 이름을 입력하세요 <input name="confirm_name" required></label>'
+                '<button type="submit" class="btn btn-outline-danger"'
+                + ("" if status_code == 3 else " disabled")
+                + '>인스턴스 제거</button></form></fieldset></details>'
+            )
         row += '<details class="instance-admin"><summary>관리자 계정</summary>'
         row += admin_controls(name, token, config, work_path(config))
         row += '</details></li>'
@@ -1233,6 +1271,18 @@ def main():
         ):
             raise UserError("요청 인증이 만료됐습니다. 화면을 새로고침하세요.", "403 Forbidden")
         action = form.get("action", "")
+        if action == "backup-status":
+            name = form.get("instance", "")
+            result = run_control(["backup-status", name]).splitlines()
+            state = result[0] if result else "none"
+            if state not in ("running", "completed", "failed", "interrupted", "none"):
+                raise UserError("백업 상태를 확인할 수 없습니다.")
+            detail = "\n".join(result[1:])
+            labels = {"running": "백업 진행 중", "completed": "백업 완료", "failed": "백업 실패",
+                      "interrupted": "백업 중단", "none": "백업 기록 없음"}
+            message = labels[state] + (": " + detail if detail else "")
+            response("200 OK", '<p data-backup-state="' + state + '">' + safe(message) + '</p>')
+            return
         if action == "check-write":
             # Same authentication, origin and double-submit checks as a write.
             # Do not rotate the form cookie or enter any instance operation.
@@ -1266,6 +1316,19 @@ def main():
             else:
                 lifecycle_result = "success"
                 message = name + " 인스턴스 " + ("시작" if action == "start" else "중지") + " 완료. 현재 상태: " + current
+        elif action == "backup":
+            run_control(["backup", name])
+            response("200 OK", '<p data-backup-started="1">백업을 시작했습니다.</p>')
+            return
+        elif action == "archive":
+            if name == "primary" or not hmac.compare_digest(
+                name.encode(), form.get("confirm_name", "").encode()
+            ):
+                raise UserError("제거할 인스턴스 이름을 정확히 입력하세요.")
+            preserved = run_control(["archive", name]).strip()
+            if preserved.startswith("archived: "):
+                preserved = preserved[len("archived: "):]
+            message = name + " 인스턴스를 목록에서 제거했습니다. 보존 위치: " + preserved
         elif action in ("domain-configure", "domain-dns", "domain-challenge", "domain-confirm"):
             try:
                 message = domain_action(action, name, form)

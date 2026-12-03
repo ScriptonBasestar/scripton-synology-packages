@@ -163,7 +163,7 @@
                 }),
                 !self.name.trim() || !/^[\p{L}\p{N}_ -]+$/u.test(self.name) ? h("p", text.missing) : null
             ]) : null;
-            const css = ".postgresql-location{box-sizing:border-box;overflow-y:auto;scrollbar-gutter:stable;scrollbar-color:#71869a #edf2f5;padding:0 .5rem .6rem 0;max-width:48rem;color:#29394a;line-height:1.5}.postgresql-location-choice{display:flex;gap:.7rem;align-items:center;padding:.65rem .8rem;margin:.5rem 0;border:1px solid #cbd8e0;border-radius:6px;background:#fff;cursor:pointer}.postgresql-location-detail{margin:.5rem 0 1rem 1.7rem;padding:.8rem;background:#f3f7f9;border-radius:6px}.postgresql-location-detail label{display:block;font-weight:600}.postgresql-location input[type=text],.postgresql-location select{width:min(100%,28rem);padding:.5rem;border:1px solid #9fb1bd;border-radius:4px}.postgresql-location button{padding:.4rem .65rem;border:1px solid #9fb1bd;border-radius:4px;background:#fff;color:#23516c;cursor:pointer}";
+            const css = ".postgresql-location{box-sizing:border-box;overflow-y:auto;scrollbar-gutter:stable;scrollbar-color:#71869a #edf2f5;padding:0 .5rem .6rem 0;max-width:48rem;color:#29394a;line-height:1.5;white-space:normal;word-break:keep-all;overflow-wrap:anywhere}.postgresql-location-choice{display:flex;gap:.7rem;align-items:center;padding:.65rem .8rem;margin:.5rem 0;border:1px solid #cbd8e0;border-radius:6px;background:#fff;cursor:pointer}.postgresql-location-choice span{min-width:0}.postgresql-location-detail{margin:.5rem 0 1rem 1.7rem;padding:.8rem;background:#f3f7f9;border-radius:6px}.postgresql-location-detail label{display:block;font-weight:600}.postgresql-location input[type=text],.postgresql-location select{box-sizing:border-box;max-width:100%;width:min(100%,28rem);padding:.5rem;border:1px solid #9fb1bd;border-radius:4px}.postgresql-location button{padding:.4rem .65rem;border:1px solid #9fb1bd;border-radius:4px;background:#fff;color:#23516c;cursor:pointer}";
             return h("pkg-center-step-content", [
                 h("div", { class: "postgresql-location", ref: "scroller", attrs: { tabindex: "0", role: "region", "aria-label": text.title } }, [
                     h("style", css), h("p", text.help),
@@ -171,7 +171,7 @@
                     choice("select", text.select),
                     choice("create", text.create),
                     shareSelect, nameInput,
-                    self.choice !== "create" ? h("label", { attrs: { for: "postgresql-install-mode" } }, text.mode) : h("p", text.freshHint),
+                    self.choice !== "create" ? h("label", { attrs: { for: "postgresql-install-mode" }, style: { display: "block" } }, text.mode) : h("p", text.freshHint),
                     self.choice !== "create" ? h("select", {
                         attrs: { id: "postgresql-install-mode" },
                         domProps: { value: self.mode },

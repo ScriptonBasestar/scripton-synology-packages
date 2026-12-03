@@ -195,9 +195,12 @@ def request_origin():
 
 def control(*args, extra=None):
     env = {"PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "HOME": ROOT + "/var"}
+    env["PG_MANAGER_REQUEST"] = "1"
     result = subprocess.run([CONTROL, *args], env={**env, **(extra or {})},
                             capture_output=True, text=True, timeout=180)
     if result.returncode:
+        if "instance operation is busy" in result.stderr:
+            raise UserError("백업 또는 다른 관리 작업이 끝난 뒤 다시 시도하세요.")
         raise UserError("인스턴스 작업에 실패했습니다. 이름, 포트 및 패키지 로그를 확인하세요.")
     return result.stdout
 
@@ -240,6 +243,17 @@ def migration(form, name):
 def execute(form):
     action = form["action"]
     name = form.get("instance", "")
+    if action in ("backup-start", "backup-status"):
+        shares = [os.path.realpath(entry.path) for entry in os.scandir(ROOT + "/shares") if entry.is_dir()]
+        if len(shares) != 1:
+            raise UserError("패키지 전용 공유 폴더를 확인하세요.")
+        run = subprocess.run([sys.executable, "-I", ROOT + "/target/lib/pg_backup.py",
+                              action.split("-")[1], shares[0], name], capture_output=True, text=True,
+                             timeout=20, check=True, env={"PATH": "/usr/bin:/bin", "HOME": ROOT + "/var"})
+        answer = json.loads(run.stdout)
+        if "error" in answer:
+            raise UserError(answer["error"])
+        return answer["result"]
     if action in ("migration-start", "migration-status", "migration-cutover", "migration-recover"):
         return migration(form, name)
     if action == "apply-minor":
@@ -260,6 +274,12 @@ def execute(form):
                 "PG_RUNTIME_TRACK": form.get("track", "major")})
         return None
     info = instance_info(name)
+    if action == "retire-instance":
+        if name == "primary" or form.get("ack") != name:
+            raise UserError("삭제할 인스턴스 이름을 확인하세요.")
+        if info.get("running") or info.get("migration_active"):
+            raise UserError("인스턴스를 중지하고 버전 변경 작업을 완료하세요.")
+        return {"retained_path": control("retire", name).strip()}
     if action in ("start", "stop"):
         control(action, name)
         return instance_info(name)

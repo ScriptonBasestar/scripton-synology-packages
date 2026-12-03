@@ -61,7 +61,7 @@ def get_instances(share):
     return works
 
 
-def read_config(work, share):
+def read_config(work, share, excluded=()):
     path = work / "custom/conf/app.ini"
     if not path.is_file() or path.is_symlink() or not within(path.resolve(), share):
         raise ValueError("instance configuration is missing or is a symlink: " + str(path))
@@ -95,6 +95,10 @@ def read_config(work, share):
                 if not configured_path.is_absolute():
                     configured_path = work / configured_path
                 resolved = configured_path.resolve()
+                if any(within(resolved, excluded_path) for excluded_path in excluded):
+                    raise ValueError(
+                        "configuration references excluded data: " + section + "." + key
+                    )
                 if within(resolved, share / BACKUP_ROOT):
                     raise ValueError("configuration references reserved backup directory")
                 if not within(resolved, share):
@@ -173,17 +177,24 @@ def backup_free_space(target):
     return shutil.disk_usage(target).free
 
 
-def snapshot(share):
+def snapshot(share, instance=False, primary=False):
     result = {}
     root_dev = share.stat().st_dev
+    excluded = [share / BACKUP_ROOT, *(share / name for name in DSM_ROOTS)]
+    if primary:
+        excluded.append(share / "instances")
     for entry in sorted(share.iterdir()):
+        if primary and entry.name == "instances":
+            continue
         if entry.name == BACKUP_ROOT:
             if entry.is_symlink() or not entry.is_dir():
                 raise ValueError("reserved backups must be a directory, not a symlink")
             continue
         if entry.name in DSM_ROOTS:
             continue
-        if entry.name not in OWNED_ROOTS:
+        if entry.name not in OWNED_ROOTS and not (instance and entry.name in {
+            ".disabled", ".registered", "home"
+        }):
             raise ValueError("unrecognized item in Forgejo share: " + str(entry))
         if entry.is_symlink():
             raise ValueError("top-level Forgejo data must not be a symlink: " + str(entry))
@@ -217,6 +228,8 @@ def snapshot(share):
                     (st.st_dev, st.st_ino),
                 )
             elif stat.S_ISLNK(st.st_mode):
+                if instance and any(within(path.resolve(), target) for target in excluded):
+                    raise ValueError("data symlink references excluded data: " + str(path))
                 if within(path.resolve(), share / BACKUP_ROOT):
                     raise ValueError("data symlink references excluded backups: " + str(path))
                 if not within(path.resolve(), share):
@@ -289,8 +302,8 @@ def dump_postgres(parser, output, share):
                    stdout=subprocess.DEVNULL)
 
 
-def backup(share, target, configs):
-    before = snapshot(share)
+def backup(share, target, configs, instance=False, primary=False):
+    before = snapshot(share, instance=instance, primary=primary)
     required = sum(item[2] for item in before.values() if item[0] == "file")
     if backup_free_space(target) < required:
         raise ValueError("insufficient free space for the backup")
@@ -346,7 +359,7 @@ def backup(share, target, configs):
                             break
         with archive.open("rb") as stream:
             os.fsync(stream.fileno())
-        if snapshot(share) != before:
+        if snapshot(share, instance=instance, primary=primary) != before:
             raise ValueError("Forgejo data changed during backup; no data was deleted")
         fd, final = tempfile.mkstemp(
             prefix="forgejo-" + share.name + "-" + stamp + "-", suffix=".tar", dir=str(target)
@@ -451,6 +464,26 @@ def purge(share, expected):
 def main():
     if sys.argv[1:] == ["select-pg-client"]:
         print(select_pg_client(os.environ.copy(), []))
+        return
+    if len(sys.argv) == 5 and sys.argv[1] == "instance-backup":
+        share = resolve_share(sys.argv[2])
+        name = sys.argv[3]
+        if name == "primary":
+            work = share
+        elif re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", name) and len(name) <= 40:
+            work = share / "instances" / name
+            marker = work / ".registered"
+            if (work.is_symlink() or work.parent.is_symlink() or marker.is_symlink()
+                    or not marker.is_file()):
+                raise ValueError("instance is not registered")
+        else:
+            raise ValueError("invalid instance name")
+        excluded = [work / BACKUP_ROOT, *(work / item for item in DSM_ROOTS)]
+        if name == "primary":
+            excluded.append(work / "instances")
+        config = read_config(work, work, excluded)
+        backup(work, destination(sys.argv[4], share, create=True),
+               [(name, *config)], instance=True, primary=name == "primary")
         return
     if len(sys.argv) < 3:
         raise ValueError(

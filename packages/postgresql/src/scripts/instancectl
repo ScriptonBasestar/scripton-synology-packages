@@ -346,7 +346,7 @@ PY
 }
 
 case "${command_name}" in
-    runtimes | list | info | set-policy | apply-minor | status | start | stop | create | init-primary | package-start | package-stop | package-status) ;;
+    runtimes | list | info | set-policy | apply-minor | status | start | stop | retire | create | init-primary | package-start | package-stop | package-status) ;;
     *) fail "usage: instancectl list|status|start|stop|create|init-primary|package-start|package-stop|package-status [ID]"; exit 1 ;;
 esac
 lock="${share}/.postgresql-instances.lock"
@@ -378,7 +378,7 @@ else
     exec 9>>"${lock}" || exit 1
 fi
 if [ "${command_name}" = info ]; then
-    if ! flock -x -w 2 9; then
+    if [ "${PG_INSTANCE_LOCK_HELD:-}" != 1 ] && ! flock -s -w 2 9; then
         if [ -e "${work}/manager/migration/active" ] || [ -L "${work}/manager/migration/active" ]; then
             /usr/bin/python3 -I - "${work}" <<'PYWAIT'
 import json
@@ -391,6 +391,8 @@ PYWAIT
         fail "instance state is busy; retry shortly"
         exit 1
     fi
+elif [ "${PG_MANAGER_REQUEST:-}" = 1 ]; then
+    flock -x -w 2 9 || { fail "instance operation is busy"; exit 1; }
 else
     flock -x 9 || { fail "cannot lock instance state"; exit 1; }
 fi
@@ -489,6 +491,26 @@ PYCOMPARE
         select_instance "${instance}" || exit 1
         : >"${disabled}" || exit 1
         stop_instance "${instance}" ;;
+    retire)
+        [ "${instance}" != primary ] || { fail "the primary cluster cannot be retired"; exit 1; }
+        select_instance "${instance}" || exit 1
+        [ ! -e "${work}/manager/migration/active" ] && [ ! -L "${work}/manager/migration/active" ] ||
+            { fail "finish or recover the interrupted migration first"; exit 1; }
+        require_cluster_version "${data}" || exit 1
+        server_status "${data}"
+        retire_status=$?
+        [ "${retire_status}" -eq 3 ] || { fail "stop the instance before removing it"; exit 1; }
+        retired="${share}/.retired-instances"
+        [ ! -L "${retired}" ] || { fail "retired instances path is a symlink"; exit 1; }
+        mkdir -p "${retired}" || exit 1
+        [ -d "${retired}" ] || exit 1
+        slot=$(mktemp -d "${retired}/${instance}.XXXXXXXX") || exit 1
+        if ! mv "${work}" "${slot}/instance"; then
+            rmdir "${slot}" 2>/dev/null || :
+            fail "could not retain the instance data"
+            exit 1
+        fi
+        printf '%s\n' "${slot}/instance" ;;
     create) create_cluster additional "${instance}" "${PG_INSTANCE_PORT:-}" ;;
     init-primary) create_cluster primary primary "${PG_INSTANCE_PORT:-@PORT_POSTGRES@}" ;;
     package-start)
