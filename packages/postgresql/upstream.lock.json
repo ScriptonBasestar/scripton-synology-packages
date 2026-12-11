@@ -460,16 +460,16 @@
           "archive_url": "https://snapshot.debian.org/file/bf16d42d20c960a14418b9df2760d3f17ec8db3e"
         },
         {
-          "asset": "libuuid1_2.38.1-5+deb12u3_arm64.deb",
-          "url": "https://deb.debian.org/debian/pool/main/u/util-linux/libuuid1_2.38.1-5+deb12u3_arm64.deb",
-          "sha256": "3b2d19df0f3190108cf54228c4cfc822226c06d8f3615a5ab16a7dffb1f58aed",
-          "signed_by": "B8B80B5B623EAB6AD8775C45B7C5D7D6350947F8",
-          "repository": "debian",
+          "asset": "libuuid1_2.38.1-5+deb12u4_arm64.deb",
+          "url": "https://deb.debian.org/debian-security/pool/updates/main/u/util-linux/libuuid1_2.38.1-5+deb12u4_arm64.deb",
+          "sha256": "be48346131a237a030cc7c4c499a740322f0be728c1f2d2d250ffe6ae41be191",
+          "signed_by": "05AB90340C0C5E797F44A8C8254CF3B5AEC0A8F0,AC530D520F2F3269F5E98313A48449044AAD5C5D",
+          "repository": "debian-security",
           "package": "libuuid1",
-          "deb_version": "2.38.1-5+deb12u3",
+          "deb_version": "2.38.1-5+deb12u4",
           "source": "util-linux",
-          "source_version": "2.38.1-5+deb12u3",
-          "archive_url": "https://snapshot.debian.org/file/f4d074b51572bc05ba8c6414e6a128ac649ddabf"
+          "source_version": "2.38.1-5+deb12u4",
+          "archive_url": "https://snapshot.debian.org/file/ac6e07816ea335c90757099a089a72b06d58e586"
         },
         {
           "asset": "libxml2_2.9.14+dfsg-1.3~deb12u6_arm64.deb",
@@ -1002,16 +1002,16 @@
           "archive_url": "https://snapshot.debian.org/file/3c4ec4c76a7a7963c8ebee88b80d28e462e8f7b7"
         },
         {
-          "asset": "libuuid1_2.38.1-5+deb12u3_amd64.deb",
-          "url": "https://deb.debian.org/debian/pool/main/u/util-linux/libuuid1_2.38.1-5+deb12u3_amd64.deb",
-          "sha256": "5fff398321da62d28a842bcbabd193d72ae21724962c029dc32b1dc6b2deaeaf",
-          "signed_by": "B8B80B5B623EAB6AD8775C45B7C5D7D6350947F8",
-          "repository": "debian",
+          "asset": "libuuid1_2.38.1-5+deb12u4_amd64.deb",
+          "url": "https://deb.debian.org/debian-security/pool/updates/main/u/util-linux/libuuid1_2.38.1-5+deb12u4_amd64.deb",
+          "sha256": "315500f13c5e74bffd953a7aa4ee5a524dfc3e01f385556953f68eac2f5d13eb",
+          "signed_by": "05AB90340C0C5E797F44A8C8254CF3B5AEC0A8F0,AC530D520F2F3269F5E98313A48449044AAD5C5D",
+          "repository": "debian-security",
           "package": "libuuid1",
-          "deb_version": "2.38.1-5+deb12u3",
+          "deb_version": "2.38.1-5+deb12u4",
           "source": "util-linux",
-          "source_version": "2.38.1-5+deb12u3",
-          "archive_url": "https://snapshot.debian.org/file/cc0777e2801bbdaf73751f122c8817525fe1ca42"
+          "source_version": "2.38.1-5+deb12u4",
+          "archive_url": "https://snapshot.debian.org/file/ab35ba535b54db7aaf3c035fb9b6a116a56e08c7"
         },
         {
           "asset": "libxml2_2.9.14+dfsg-1.3~deb12u6_amd64.deb",

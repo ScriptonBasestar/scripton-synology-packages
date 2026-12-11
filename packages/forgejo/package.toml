@@ -42,10 +42,10 @@ aarch64 = "forgejo-{version}-linux-arm64.xz"
 [channels.stable]
 id = "scripton-forgejo"
 displayname = "Forgejo"
-version = "17.0.2"
-revision = 8
+version = "17.0.3"
+revision = 1
 track = "latest"
-changelog = "Show reserved usernames during setup and distinguish the package maintainer and publisher."
+changelog = "forgejo 17.0.3."
 admin_port = "http"
 ports = { http = 8630, ssh = 8631 }
 vars = {}
@@ -53,10 +53,10 @@ vars = {}
 [channels.lts]
 id = "scripton-forgejo-lts"
 displayname = "Forgejo LTS"
-version = "15.0.12"
-revision = 8
+version = "15.0.13"
+revision = 1
 track = "major"
-changelog = "Show reserved usernames during setup and distinguish the package maintainer and publisher."
+changelog = "forgejo 15.0.13."
 admin_port = "http"
 ports = { http = 8635, ssh = 8636 }
 vars = {}
