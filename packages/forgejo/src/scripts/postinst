@@ -110,19 +110,43 @@ case "${db_type}" in
             127.0.0.1 | localhost) db_ssl_mode="disable" ;;
             *) db_ssl_mode="verify-full" ;;
         esac
-        # Refuse databases containing application objects, including another
-        # Forgejo channel or a partially completed earlier installation.
-        objects=$(PGPASSWORD="${db_password}" PGSSLMODE="${db_ssl_mode}" PGCONNECT_TIMEOUT=10 \
+        # Check the actual session before creating secrets or running migrations.
+        # Do not create probe tables or alter an existing database.
+        readiness=$(PGPASSWORD="${db_password}" PGSSLMODE="${db_ssl_mode}" PGCONNECT_TIMEOUT=10 \
             "${pg}" psql -X -w -A -t -v ON_ERROR_STOP=1 \
             --host="${db_server}" --port="${db_port}" --username="${db_user}" \
-            --dbname="${db_name}" -c "SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname NOT IN ('pg_catalog', 'information_schema') AND n.nspname NOT LIKE 'pg_toast%' AND n.nspname NOT LIKE 'pg_temp_%'") || {
-            fail "cannot connect to PostgreSQL with the supplied settings"
+            --dbname="${db_name}" <<'SQL'
+SELECT CASE
+    WHEN current_database() IN ('postgres', 'template0', 'template1') THEN 'system'
+    WHEN current_setting('is_superuser') = 'on' THEN 'superuser'
+    WHEN current_setting('server_encoding') <> 'UTF8' THEN 'encoding'
+    WHEN pg_is_in_recovery() OR current_setting('transaction_read_only') = 'on' THEN 'readonly'
+    WHEN current_schema() IS DISTINCT FROM 'public'
+         OR NOT has_schema_privilege('public', 'USAGE')
+         OR NOT has_schema_privilege('public', 'CREATE') THEN 'schema'
+    WHEN EXISTS (
+        SELECT FROM pg_catalog.pg_class c
+        JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname NOT IN ('pg_catalog', 'information_schema')
+          AND n.nspname !~ '^pg_(toast|temp_)'
+    ) THEN 'occupied'
+    ELSE 'ready'
+END;
+SQL
+        ) || {
+            fail "cannot verify PostgreSQL readiness with the supplied settings"
             exit 1
         }
-        if [ "${objects}" != 0 ]; then
-            fail "PostgreSQL database is not empty; use a new dedicated database or recover the earlier installation"
-            exit 1
-        fi
+        case "${readiness}" in
+            ready) ;;
+            system) fail "use a dedicated application database, not a maintenance or template database"; exit 1 ;;
+            superuser) fail "use a dedicated non-superuser PostgreSQL role for Forgejo"; exit 1 ;;
+            encoding) fail "Forgejo requires a UTF8 PostgreSQL database"; exit 1 ;;
+            readonly) fail "PostgreSQL is read-only; connect to a writable primary"; exit 1 ;;
+            schema) fail "set public as the current schema and grant the application role USAGE and CREATE on it"; exit 1 ;;
+            occupied) fail "PostgreSQL database is not empty; use a new dedicated database or recover the earlier installation"; exit 1 ;;
+            *) fail "unexpected PostgreSQL readiness result"; exit 1 ;;
+        esac
         db_host="${db_server}:${db_port}"
         ;;
     *) fail "database type must be sqlite3 or postgres"; exit 1 ;;

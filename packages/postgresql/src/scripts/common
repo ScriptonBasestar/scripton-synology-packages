@@ -52,6 +52,10 @@ data_dir() {
 
 # Refuse a cluster that this major version cannot open.
 require_cluster_version() {
+    if [ ! -f "$1/PG_VERSION" ] || [ ! -s "$1/global/pg_control" ]; then
+        fail "missing or inaccessible PostgreSQL cluster files under $1; check the original shared folder and permissions"
+        return 1
+    fi
     if ! found_version=$(cat "$1/PG_VERSION"); then
         fail "cannot read $1/PG_VERSION"
         return 1
@@ -64,6 +68,13 @@ require_cluster_version() {
 
 # Check the wizard password before anything is created.
 require_password() {
+    # initdb --pwfile reads only the first line.
+    case "${wizard_pg_password:-}" in
+        *'
+'* | *"$(printf '\r')"*)
+            fail "the postgres password must not contain line breaks"
+            return 1 ;;
+    esac
     if [ -z "${wizard_pg_password:-}" ]; then
         fail "a password for the postgres superuser is required"
         return 1

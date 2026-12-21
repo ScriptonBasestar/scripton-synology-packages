@@ -9,6 +9,7 @@
 STOP_TIMEOUT=90
 
 data=$(data_dir) || exit 1
+require_cluster_version "${data}" || exit 1
 # The installed (old) wrapper is still in place at this point.
 server_status "${data}"
 state=$?

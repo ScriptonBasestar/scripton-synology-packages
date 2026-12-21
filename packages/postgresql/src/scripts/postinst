@@ -14,6 +14,13 @@ if [ -f "${data}/PG_VERSION" ]; then
     exit 0
 fi
 
+# A missing share or cluster during upgrade must never become a fresh install.
+if [ "${SYNOPKG_PKG_STATUS:-}" != INSTALL ]; then
+    fail "cannot find the existing PostgreSQL cluster in ${data}; check the original shared folder and permissions before upgrading"
+    exit 1
+fi
+require_password || exit 1
+
 if [ -e "${data}" ]; then
     rmdir "${data}" 2>/dev/null || {
         # Without access, the PG_VERSION test above cannot see a kept cluster.
@@ -25,8 +32,6 @@ if [ -e "${data}" ]; then
         exit 1
     }
 fi
-
-require_password || exit 1
 
 # The cluster is built next to its final place and renamed when complete, so a
 # failed installation leaves no half-configured cluster behind.
