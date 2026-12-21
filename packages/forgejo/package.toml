@@ -42,8 +42,8 @@ aarch64 = "forgejo-{version}-linux-arm64.xz"
 [channels.stable]
 id = "scripton-forgejo"
 displayname = "Forgejo"
-version = "17.0.2"
-revision = 29
+version = "17.0.4"
+revision = 1
 track = "latest"
 changelog = "Tabler 관리 화면에 PostgreSQL 사전 점검과 기동 상태 확인을 통합했습니다."
 admin_port = "http"
@@ -53,8 +53,8 @@ vars = {}
 [channels.lts]
 id = "scripton-forgejo-lts"
 displayname = "Forgejo LTS"
-version = "15.0.12"
-revision = 29
+version = "15.0.14"
+revision = 1
 track = "major"
 changelog = "Tabler 관리 화면에 PostgreSQL 사전 점검과 기동 상태 확인을 통합했습니다."
 admin_port = "http"
