@@ -2,7 +2,18 @@
 # Existing clusters are kept across upgrade and reinstall.
 # shellcheck source-path=SCRIPTDIR source=common
 . "$(dirname "$0")/common"
+install_marker="${VAR_DIR}/.fresh-install-no-share"
+if [ "${SYNOPKG_PKG_STATUS:-}" = INSTALL ]; then
+    # DSM links var to the package's @appdata directory on the selected volume.
+    [ -d "${VAR_DIR}" ] || { fail "invalid package state directory"; exit 1; }
+    [ ! -e "${install_marker}" ] && [ ! -L "${install_marker}" ] ||
+        { fail "previous installation state needs inspection"; exit 1; }
+    (umask 077; set -C; : >"${install_marker}") || { fail "cannot record installation state"; exit 1; }
+fi
 data=$(data_dir) || exit 1
+if [ "${SYNOPKG_PKG_STATUS:-}" = INSTALL ]; then
+    rm "${install_marker}" || { fail "cannot clear installation state"; exit 1; }
+fi
 mode="${wizard_install_mode:-auto}"
 [ "${SYNOPKG_PKG_STATUS:-}" != UPGRADE ] || mode=reuse
 case "${mode}" in

@@ -7,6 +7,15 @@ if [ ! -x /usr/bin/python3 ]; then
     exit 1
 fi
 
+# DSM needs this value to provision and link the data-share before postinst.
+# Without wizard values, fail before the package is partially installed.
+if [ "${SYNOPKG_PKG_STATUS:-}" = INSTALL ]; then
+    if ! /usr/bin/python3 -I -c 'import re,sys; name=sys.argv[1]; sys.exit(0 if name.strip() and re.fullmatch(r"[\w -]+", name) else 1)' "${wizard_share_name:-}"; then
+        fail "Choose a valid data shared folder in the Package Center installation wizard."
+        exit 1
+    fi
+fi
+
 case "${wizard_share_choice:-}" in
     create|select)
         share_name="${wizard_share_name:-}"

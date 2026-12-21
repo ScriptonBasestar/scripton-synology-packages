@@ -2,6 +2,33 @@
 # DSM stops the package before uninstall. Keep all cluster data.
 # shellcheck source-path=SCRIPTDIR source=common
 . "$(dirname "$0")/common"
+install_marker="${VAR_DIR}/.fresh-install-no-share"
+if [ -f "${install_marker}" ] && [ ! -L "${install_marker}" ] &&
+    [ ! -e "${SHARES_DIR}" ] && [ ! -L "${SHARES_DIR}" ]; then
+    # A same-user postgres process makes the detached cluster state unknown.
+    if ! /usr/bin/python3 -I -c '
+import os, pathlib, sys
+uid = os.geteuid()
+for proc in pathlib.Path("/proc").iterdir():
+    if not proc.name.isdigit():
+        continue
+    try:
+        if proc.stat().st_uid != uid:
+            continue
+        command = (proc / "comm").read_text().strip()
+    except FileNotFoundError:
+        continue
+    except OSError:
+        sys.exit(1)
+    if command in ("postgres", "postmaster"):
+        sys.exit(1)
+'; then
+        fail "PostgreSQL process is running or cannot be inspected"
+        exit 1
+    fi
+    echo "fresh installation failed before a data share was linked"
+    exit 0
+fi
 share=$(share_path) || exit 1
 for marker in "${share}/manager/migration/active" "${share}"/instances/*/manager/migration/active; do
     if [ -e "${marker}" ] || [ -L "${marker}" ]; then
