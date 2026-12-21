@@ -16,6 +16,9 @@ Human docs are Korean (`README.md`, `docs/`); agent-facing text is English.
 
 ## Rules
 
+- Build and verify the SPK, then give the operator the matching architecture, version, checksum and wizard choices. Only the operator installs, upgrades, reinstalls or uninstalls through the DSM Package Center GUI. Never automate these actions through CLI, API, SSH, scripts or browser controls. Leave shared-folder deletion to the operator in DSM Control Panel.
+- After the operator confirms the wizard is complete, use authorized read-only checks to verify the installed version, service status, ports and application health. Report failures with the wizard step and a manual recovery action.
+
 - Python runs only through `uv` (`uv run --frozen ...`); the tool uses the stdlib only, so keep it dependency-free.
 - Never edit `upstream.lock.json` by hand; regenerate it with `make lock`. Never weaken signature verification.
 - The manifest is `schema = 1`; the lock file is schema 2.
