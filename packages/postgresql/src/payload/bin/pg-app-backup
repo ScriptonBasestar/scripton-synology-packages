@@ -1,0 +1,94 @@
+#!/bin/sh
+# Local PostgreSQL app databases provisioned by pg create-app. No retention
+# policy or application shutdown is implied by this database-only backup.
+set -eu
+umask 077
+PATH=/usr/bin:/bin
+LC_ALL=C
+export PATH LC_ALL
+pg=/var/packages/@PKG_ID@/target/bin/pg
+
+die() {
+    echo "error: $*" >&2
+    exit 1
+}
+
+usage() {
+    die "usage: pg-app-backup save NAME DIRECTORY | check BACKUP_DIRECTORY [MAX_HOURS] | restore-new NAME BACKUP_DIRECTORY"
+}
+
+private_dir() {
+    case "$1" in /*) ;; *) die "use an absolute directory path" ;; esac
+    [ -d "$1" ] && [ ! -L "$1" ] && [ "$(stat -c %u:%a "$1")" = "$(id -u):700" ] ||
+        die "use a private directory owned by the current user with mode 0700"
+    cd -P "$1" || die "cannot enter backup directory"
+}
+
+check_archive() {
+    for item in database.dump SHA256; do
+        [ -f "$item" ] && [ ! -L "$item" ] && [ -s "$item" ] ||
+            die "incomplete backup: missing or unsafe $item"
+    done
+    actual=$(sha256sum database.dump) || die "cannot hash archive"
+    expected=$(cat SHA256) || die "cannot read backup checksum"
+    [ "$actual" = "$expected" ] || die "backup checksum mismatch"
+    # Decode all records without connecting to a database or executing SQL.
+    "$pg" pg_restore --format=custom --exit-on-error --file=/dev/null database.dump ||
+        die "cannot decode PostgreSQL backup"
+}
+
+case "${1:-}" in
+    save | restore-new)
+        [ "$#" = 3 ] || usage
+        name=$2
+        case "$name" in
+            '' | [!a-z]* | *[!a-z0-9_]* | pg_* | postgres | template0 | template1 | public | none) usage ;;
+        esac
+        [ "${#name}" -le 63 ] || usage
+        private_dir "$3" ;;
+    check)
+        [ "$#" = 2 ] || [ "$#" = 3 ] || usage
+        private_dir "$2"
+        if [ "$#" = 3 ]; then
+            case "$3" in '' | 0* | *[!0-9]*) usage ;; esac
+            [ "${#3}" -le 5 ] || usage
+            [ -f SHA256 ] && [ ! -L SHA256 ] || die "missing completion record"
+            now=$(date +%s)
+            finished=$(stat -c %Y SHA256)
+            [ "$finished" -le "$now" ] && [ "$((now - finished))" -le "$((3600 * $3))" ] ||
+                die "backup completion time is outside the requested window"
+        fi
+        check_archive
+        echo "Archive checksum and decoding OK"
+        exit 0 ;;
+    *) usage ;;
+esac
+
+if [ "$1" = save ]; then
+    passfile=${PGPASSFILE:-}
+    case "$passfile" in /*) ;; *) die "set PGPASSFILE to an absolute file path" ;; esac
+    [ -f "$passfile" ] && [ ! -L "$passfile" ] &&
+        [ "$(stat -c %u:%a "$passfile")" = "$(id -u):600" ] ||
+        die "PGPASSFILE must be owned by the current user with mode 0600"
+    snapshot=$(mktemp -d "./$name.XXXXXXXX") || die "cannot allocate backup directory"
+    private_dir "$PWD/${snapshot#./}"
+    echo "Writing database backup in $PWD" >&2
+    env -i PATH="$PATH" PGPASSFILE="$passfile" PGCONNECT_TIMEOUT=10 \
+        "$pg" pg_dump -w -h 127.0.0.1 -p @PORT_POSTGRES@ -U "$name" -d "$name" \
+        --format=custom --lock-wait-timeout=30s --file=database.dump
+    "$pg" pg_restore --format=custom --exit-on-error --file=/dev/null database.dump
+    sha256sum database.dump >SHA256.tmp
+    mv SHA256.tmp SHA256
+    printf '%s\n' "$PWD"
+else
+    # Only restore a trusted archive to a new role and database. Never run
+    # archive SQL as the cluster administrator or request --clean.
+    check_archive
+    "$pg" create-app "$name"
+    echo "Enter the password of the newly created application role." >&2
+    env -i PATH="$PATH" PGCONNECT_TIMEOUT=10 \
+        "$pg" pg_restore -W -h 127.0.0.1 -p @PORT_POSTGRES@ -U "$name" -d "$name" \
+        --format=custom --single-transaction --no-owner --no-privileges database.dump ||
+        die "restore failed; inspect the newly created role and database before retrying"
+    echo "Restored to $name. Check application data before using it."
+fi
