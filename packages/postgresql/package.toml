@@ -173,9 +173,9 @@ libpq5 = ["pgdg"]
 id = "scripton-postgresql-18"
 displayname = "PostgreSQL"
 version = "18.7"
-revision = 11
-# The channel version follows the default 18 runtime; other major versions are bundled.
+revision = 12
+# The channel version follows the root 18 runtime for legacy clusters; other major versions are bundled.
 track = "major"
-changelog = "인스턴스 관리 화면에 클러스터 보호 기능과 앱 DB 백업 도구를 통합하고 각 메이저의 최신 번들 런타임에서 libuuid1을 갱신했습니다."
+changelog = "신규 인스턴스는 PostgreSQL 19를 기본으로 사용하며 기존 클러스터의 메이저는 유지합니다. 인스턴스 관리 화면에 클러스터 보호 기능과 앱 DB 백업 도구를 통합하고 각 메이저의 최신 번들 런타임에서 libuuid1을 갱신했습니다."
 ports = { postgres = 5433 }
-vars = { PG_MAJOR = "18" }
+vars = { PG_MAJOR = "18", PG_NEW_MAJOR = "19" }

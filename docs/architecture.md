@@ -2,7 +2,7 @@
 
 ## 목표와 범위
 
-- **1단계(현재)**: DSM 7.2+용 `.spk`를 재현 가능하게 빌드한다. 패키지는 Forgejo와 PostgreSQL(기본 18).
+- **1단계(현재)**: DSM 7.2+용 `.spk`를 재현 가능하게 빌드한다. 패키지는 Forgejo와 PostgreSQL(신규 인스턴스 기본 19).
 - **확장**: 공개 패키지 저장소(spkrepo 호환 피드)로 DSM 패키지 센터에 소스로 등록하고,
   Scripton 자체 제품(nd-stack, gitrump, sigdock)을 완성되는 순서로 추가한다.
 

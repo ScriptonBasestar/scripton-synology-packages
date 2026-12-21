@@ -41,8 +41,9 @@ function versionFields(f) {
     const major=selectField("PostgreSQL 메이저"), version=selectField("마이너 버전");
     const warning=el("p",undefined,"text-warning mb-1");
     const majors=[...new Set(runtimes.map(r=>String(r.major)))].sort((a,b)=>Number(a)-Number(b));
-    for (const m of majors) major.input.add(new Option(m === "18" ? "18 (기본값)" : m,m));
-    major.input.value="18";
+    const defaultMajor="@PG_NEW_MAJOR@";
+    for (const m of majors) major.input.add(new Option(m === defaultMajor ? m + " (기본값)" : m,m));
+    major.input.value=defaultMajor;
     version.input.name="version_choice"; version.input.required=true;
     function updateVersions() {
         version.input.replaceChildren();

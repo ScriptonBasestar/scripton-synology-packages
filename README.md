@@ -10,7 +10,7 @@ Synology DSM 7용 패키지(`.spk`)를 만들어 DSM 패키지 센터로 공급�
 | --- | --- | --- | --- | --- | --- |
 | `scripton-forgejo` | Forgejo | 17.0.2 | stable | HTTP 8630, SSH 8631 | x86_64, aarch64 |
 | `scripton-forgejo-lts` | Forgejo LTS | 15.0.12 | LTS | HTTP 8635, SSH 8636 | x86_64, aarch64 |
-| `scripton-postgresql-18` | PostgreSQL | 15~19 (기본 18) | pg18 | 기본 5433 (NAS 내부 접속만) | x86_64, aarch64 |
+| `scripton-postgresql-18` | PostgreSQL | 15~19 (기본 19) | pg18 | 기본 5433 (NAS 내부 접속만) | x86_64, aarch64 |
 
 - 최소 DSM: 7.2 (`7.2-64570`)
 - Forgejo의 의존 패키지: Synology **Git Server** (패키지 센터에서 자동 설치)
@@ -62,7 +62,7 @@ make lint                               # ruff + shellcheck
    관리자 이름으로 `admin`, `user`, `api` 같은 Forgejo 예약어는 쓸 수 없습니다(예: `siteadmin`). 규칙: [docs/forgejo.md](docs/forgejo.md).
 4. 설치 후 `http://<NAS>:8630/`(LTS는 8635)에 접속해 관리자 계정으로 로그인합니다. 웹 설치 화면은 열리지 않습니다.
 
-PostgreSQL 새 설치에서는 전용 공유 폴더와 포트를 선택하고 `postgres` 비밀번호(12자 이상)를 입력합니다. 기본값은 18의 최신 마이너 추적입니다. 기존 클러스터는 데이터와 계정을 재사용합니다. [버전 선택](docs/postgresql.md#새-설치와-마이너-선택) · [접속 방법](docs/postgresql.md#명령-실행)
+PostgreSQL 새 설치에서는 전용 공유 폴더와 포트를 선택하고 `postgres` 비밀번호(12자 이상)를 입력합니다. 신규 인스턴스는 기본적으로 19의 최신 번들 마이너를 추적합니다. 기존 클러스터는 데이터와 계정을 재사용합니다. [버전 선택](docs/postgresql.md#새-설치와-마이너-선택) · [접속 방법](docs/postgresql.md#명령-실행)
 
 패키지를 제거해도 공유 폴더는 남고, 같은 폴더로 재설치하면 기존 데이터와 설정(Forgejo `app.ini`,
 PostgreSQL 클러스터와 설정 파일)을 그대로 씁니다.

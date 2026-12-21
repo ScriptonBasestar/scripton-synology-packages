@@ -7,9 +7,9 @@ PGDG(PostgreSQL 공식 Debian 저장소)의 bookworm 패키지와, 그 프로그
 
 | 채널 | 패키지 ID | 동봉 메이저 | 포트 | 기본 공유 폴더 |
 | --- | --- | --- | --- | --- |
-| pg18 | `scripton-postgresql-18` | 15~19 (기본 18) | 기본 5433 (루프백) | `scripton-postgresql` |
+| pg18 | `scripton-postgresql-18` | 15~19 (기본 19) | 기본 5433 (루프백) | `scripton-postgresql` |
 
-패키지 ID는 기존 18 설치와의 호환을 위해 유지한다. 설치 마법사에서 PostgreSQL 15~19를 선택할 수 있고, 기본값은 18의 최신 마이너다. 각 인스턴스는 선택한 버전의 서버·클라이언트와 라이브러리를 사용한다. SPK의 버전과 인스턴스의 실제 PostgreSQL 버전은 관리 화면에서 구분해 확인한다.
+패키지 ID는 기존 18 설치와의 호환을 위해 유지한다. 설치 마법사에서 PostgreSQL 15~19를 선택할 수 있고, 새 설치와 매니저에서 추가하는 인스턴스는 19의 최신 번들 마이너를 기본으로 추적한다. 기존 클러스터의 선택과 고정 버전은 유지하며, 선택 기록이 없는 구형 18 클러스터는 루트 런타임 18을 사용한다. 각 인스턴스는 선택한 버전의 서버·클라이언트와 라이브러리를 사용한다. SPK의 버전과 인스턴스의 실제 PostgreSQL 버전은 관리 화면에서 구분해 확인한다.
 
 ## 런타임 구성
 
@@ -19,16 +19,19 @@ PGDG(PostgreSQL 공식 Debian 저장소)의 bookworm 패키지와, 그 프로그
 - DSM 관리자용 바로가기에서 인스턴스를 관리한다. TCP 포트는 NAS 내부에서만 사용한다. LAN이나 인터넷에서 접속하는 구성은 지원하지 않는다.
 - 인증: `scram-sha-256`
 - 클러스터: UTF8이며, 새 클러스터의 로캘 초기화 옵션은 메이저별로 적용한다.
-- 포함: `postgresql-18`과 `postgresql-client-18`의 프로그램(`psql`, `pg_dump`, `pg_basebackup` 등)과 contrib 확장
+- 포함: 각 메이저의 서버와 클라이언트 프로그램(`psql`, `pg_dump`, `pg_basebackup` 등)과 contrib 확장
 - 제외: JIT(LLVM, `jit = off`), Cyrus SASL 플러그인, 그 밖의 확장 패키지(PL/Python, pgvector 등)
 
 ## 명령 실행
+
+CLI는 기존 자동화 호환을 위해 지정이 없으면 루트 런타임 18을 사용한다. 신규 PG19 인스턴스에서는 관리 화면의 실제 버전을 확인해 아래 예시의 `19.0`을 맞춘다. 마이너 업데이트 후에도 값을 다시 확인한다.
 
 번들 프로그램은 래퍼 `bin/pg`로 실행한다. 래퍼가 그 프로세스에만 번들 라이브러리 경로(`LD_LIBRARY_PATH`)를 설정한다.
 PATH에 있는 `psql`은 DSM의 것이므로 전체 경로를 쓴다.
 
 ```sh
 PG=/var/packages/scripton-postgresql-18/target/bin/pg
+export SCRIPTON_PG_VERSION=19.0
 $PG psql -h 127.0.0.1 -p 5433 -U postgres
 ```
 
@@ -70,7 +73,7 @@ DSM 관리자 계정으로 로그인하고 패키지의 Manager를 연다. `prim
 기본 포트 5433을 쓰는 로컬 패키지용이다. 이름은 영문 소문자로 시작하고 소문자·숫자·밑줄만 사용한다(최대 63자).
 
 ```sh
-/var/packages/scripton-postgresql-18/target/bin/pg create-app forgejo_lts
+SCRIPTON_PG_VERSION=19.0 /var/packages/scripton-postgresql-18/target/bin/pg create-app forgejo_lts
 ```
 
 먼저 `postgres` 비밀번호를 입력하고 앱 비밀번호를 두 번 입력한다. 성공하면 Forgejo 마법사의 DB와 사용자에

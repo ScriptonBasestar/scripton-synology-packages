@@ -270,7 +270,7 @@ def execute(form):
     if action == "create-instance":
         control("create", name, extra={"PG_INSTANCE_PORT": form["port"],
                 "PG_ADMIN_PASSWORD": form["admin_password"],
-                "PG_RUNTIME_VERSION": form.get("version", "18"),
+                "PG_RUNTIME_VERSION": form.get("version", "@PG_NEW_MAJOR@"),
                 "PG_RUNTIME_TRACK": form.get("track", "major")})
         return None
     info = instance_info(name)

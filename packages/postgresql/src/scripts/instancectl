@@ -196,7 +196,7 @@ create_cluster() {
     name=$2
     port=$3
     selected_track="${PG_RUNTIME_TRACK:-major}"
-    selected_runtime="${PG_RUNTIME_VERSION:-@UPSTREAM_VERSION@}"
+    selected_runtime="${PG_RUNTIME_VERSION:-@PG_NEW_MAJOR@}"
     case "${selected_track}" in pin | major) ;; *) fail "invalid runtime track"; return 1 ;; esac
     selected_runtime=$("$(dirname "$0")/runtimectl" resolve "${selected_track}" "${selected_runtime}") ||
         { fail "selected PostgreSQL runtime is not bundled"; return 1; }

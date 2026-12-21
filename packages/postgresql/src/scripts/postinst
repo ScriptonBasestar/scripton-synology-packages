@@ -27,7 +27,7 @@ esac
 require_password || exit 1
 PG_ADMIN_PASSWORD="${wizard_pg_password}"
 PG_INSTANCE_PORT="${wizard_pg_port:-@PORT_POSTGRES@}"
-runtime_choice="${wizard_pg_runtime:-major:@PG_MAJOR@}"
+runtime_choice="${wizard_pg_runtime:-major:@PG_NEW_MAJOR@}"
 case "${runtime_choice}" in
     major:* | pin:*) ;;
     *) fail "invalid PostgreSQL runtime choice"; exit 1 ;;

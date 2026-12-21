@@ -62,17 +62,17 @@
     "items": [
       {
         "type": "combobox",
-        "desc": "By default, track the latest bundled PostgreSQL @PG_MAJOR@ release. Choose a pinned entry for an exact version. Existing clusters retain their selection. Pinning an exact minor skips later security and bug fixes until you update it.",
+        "desc": "By default, track the latest bundled PostgreSQL @PG_NEW_MAJOR@ release. Choose a pinned entry for an exact version. Existing clusters retain their selection. Pinning an exact minor skips later security and bug fixes until you update it.",
         "subitems": [
           {
             "key": "wizard_pg_runtime",
             "desc": "PostgreSQL version",
-            "defaultValue": "major:@PG_MAJOR@",
+            "defaultValue": "major:@PG_NEW_MAJOR@",
             "editable": false,
             "store": [
               [
-                "major:@PG_MAJOR@",
-                "PostgreSQL @PG_MAJOR@"
+                "major:@PG_NEW_MAJOR@",
+                "PostgreSQL @PG_NEW_MAJOR@"
               ]
             ],
             "validator": {
