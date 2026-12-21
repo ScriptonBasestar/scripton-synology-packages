@@ -1,0 +1,110 @@
+#!/bin/sh
+# List and resolve only complete runtimes shipped in this package.
+exec /usr/bin/python3 -I - "$@" <<'PY'
+import json
+import os
+import re
+import sys
+from pathlib import Path
+
+root = Path("/var/packages/@PKG_ID@/target")
+version_pattern = re.compile(r"^[1-9][0-9]*\.(0|[1-9][0-9]*)$")
+
+
+def bundled():
+    try:
+        root_version = (root / "runtime-version").read_text(encoding="ascii").strip()
+    except FileNotFoundError:
+        root_version = "@UPSTREAM_VERSION@"
+    candidates = [(root_version, root)]
+    directory = root / "runtimes"
+    if directory.is_dir() and not directory.is_symlink():
+        candidates.extend((entry.name, entry) for entry in directory.iterdir()
+                          if entry.is_dir() and not entry.is_symlink())
+    available = {}
+    for version, path in candidates:
+        if not version_pattern.fullmatch(version):
+            continue
+        major = version.split(".")[0]
+        binary = path / "usr" / "lib" / "postgresql" / major / "bin"
+        if all((binary / program).is_file() and os.access(binary / program, os.X_OK)
+               for program in ("postgres", "pg_ctl", "initdb", "psql", "pg_dumpall")):
+            available[version] = major
+    return sorted(available, key=lambda value: tuple(map(int, value.split("."))))
+
+
+
+try:
+    versions = bundled()
+    if not versions:
+        raise ValueError("no complete PostgreSQL runtime is bundled")
+    if len(sys.argv) >= 3 and sys.argv[1] == "check-upgrade":
+        incoming = set("@PG_RUNTIME_VERSIONS@".split())
+        incoming.add("@UPSTREAM_VERSION@")
+        if any(not version_pattern.fullmatch(version) for version in incoming):
+            raise ValueError("invalid incoming package runtime metadata")
+        incoming = sorted(incoming, key=lambda value: tuple(map(int, value.split("."))))
+        for value in sys.argv[2:]:
+            data = Path(value)
+            cluster_major = (data / "PG_VERSION").read_text(encoding="ascii").strip()
+            selection = data.parent / ".runtime"
+            if selection.is_symlink():
+                raise ValueError("runtime selection must not be a symlink: " + str(selection))
+            if selection.exists():
+                pieces = selection.read_text(encoding="ascii").split()
+                if len(pieces) != 2 or pieces[0] not in ("pin", "major") or not version_pattern.fullmatch(pieces[1]):
+                    raise ValueError("invalid runtime selection: " + str(selection))
+                track, previous = pieces
+            else:
+                track = "major"
+                root_file = root / "runtime-version"
+                previous = root_file.read_text(encoding="ascii").strip() if root_file.is_file() else "@UPSTREAM_VERSION@"
+            if previous.split(".")[0] != cluster_major:
+                raise ValueError("cluster major does not match its runtime: " + str(data))
+            matching = [version for version in incoming if version.split(".")[0] == cluster_major]
+            if track == "pin" and previous not in matching:
+                raise ValueError("incoming package does not include pinned runtime " + previous)
+            if track == "major" and (not matching or tuple(map(int, matching[-1].split("."))) < tuple(map(int, previous.split(".")))):
+                raise ValueError("incoming package would remove or downgrade runtime " + previous)
+        print("all installed cluster runtimes are available in the incoming package")
+    elif sys.argv[1:] == ["catalog"]:
+        latest = {version.split(".")[0]: version for version in versions}
+        print(json.dumps([{"version": version, "major": int(version.split(".")[0]),
+                           "latest": latest[version.split(".")[0]] == version}
+                          for version in versions]))
+    elif len(sys.argv) == 4 and sys.argv[1] == "resolve":
+        track, selected = sys.argv[2:]
+        if track == "pin" and version_pattern.fullmatch(selected):
+            if selected not in versions:
+                raise ValueError("the pinned PostgreSQL runtime is not bundled: " + selected)
+            print(selected)
+        elif track == "major" and re.fullmatch(r"[1-9][0-9]*(?:\.(?:0|[1-9][0-9]*))?", selected):
+            major = selected.split(".")[0]
+            matching = [version for version in versions if version.split(".")[0] == major]
+            if not matching:
+                raise ValueError("no bundled PostgreSQL runtime for major " + major)
+            print(matching[-1])
+        else:
+            raise ValueError("invalid PostgreSQL runtime selection")
+    elif len(sys.argv) == 3 and sys.argv[1] == "active":
+        data = Path(sys.argv[2])
+        pid = (data / "postmaster.pid").read_text(encoding="ascii").splitlines()[0]
+        if not pid.isdecimal() or int(pid) < 2:
+            raise ValueError("invalid PostgreSQL process ID")
+        actual = (Path("/proc") / pid / "exe").resolve(strict=True)
+        root_version = (root / "runtime-version").read_text(encoding="ascii").strip() if (
+            root / "runtime-version").is_file() else "@UPSTREAM_VERSION@"
+        for version in versions:
+            runtime = root if version == root_version else root / "runtimes" / version
+            executable = runtime / "usr" / "lib" / "postgresql" / version.split(".")[0] / "bin" / "postgres"
+            if executable.resolve(strict=True) == actual:
+                print(version)
+                break
+        else:
+            raise ValueError("the running PostgreSQL binary does not match a bundled runtime")
+    else:
+        raise ValueError("usage: runtimectl catalog | resolve pin|major VERSION")
+except (OSError, ValueError, UnicodeError) as error:
+    print("error: " + str(error), file=sys.stderr)
+    raise SystemExit(1) from error
+PY

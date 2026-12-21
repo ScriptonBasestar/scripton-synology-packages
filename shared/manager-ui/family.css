@@ -1,0 +1,17 @@
+.instance-card, .instance-card .card-header > *, .instance-sections {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+.instance-sections > details + details {
+    margin-top: .75rem;
+    padding-top: .75rem;
+    border-top: var(--tblr-border-width) solid var(--tblr-border-color);
+}
+.instance-sections > details > summary {
+    cursor: pointer;
+    font-weight: var(--tblr-font-weight-medium);
+}
+.instance-sections > details[open] > summary {
+    margin-bottom: .75rem;
+}
+.instance-sections:empty { display: none; }

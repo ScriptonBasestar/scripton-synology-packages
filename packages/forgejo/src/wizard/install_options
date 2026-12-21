@@ -11,13 +11,24 @@
             "desc": "Installation mode",
             "defaultValue": "auto",
             "editable": false,
-            "store": [["auto", "Reuse an existing installation if present"], ["fresh", "Create a new installation in an empty folder"]],
-            "validator": { "allowBlank": false }
+            "store": [
+              [
+                "auto",
+                "Reuse an existing installation if present"
+              ],
+              [
+                "fresh",
+                "Create a new installation in an empty folder"
+              ]
+            ],
+            "validator": {
+              "allowBlank": false
+            }
           }
         ]
       },
       {
-        "type": "textfield",
+        "type": "combobox",
         "desc": "Shared folder for @DISPLAYNAME@ configuration, repositories, LFS objects, logs and SQLite data. A PostgreSQL database is stored separately. The folder is created on the package volume if it does not exist.",
         "subitems": [
           {
@@ -30,7 +41,14 @@
                 "expr": "/^[\\w _-]+$/",
                 "errorText": "Use a top-level shared folder name (letters, digits, space, _ and -)."
               }
-            }
+            },
+            "editable": true,
+            "store": [
+              [
+                "@PKG_ID@",
+                "@PKG_ID@"
+              ]
+            ]
           }
         ]
       },
@@ -39,6 +57,57 @@
       },
       {
         "desc": "To place the data on another volume, create the shared folder in Control Panel first and enter its name here. Uninstalling keeps the folder. To reuse an installation, enter the folder containing its app.ini."
+      },
+      {
+        "type": "combobox",
+        "desc": "The default is backups in the data share. Enter @data/backups/daily for a subfolder or an existing path such as /volume1/backups/forgejo for another share.",
+        "subitems": [
+          {
+            "key": "wizard_default_backup",
+            "desc": "Default backup folder",
+            "editable": true,
+            "store": [],
+            "validator": {
+              "allowBlank": false
+            },
+            "defaultValue": "@data/backups"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "step_title": "Network ports",
+    "items": [
+      {
+        "type": "textfield",
+        "desc": "Ports for a new installation. Choose distinct unused HTTP and SSH ports. Reused installations retain their ports. When DSM Firewall is enabled, allow the selected ports in its rules.",
+        "subitems": [
+          {
+            "key": "wizard_http_port",
+            "desc": "HTTP",
+            "defaultValue": "@PORT_HTTP@",
+            "validator": {
+              "allowBlank": false,
+              "regex": {
+                "expr": "/^[0-9]{1,5}$/",
+                "errorText": "Enter a port from 1024 to 65535."
+              }
+            }
+          },
+          {
+            "key": "wizard_ssh_port",
+            "desc": "SSH",
+            "defaultValue": "@PORT_SSH@",
+            "validator": {
+              "allowBlank": false,
+              "regex": {
+                "expr": "/^[0-9]{1,5}$/",
+                "errorText": "Enter a port from 1024 to 65535."
+              }
+            }
+          }
+        ]
       }
     ]
   },
@@ -54,24 +123,61 @@
             "desc": "Database type",
             "defaultValue": "sqlite3",
             "editable": false,
-            "store": ["sqlite3", "postgres"],
-            "validator": { "allowBlank": false }
+            "store": [
+              "sqlite3",
+              "postgres"
+            ],
+            "validator": {
+              "allowBlank": false
+            }
           }
         ]
       },
       {
         "type": "textfield",
         "subitems": [
-          { "key": "wizard_db_host", "desc": "PostgreSQL host", "defaultValue": "127.0.0.1", "validator": { "allowBlank": true } },
-          { "key": "wizard_db_port", "desc": "PostgreSQL port", "defaultValue": "5433", "validator": { "allowBlank": true } },
-          { "key": "wizard_db_name", "desc": "PostgreSQL database", "validator": { "allowBlank": true } },
-          { "key": "wizard_db_user", "desc": "PostgreSQL user", "validator": { "allowBlank": true } }
+          {
+            "key": "wizard_db_host",
+            "desc": "PostgreSQL host",
+            "defaultValue": "127.0.0.1",
+            "validator": {
+              "allowBlank": true
+            }
+          },
+          {
+            "key": "wizard_db_port",
+            "desc": "PostgreSQL port",
+            "defaultValue": "5433",
+            "validator": {
+              "allowBlank": true
+            }
+          },
+          {
+            "key": "wizard_db_name",
+            "desc": "PostgreSQL database",
+            "validator": {
+              "allowBlank": true
+            }
+          },
+          {
+            "key": "wizard_db_user",
+            "desc": "PostgreSQL user",
+            "validator": {
+              "allowBlank": true
+            }
+          }
         ]
       },
       {
         "type": "password",
         "subitems": [
-          { "key": "wizard_db_password", "desc": "PostgreSQL password", "validator": { "allowBlank": true } }
+          {
+            "key": "wizard_db_password",
+            "desc": "PostgreSQL password",
+            "validator": {
+              "allowBlank": true
+            }
+          }
         ]
       },
       {
@@ -127,32 +233,7 @@
         ]
       },
       {
-        "desc": "For LAN access, open http://&lt;NAS&gt;:@PORT_HTTP@/ after installation. DDNS access requires reverse proxy setup and connection verification. Git over SSH uses port @PORT_SSH@."
-      }
-    ]
-  },
-  {
-    "step_title": "Access",
-    "items": [
-      {
-        "type": "combobox",
-        "desc": "LAN works without a domain. DDNS uses a reverse proxy on this NAS; public access is configured after its connection is verified. Reused installations keep their settings.",
-        "subitems": [{
-          "key": "wizard_access_mode",
-          "desc": "Access mode",
-          "defaultValue": "lan",
-          "editable": false,
-          "store": [["lan", "LAN"], ["ddns", "DDNS with reverse proxy"]],
-          "validator": {"allowBlank": false}
-        }]
-      },
-      {
-        "type": "textfield",
-        "desc": "For DDNS, enter the public hostname and DDNS hostname without a scheme or path. Leave these blank for LAN.",
-        "subitems": [
-          {"key": "wizard_public_host", "desc": "Public hostname", "validator": {"allowBlank": true}},
-          {"key": "wizard_ddns_host", "desc": "DDNS hostname", "validator": {"allowBlank": true}}
-        ]
+        "desc": "After installation connect to the NAS LAN address and chosen HTTP port. Configure public domains in @DISPLAYNAME@ Instance Manager from the DSM menu."
       }
     ]
   }

@@ -1,0 +1,85 @@
+.manager-forgejo .instance-address {
+    overflow-wrap: anywhere;
+}
+.manager-forgejo .fields {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+    gap: .75rem 1rem;
+}
+.manager-forgejo label {
+    display: grid;
+    align-content: start;
+    gap: .35rem;
+    margin-bottom: .75rem;
+    font-weight: 500;
+}
+.manager-forgejo .form-control,
+.manager-forgejo .form-select {
+    min-width: 0;
+}
+.manager-forgejo fieldset {
+    min-width: 0;
+    margin: .75rem 0 1rem;
+    padding: 1rem;
+    border: 1px solid var(--tblr-border-color);
+    border-radius: var(--tblr-border-radius);
+}
+.manager-forgejo legend {
+    float: none;
+    width: auto;
+    padding: 0 .4rem;
+    font-size: 1rem;
+    font-weight: 600;
+}
+.manager-forgejo details > summary {
+    cursor: pointer;
+    font-weight: 600;
+}
+.manager-forgejo [data-slot=sections] > details > summary {
+    padding: .8rem 0;
+}
+.manager-forgejo .domain-form {
+    padding: 1rem;
+    background: var(--tblr-bg-surface-secondary);
+    border-radius: var(--tblr-border-radius);
+}
+.manager-forgejo .database:has(option[value=sqlite3]:checked) label:not(:first-child),
+.manager-forgejo .network:has(option[value=lan]:checked) label:not(:first-child) {
+    display: none;
+}
+.manager-forgejo pre {
+    max-width: 100%;
+    overflow: auto;
+    padding: 1rem;
+    background: var(--tblr-bg-surface-secondary);
+    border-radius: var(--tblr-border-radius);
+}
+.manager-forgejo .create-instance {
+    margin-top: 1rem;
+}
+.manager-forgejo .create-instance > summary {
+    display: inline-block;
+}
+.manager-forgejo .create-progress:not([hidden]) {
+    display: inline-block;
+    margin-inline-start: .6rem;
+}
+#lifecycle-toast:not([hidden]) {
+    position: fixed;
+    right: 1rem;
+    bottom: 1rem;
+    z-index: 1050;
+    display: flex;
+    align-items: flex-start;
+    gap: 1rem;
+    max-width: min(32rem, calc(100vw - 2rem));
+    box-shadow: var(--tblr-box-shadow-card);
+}
+#lifecycle-toast[data-state=error] {
+    color: var(--tblr-danger);
+    border-color: var(--tblr-danger);
+}
+#lifecycle-toast[data-state=pending] {
+    color: var(--tblr-warning);
+    border-color: var(--tblr-warning);
+}

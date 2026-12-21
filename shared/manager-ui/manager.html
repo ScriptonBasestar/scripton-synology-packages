@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="same-origin">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'none'; base-uri 'none'">
+  <title>@TITLE@ 인스턴스 관리</title>
+  <link rel="stylesheet" href="vendor/tabler-1.8.0.min.css">
+  <link rel="stylesheet" href="family.css?v=@SPK_VERSION@">
+  @PRODUCT_STYLE@
+  <script src="family.js?v=@SPK_VERSION@" defer></script>
+  <script src="manager.js?v=@SPK_VERSION@" defer></script>
+</head>
+<body class="layout-fluid">
+  <div class="page">
+    <div class="page-wrapper">
+      <header class="page-header py-3 mt-0 bg-body border-bottom">
+        <div class="container-xl">
+          <div class="d-flex align-items-center gap-3">
+            <img src="images/@PKG_ID@-48.png" width="48" height="48" alt="">
+            <div><div class="page-pretitle">ScriptonBasestar</div>
+              <h1 class="page-title">@TITLE@ 인스턴스 관리</h1></div>
+          </div>
+        </div>
+      </header>
+      <main class="page-body"><div class="container-xl">@MANAGER_BODY@</div></main>
+      <footer class="footer footer-transparent mt-auto">
+        <div class="container-xl d-flex flex-wrap align-items-center justify-content-between gap-3">
+          <div><strong>ScriptonBasestar</strong><span class="ms-2 text-secondary">@TITLE@ · @SPK_VERSION@</span></div>
+          <nav aria-label="패키지 관련 링크" class="d-flex flex-wrap gap-3">
+            <a href="https://synology.scripton.cloud/" target="_blank" rel="noopener noreferrer">다른 NAS 패키지 둘러보기</a>
+            <a href="@GUIDE_URL@" target="_blank" rel="noopener noreferrer">사용 가이드</a>
+            <a href="https://github.com/ScriptonBasestar/scripton-synology-packages" target="_blank" rel="noopener noreferrer">소스 코드</a>
+          </nav>
+        </div>
+      </footer>
+    </div>
+  </div>
+  <template id="instance-card-template">@EMPTY_CARD@</template>
+</body>
+</html>

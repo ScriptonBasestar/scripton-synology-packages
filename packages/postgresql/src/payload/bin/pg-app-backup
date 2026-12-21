@@ -8,6 +8,11 @@ LC_ALL=C
 export PATH LC_ALL
 pg=/var/packages/@PKG_ID@/target/bin/pg
 
+client() {
+    env -i PATH="$PATH" LC_ALL=C SCRIPTON_PG_VERSION="${SCRIPTON_PG_VERSION:-}" \
+        PGCONNECT_TIMEOUT=10 "$@"
+}
+
 die() {
     echo "error: $*" >&2
     exit 1
@@ -33,7 +38,7 @@ check_archive() {
     expected=$(cat SHA256) || die "cannot read backup checksum"
     [ "$actual" = "$expected" ] || die "backup checksum mismatch"
     # Decode all records without connecting to a database or executing SQL.
-    "$pg" pg_restore --format=custom --exit-on-error --file=/dev/null database.dump ||
+    client "$pg" pg_restore --format=custom --exit-on-error --file=/dev/null database.dump ||
         die "cannot decode PostgreSQL backup"
 }
 
@@ -70,13 +75,21 @@ if [ "$1" = save ]; then
     [ -f "$passfile" ] && [ ! -L "$passfile" ] &&
         [ "$(stat -c %u:%a "$passfile")" = "$(id -u):600" ] ||
         die "PGPASSFILE must be owned by the current user with mode 0600"
+    server=$(client PGPASSFILE="$passfile" "$pg" psql -X -w -At -h 127.0.0.1 \
+        -p @PORT_POSTGRES@ -U "$name" -d "$name" -c 'SHOW server_version_num')
+    case "$server" in '' | *[!0-9]*) die "invalid server version" ;; esac
+    dump_version=$(client "$pg" pg_dump --version)
+    case "$dump_version" in
+        "pg_dump (PostgreSQL) $((server / 10000))."*) ;;
+        *) die "select the server runtime with SCRIPTON_PG_VERSION" ;;
+    esac
     snapshot=$(mktemp -d "./$name.XXXXXXXX") || die "cannot allocate backup directory"
     private_dir "$PWD/${snapshot#./}"
     echo "Writing database backup in $PWD" >&2
-    env -i PATH="$PATH" PGPASSFILE="$passfile" PGCONNECT_TIMEOUT=10 \
+    client PGPASSFILE="$passfile" \
         "$pg" pg_dump -w -h 127.0.0.1 -p @PORT_POSTGRES@ -U "$name" -d "$name" \
         --format=custom --lock-wait-timeout=30s --file=database.dump
-    "$pg" pg_restore --format=custom --exit-on-error --file=/dev/null database.dump
+    client "$pg" pg_restore --format=custom --exit-on-error --file=/dev/null database.dump
     sha256sum database.dump >SHA256.tmp
     mv SHA256.tmp SHA256
     printf '%s\n' "$PWD"
@@ -84,9 +97,17 @@ else
     # Only restore a trusted archive to a new role and database. Never run
     # archive SQL as the cluster administrator or request --clean.
     check_archive
-    "$pg" create-app "$name"
+    listing=$(client "$pg" pg_restore --format=custom --list database.dump)
+    dump_major=$(printf '%s\n' "$listing" | awk '/^; *Dumped by pg_dump version: / {split($6, v, "."); print v[1]; exit}')
+    case "$dump_major" in '' | *[!0-9]*) die "unknown dump version" ;; esac
+    restore_version=$(client "$pg" pg_restore --version)
+    case "$restore_version" in
+        "pg_restore (PostgreSQL) $dump_major."*) ;;
+        *) die "restore to the dump's PostgreSQL major before migrating" ;;
+    esac
+    client "$pg" create-app "$name"
     echo "Enter the password of the newly created application role." >&2
-    env -i PATH="$PATH" PGCONNECT_TIMEOUT=10 \
+    client \
         "$pg" pg_restore -W -h 127.0.0.1 -p @PORT_POSTGRES@ -U "$name" -d "$name" \
         --format=custom --single-transaction --no-owner --no-privileges database.dump ||
         die "restore failed; inspect the newly created role and database before retrying"

@@ -1,0 +1,240 @@
+"use strict";
+
+const manager = document.getElementById("manager");
+const notice = document.getElementById("notice");
+const lifecycleToast = document.getElementById("lifecycle-toast");
+const lifecycleMessage = document.getElementById("lifecycle-message");
+document.getElementById("lifecycle-dismiss").addEventListener("click", () => {
+    lifecycleToast.hidden = true;
+});
+
+function showLifecycle(message, state) {
+    lifecycleMessage.textContent = message;
+    lifecycleToast.dataset.state = state;
+    lifecycleToast.hidden = false;
+}
+
+const options = {referrerPolicy: "same-origin", credentials: "same-origin", mode: "same-origin", redirect: "error", cache: "no-store"};
+
+let sessionToken;
+
+async function dsmSessionToken() {
+    if (sessionToken) return sessionToken;
+    // Resolve the token from the current DSM origin only. Never persist it or add it to a browser URL.
+    const login = await fetch("/webman/login.cgi", options);
+    if (!login.ok) throw new Error("DSM 로그인 정보를 확인할 수 없습니다.");
+    const session = await login.json();
+    if (typeof session.SynoToken !== "string" || !session.SynoToken) {
+        throw new Error("DSM이 이 주소의 세션 토큰을 발급하지 않았습니다.");
+    }
+    sessionToken = session.SynoToken;
+    return sessionToken;
+}
+
+async function fetchManager(body) {
+    const token = await dsmSessionToken();
+    if (body) body.set("SynoToken", token);
+    const reply = await fetch("manager.cgi", {
+        ...options,
+        method: body ? "POST" : "GET",
+        headers: {"X-Syno-Token": token, "X-Forgejo-View": "manager",
+                  "X-Forgejo-Origin": window.location.origin},
+        body
+    });
+    if (reply.headers.get("X-Forgejo-Manager") !== "1") {
+        throw new Error("DSM이 HTTP " + reply.status + " 응답을 반환했습니다. 처리 여부를 확인하려면 다시 제출하기 전에 목록을 새로고침하세요.");
+    }
+    if (reply.headers.get("X-Forgejo-Write-Check") === "ok") return null;
+    const page = new DOMParser().parseFromString(await reply.text(), "text/html");
+    if (!reply.ok || reply.headers.get("X-Forgejo-Error")) {
+        throw new Error(page.querySelector("p")?.textContent || "요청을 처리할 수 없습니다.");
+    }
+    return page;
+}
+
+async function pollBackup(detail) {
+    if (!detail.isConnected) return;
+    const form = detail.querySelector("form");
+    const status = detail.querySelector(".backup-status");
+    const button = form.querySelector("button");
+    try {
+        const data = new URLSearchParams({action: "backup-status", token: form.elements.token.value,
+                                          instance: form.elements.instance.value});
+        const page = await fetchManager(data);
+        if (!detail.isConnected) return;
+        const result = page.querySelector("[data-backup-state]");
+        if (!result) throw new Error("백업 상태 응답을 확인할 수 없습니다.");
+        status.textContent = result.textContent;
+        const running = result.dataset.backupState === "running";
+        const starting = detail.dataset.backupStarting === "true";
+        button.disabled = running || starting || button.dataset.instanceStopped !== "true";
+        if (running || starting) setTimeout(() => pollBackup(detail), 5000);
+    } catch (error) {
+        if (detail.isConnected) {
+            button.disabled = true;
+            status.textContent = "백업 상태 확인 실패. 다시 확인합니다. " + error.message;
+            setTimeout(() => pollBackup(detail), 10000);
+        }
+    }
+}
+
+async function requestManager(body, savedDetails) {
+    if (body) {
+        const check = new URLSearchParams({action: "check-write", token: body.get("token")});
+        try {
+            const result = await fetchManager(check);
+            if (result !== null) throw new Error("서버와 관리 화면의 버전이 일치하지 않습니다.");
+        } catch (error) {
+            throw new Error("변경 요청을 보내기 전 인증 확인에 실패했습니다. " + error.message);
+        }
+    }
+    const page = await fetchManager(body);
+    const result = page.querySelector("[data-lifecycle-result]");
+    const lifecycle = result ? {message: result.textContent, state: result.dataset.lifecycleResult} : null;
+    if (result) result.remove();
+    notice.hidden = true;
+    manager.replaceChildren(...page.body.childNodes);
+    for (const field of manager.querySelectorAll("input:not([type=hidden]), select, textarea")) {
+        if (field.matches('input[type=checkbox], input[type=radio]')) {
+            field.classList.add("form-check-input");
+        } else {
+            field.classList.add(field.tagName === "SELECT" ? "form-select" : "form-control");
+        }
+    }
+    for (const button of manager.querySelectorAll("button:not(.btn)")) {
+        button.classList.add("btn", "btn-primary");
+    }
+    if (savedDetails) ManagerCards.restore(manager, savedDetails);
+    for (const detail of manager.querySelectorAll(".instance-backup")) {
+        const button = detail.querySelector("button");
+        button.dataset.instanceStopped = String(!button.disabled);
+        pollBackup(detail);
+    }
+    if (lifecycle) showLifecycle(lifecycle.message, lifecycle.state);
+}
+
+function report(error) {
+    if (!manager.querySelector("form")) manager.textContent = "";
+    notice.hidden = false;
+    notice.textContent = error.message || "DSM 관리자 요청을 완료하지 못했습니다.";
+    notice.scrollIntoView({block: "nearest"});
+}
+
+let submitting = false;
+manager.addEventListener("input", event => {
+    const input = event.target;
+    if (!input.matches('.create-instance input[name="http_port"], .create-instance input[name="ssh_port"]')) return;
+    const form = input.form;
+    const http = form.elements.http_port;
+    const ssh = form.elements.ssh_port;
+    const inventory = form.querySelector("#port-inventory");
+    const warning = form.querySelector("#port-warning");
+    const same = http.value !== "" && http.valueAsNumber === ssh.valueAsNumber;
+    const duplicate = "HTTP와 SSH에는 서로 다른 포트를 지정하세요.";
+    ssh.setCustomValidity(same ? duplicate : "");
+    const used = new Set(inventory.dataset.ports.split(",").filter(Boolean).map(Number));
+    const messages = same ? [duplicate] : [];
+    for (const [label, field] of [["HTTP", http], ["SSH", ssh]]) {
+        if (used.has(field.valueAsNumber)) {
+            messages.push(label + " " + field.value + "번은 사용 중이거나 인스턴스에 배정된 포트입니다.");
+        }
+    }
+    warning.textContent = messages.join(" ");
+    warning.hidden = !messages.length;
+});
+
+manager.addEventListener("submit", async event => {
+    event.preventDefault();
+    if (submitting) return;
+    const data = new URLSearchParams(new FormData(event.target));
+    const button = event.submitter;
+    if (button && button.name) data.append(button.name, button.value);
+    const form = event.target;
+    const action = data.get("action");
+    const creating = action === "create";
+    const lifecycle = action === "start" || action === "stop";
+    const archiving = action === "archive";
+    const backingUp = action === "backup";
+    const savedDetails = (lifecycle || archiving || backingUp) ? ManagerCards.capture(manager) : null;
+    const progress = creating && form.querySelector(".create-progress");
+    const fields = creating && form.querySelector("fieldset");
+    submitting = true;
+    try {
+        if (lifecycle) {
+            notice.hidden = true;
+            for (const control of form.querySelectorAll("button")) control.disabled = true;
+            if (button) button.setAttribute("aria-busy", "true");
+            showLifecycle(data.get("instance") + " 인스턴스를 " +
+                (action === "start" ? "시작" : "중지") + "하는 중입니다…", "pending");
+        }
+        if (backingUp) {
+            notice.hidden = true;
+            const detail = form.closest(".instance-backup");
+            detail.dataset.backupStarting = "true";
+            if (button) { button.disabled = true; button.setAttribute("aria-busy", "true"); }
+            showLifecycle(data.get("instance") + " 인스턴스 백업을 시작하는 중입니다…", "pending");
+            try {
+                const check = new URLSearchParams({action: "check-write", token: data.get("token")});
+                if (await fetchManager(check) !== null) throw new Error("서버와 관리 화면의 버전이 일치하지 않습니다.");
+                const response = await fetchManager(data);
+                if (!response.querySelector("[data-backup-started]")) throw new Error("백업 요청 응답을 확인할 수 없습니다.");
+                showLifecycle(data.get("instance") + " 인스턴스 백업을 시작했습니다. 백업 항목에서 상태를 확인하세요.", "success");
+            } catch (error) {
+                showLifecycle("백업 요청 결과를 확인하지 못했습니다. 아래 상태를 확인하세요. " + error.message, "error");
+            } finally {
+                detail.dataset.backupStarting = "false";
+                if (button) button.removeAttribute("aria-busy");
+                pollBackup(detail);
+            }
+            return;
+        }
+        if (archiving) {
+            notice.hidden = true;
+            for (const control of form.querySelectorAll("button")) control.disabled = true;
+            if (button) button.setAttribute("aria-busy", "true");
+            showLifecycle(data.get("instance") + " 인스턴스를 보존하고 제거하는 중입니다…", "pending");
+        }
+        if (creating) {
+            notice.hidden = true;
+            fields.disabled = true;
+            if (button) button.setAttribute("aria-busy", "true");
+            progress.hidden = false;
+            progress.textContent = data.get("instance") + " 인스턴스를 추가하는 중입니다…";
+        }
+        await requestManager(data, savedDetails);
+        if (archiving) {
+            const status = manager.querySelector('p[role="status"]');
+            if (status) showLifecycle(status.textContent, "success");
+        }
+        if (creating) {
+            const status = manager.querySelector('[role="status"]');
+            if (status) {
+                status.tabIndex = -1;
+                status.focus();
+            }
+        }
+    } catch (error) {
+        if (lifecycle || archiving) {
+            try {
+                await requestManager(null, savedDetails);
+                showLifecycle("요청을 완료하지 못했습니다. 목록의 현재 상태를 확인하세요. " + error.message, "error");
+            } catch (refreshError) {
+                // A response may have rotated the form cookie before the view was lost.
+                // Disable stale controls until a full reload obtains a fresh token and state.
+                for (const control of manager.querySelectorAll("form button")) control.disabled = true;
+                showLifecycle("현재 상태를 다시 확인하지 못했습니다. DSM 연결을 확인한 뒤 화면을 새로고침하세요.", "error");
+            }
+        } else {
+            report(error);
+        }
+    } finally {
+        if (creating && form.isConnected) {
+            fields.disabled = false;
+            if (button) button.removeAttribute("aria-busy");
+            progress.hidden = true;
+        }
+        submitting = false;
+    }
+});
+
+requestManager().catch(report);

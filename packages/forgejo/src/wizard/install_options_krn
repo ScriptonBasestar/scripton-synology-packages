@@ -11,13 +11,24 @@
             "desc": "설치 방식",
             "defaultValue": "auto",
             "editable": false,
-            "store": [["auto", "기존 설치가 있으면 재사용"], ["fresh", "빈 공유 폴더에 새로 설치"]],
-            "validator": { "allowBlank": false }
+            "store": [
+              [
+                "auto",
+                "기존 설치가 있으면 재사용"
+              ],
+              [
+                "fresh",
+                "빈 공유 폴더에 새로 설치"
+              ]
+            ],
+            "validator": {
+              "allowBlank": false
+            }
           }
         ]
       },
       {
-        "type": "textfield",
+        "type": "combobox",
         "desc": "@DISPLAYNAME@의 설정, 저장소, LFS 객체, 로그와 SQLite 데이터를 저장할 공유 폴더입니다. PostgreSQL DB는 별도로 저장됩니다. 폴더가 없으면 패키지 볼륨에 생성됩니다.",
         "subitems": [
           {
@@ -30,7 +41,14 @@
                 "expr": "/^[\\w _-]+$/",
                 "errorText": "최상위 공유 폴더 이름(영문, 숫자, 공백, _, -)을 입력하세요."
               }
-            }
+            },
+            "editable": true,
+            "store": [
+              [
+                "@PKG_ID@",
+                "@PKG_ID@"
+              ]
+            ]
           }
         ]
       },
@@ -39,6 +57,57 @@
       },
       {
         "desc": "다른 볼륨에 두려면 먼저 제어판에서 공유 폴더를 만든 뒤 그 이름을 입력하세요. 패키지를 제거해도 이 폴더는 유지됩니다. 기존 설치를 재사용하려면 app.ini가 있는 폴더를 입력하세요."
+      },
+      {
+        "type": "combobox",
+        "desc": "기본 백업 위치는 데이터 공유 폴더의 backups입니다. 하위 폴더는 @data/backups/daily, 다른 공유 폴더는 /volume1/backups/forgejo처럼 입력하세요.",
+        "subitems": [
+          {
+            "key": "wizard_default_backup",
+            "desc": "기본 백업 폴더",
+            "editable": true,
+            "store": [],
+            "validator": {
+              "allowBlank": false
+            },
+            "defaultValue": "@data/backups"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "step_title": "접속 포트",
+    "items": [
+      {
+        "type": "textfield",
+        "desc": "새 설치에 사용할 HTTP와 SSH 포트입니다. 서로 다른 미사용 포트를 입력하세요. 기존 설치를 재사용하면 기존 포트가 유지됩니다. DSM 방화벽이 켜져 있으면 선택한 포트에 대한 방화벽 허용 규칙이 필요합니다.",
+        "subitems": [
+          {
+            "key": "wizard_http_port",
+            "desc": "HTTP",
+            "defaultValue": "@PORT_HTTP@",
+            "validator": {
+              "allowBlank": false,
+              "regex": {
+                "expr": "/^[0-9]{1,5}$/",
+                "errorText": "1024부터 65535까지 입력하세요."
+              }
+            }
+          },
+          {
+            "key": "wizard_ssh_port",
+            "desc": "SSH",
+            "defaultValue": "@PORT_SSH@",
+            "validator": {
+              "allowBlank": false,
+              "regex": {
+                "expr": "/^[0-9]{1,5}$/",
+                "errorText": "1024부터 65535까지 입력하세요."
+              }
+            }
+          }
+        ]
       }
     ]
   },
@@ -54,24 +123,61 @@
             "desc": "데이터베이스 종류",
             "defaultValue": "sqlite3",
             "editable": false,
-            "store": ["sqlite3", "postgres"],
-            "validator": { "allowBlank": false }
+            "store": [
+              "sqlite3",
+              "postgres"
+            ],
+            "validator": {
+              "allowBlank": false
+            }
           }
         ]
       },
       {
         "type": "textfield",
         "subitems": [
-          { "key": "wizard_db_host", "desc": "PostgreSQL 호스트", "defaultValue": "127.0.0.1", "validator": { "allowBlank": true } },
-          { "key": "wizard_db_port", "desc": "PostgreSQL 포트", "defaultValue": "5433", "validator": { "allowBlank": true } },
-          { "key": "wizard_db_name", "desc": "PostgreSQL 데이터베이스", "validator": { "allowBlank": true } },
-          { "key": "wizard_db_user", "desc": "PostgreSQL 사용자", "validator": { "allowBlank": true } }
+          {
+            "key": "wizard_db_host",
+            "desc": "PostgreSQL 호스트",
+            "defaultValue": "127.0.0.1",
+            "validator": {
+              "allowBlank": true
+            }
+          },
+          {
+            "key": "wizard_db_port",
+            "desc": "PostgreSQL 포트",
+            "defaultValue": "5433",
+            "validator": {
+              "allowBlank": true
+            }
+          },
+          {
+            "key": "wizard_db_name",
+            "desc": "PostgreSQL 데이터베이스",
+            "validator": {
+              "allowBlank": true
+            }
+          },
+          {
+            "key": "wizard_db_user",
+            "desc": "PostgreSQL 사용자",
+            "validator": {
+              "allowBlank": true
+            }
+          }
         ]
       },
       {
         "type": "password",
         "subitems": [
-          { "key": "wizard_db_password", "desc": "PostgreSQL 비밀번호", "validator": { "allowBlank": true } }
+          {
+            "key": "wizard_db_password",
+            "desc": "PostgreSQL 비밀번호",
+            "validator": {
+              "allowBlank": true
+            }
+          }
         ]
       },
       {
@@ -127,32 +233,7 @@
         ]
       },
       {
-        "desc": "LAN 접속은 설치 후 http://&lt;NAS&gt;:@PORT_HTTP@/ 를 이용하세요. DDNS 접속은 리버스 프록시 설정과 연결 확인이 필요합니다. SSH를 통한 Git 접속은 @PORT_SSH@ 포트를 사용합니다."
-      }
-    ]
-  },
-  {
-    "step_title": "접속 방식",
-    "items": [
-      {
-        "type": "combobox",
-        "desc": "LAN은 도메인 없이 사용할 수 있습니다. DDNS는 같은 NAS의 리버스 프록시를 사용하며 연결을 확인한 뒤 외부 접속을 설정합니다. 기존 설치를 재사용하면 기존 설정을 유지합니다.",
-        "subitems": [{
-          "key": "wizard_access_mode",
-          "desc": "접속 방식",
-          "defaultValue": "lan",
-          "editable": false,
-          "store": [["lan", "LAN"], ["ddns", "DDNS와 리버스 프록시"]],
-          "validator": {"allowBlank": false}
-        }]
-      },
-      {
-        "type": "textfield",
-        "desc": "DDNS를 선택한 경우 외부 호스트 이름과 DDNS 호스트 이름을 프로토콜이나 경로 없이 입력하세요. LAN에서는 비워 둡니다.",
-        "subitems": [
-          {"key": "wizard_public_host", "desc": "외부 호스트 이름", "validator": {"allowBlank": true}},
-          {"key": "wizard_ddns_host", "desc": "DDNS 호스트 이름", "validator": {"allowBlank": true}}
-        ]
+        "desc": "설치 후 내부 네트워크의 NAS 주소와 선택한 HTTP 포트로 접속하세요. 외부 도메인은 DSM 메뉴의 @DISPLAYNAME@ Instance Manager에서 연결합니다."
       }
     ]
   }

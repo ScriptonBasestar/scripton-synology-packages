@@ -54,6 +54,7 @@ class ChannelUpdate:
     # Why drift could not be checked: a newer release is only partly published
     # (apt). Nothing is applied for it; the run waits for the remaining packages.
     pending: tuple[str, ...] = ()
+    runtime_patches: tuple[str, ...] = ()
 
 
 def _version_key(version: str) -> tuple[int, ...]:
@@ -181,13 +182,48 @@ def plan_apt(pkg: Package) -> list[ChannelUpdate]:
     up = pkg.upstream
     if not isinstance(up, AptUpstream):
         raise UpstreamError(f"{pkg.name}: not an apt upstream")
+    index_up = up
+    if up.runtime_versions:
+        names = set(up.versioned_packages)
+        for version in up.runtime_versions:
+            names.update(up.runtime(version).versioned_packages)
+        index_up = replace(up, versioned_packages=tuple(sorted(names)))
     with tempfile.TemporaryDirectory(prefix="spkbuild-apt-") as tmp:
-        candidates = {arch: load_candidates(up, arch, Path(tmp)) for arch in pkg.arches}
+        candidates = {arch: load_candidates(index_up, arch, Path(tmp)) for arch in pkg.arches}
     planned = {u.channel: u for u in plan(pkg, apt_versions(up, candidates))}
     lock = read_lock(pkg)
     updates: list[ChannelUpdate] = []
     for ch in pkg.channels.values():
         update = planned.get(ch.name)
+        if up.runtime_versions:
+            latest = {}
+            for version in up.runtime_versions:
+                major = _major(version)
+                if major not in latest or _version_key(version) > _version_key(latest[major]):
+                    latest[major] = version
+            patches = []
+            for major, current in latest.items():
+                versions = apt_versions(up.runtime(current), candidates)
+                patches.extend(
+                    v
+                    for v in versions
+                    if _major(v) == major and _version_key(v) > _version_key(current)
+                )
+            newest = tuple(
+                sorted(
+                    {
+                        max((v for v in patches if _major(v) == major), key=_version_key)
+                        for major in latest
+                        if any(_major(v) == major for v in patches)
+                    },
+                    key=_version_key,
+                )
+            )
+            if newest:
+                update = replace(
+                    update or ChannelUpdate(pkg.name, ch.name, ch.id, ch.version, None, None),
+                    runtime_patches=newest,
+                )
         if update is None or update.patch is None:
             locked = {arch: lock.get(ch.version, {}).get(arch, ()) for arch in pkg.arches}
             for arch, entries in locked.items():
@@ -271,6 +307,30 @@ def apply_revision(pkg: Package, channel: str, drift: tuple[Drift, ...]) -> Pack
     return _edit_channel(
         pkg, ch, ch.version, ch.revision + 1, f"Updated bundled packages: {names}."
     )
+
+
+def apply_runtime_patches(
+    pkg: Package, channel: str, versions: tuple[str, ...], bump: bool
+) -> Package:
+    """Add new minors without removing any already published runtime."""
+    up = pkg.upstream
+    if not isinstance(up, AptUpstream) or not up.runtime_versions:
+        raise ManifestError("runtime updates require a runtime-enabled apt package")
+    all_versions = sorted(set(up.runtime_versions) | set(versions), key=_version_key)
+    path = pkg.root / "package.toml"
+    text = path.read_text(encoding="utf-8")
+    value = ", ".join(f'"{version}"' for version in all_versions)
+    text = _replace_once(
+        text, r"^runtime_versions = \[.*\]$", f"runtime_versions = [{value}]", "runtime_versions"
+    )
+    path.write_text(text, encoding="utf-8")
+    pkg = load_package(pkg.root)
+    if bump:
+        ch = pkg.channels[channel]
+        pkg = _edit_channel(
+            pkg, ch, ch.version, ch.revision + 1, "PostgreSQL 런타임 마이너 버전을 추가했습니다."
+        )
+    return pkg
 
 
 def write_report(path: Path, updates: list[ChannelUpdate]) -> None:

@@ -1,0 +1,131 @@
+[
+  {
+    "step_title": "@DISPLAYNAME@ 데이터 폴더",
+    "items": [
+      {
+        "type": "combobox",
+        "desc": "기본 인스턴스(primary)는 PostgreSQL 서버 하나이며 여러 데이터베이스를 담을 수 있습니다. 자동 설치는 선택한 폴더의 기존 데이터를 사용하고, 데이터가 없으면 서버를 초기화합니다.",
+        "subitems": [
+          {
+            "key": "wizard_install_mode",
+            "desc": "설치 방식",
+            "defaultValue": "auto",
+            "editable": false,
+            "store": [
+              [
+                "auto",
+                "자동 설치 (권장)"
+              ],
+              [
+                "reuse",
+                "기존 서버 데이터 사용"
+              ],
+              [
+                "fresh",
+                "새 서버 설치"
+              ]
+            ],
+            "validator": {
+              "allowBlank": false
+            }
+          }
+        ]
+      },
+      {
+        "type": "textfield",
+        "desc": "서버 데이터와 로그를 저장할 전용 공유 폴더입니다. 없으면 설치 볼륨에 생성합니다. 이전 설치를 재사용하려면 기존 공유 폴더 이름(예: scripton-postgresql-18)을 입력하세요.",
+        "subitems": [
+          {
+            "key": "wizard_share_name",
+            "desc": "공유 폴더",
+            "defaultValue": "scripton-postgresql",
+            "validator": {
+              "allowBlank": false,
+              "regex": {
+                "expr": "/^[\\w _-]+$/",
+                "errorText": "최상위 공유 폴더 이름(영문, 숫자, 공백, _, -)을 입력하세요."
+              }
+            }
+          }
+        ]
+      },
+      {
+        "desc": "전용 폴더를 사용하고 접근 권한은 관리자에게만 주세요. 데이터베이스 파일을 바꿀 수 있는 사람은 데이터베이스를 마음대로 다루고 패키지 권한으로 코드를 실행할 수 있습니다."
+      },
+      {
+        "desc": "다른 볼륨에 두려면 먼저 제어판에서 공유 폴더를 만든 뒤 그 이름을 입력하세요. 패키지를 제거해도 이 폴더는 유지되며, 같은 폴더로 재설치하면 기존 데이터베이스와 비밀번호를 그대로 사용합니다."
+      }
+    ]
+  },
+  {
+    "step_title": "@DISPLAYNAME@ 슈퍼유저",
+    "items": [
+      {
+        "type": "combobox",
+        "desc": "기본은 PostgreSQL @PG_MAJOR@ 메이저의 최신 포함 버전 추적입니다. 특정 버전이 필요하면 정확한 버전 고정을 선택하세요. 기존 클러스터의 설정은 유지됩니다. 특정 마이너에 고정하면 이후 보안 및 오류 수정이 자동 적용되지 않습니다.",
+        "subitems": [
+          {
+            "key": "wizard_pg_runtime",
+            "desc": "PostgreSQL 버전",
+            "defaultValue": "major:@PG_MAJOR@",
+            "editable": false,
+            "store": [
+              [
+                "major:@PG_MAJOR@",
+                "PostgreSQL @PG_MAJOR@"
+              ]
+            ],
+            "validator": {
+              "allowBlank": false
+            }
+          }
+        ]
+      },
+      {
+        "type": "textfield",
+        "subitems": [
+          {
+            "key": "wizard_pg_port",
+            "desc": "PostgreSQL 포트",
+            "defaultValue": "@PORT_POSTGRES@",
+            "validator": {
+              "allowBlank": true,
+              "regex": {
+                "expr": "/^[0-9]{1,5}$/",
+                "errorText": "1024부터 65535까지 입력하세요."
+              }
+            }
+          }
+        ]
+      },
+      {
+        "type": "password",
+        "desc": "새 서버의 postgres 관리자 비밀번호를 입력하세요(12자 이상). 기존 서버 데이터를 사용할 때는 비워 두세요.",
+        "subitems": [
+          {
+            "key": "wizard_pg_password",
+            "desc": "비밀번호",
+            "validator": {
+              "allowBlank": true,
+              "minLength": 12
+            }
+          },
+          {
+            "key": "wizard_pg_password_confirm",
+            "desc": "비밀번호 확인",
+            "validator": {
+              "allowBlank": true,
+              "minLength": 12
+            }
+          }
+        ]
+      },
+      {
+        "desc": "서버는 NAS 내부에서만 접속할 수 있습니다. 새 설치는 지정한 포트를 사용하고 기존 설치는 설정된 포트를 유지합니다."
+      },
+      {
+        "desc": "설치 후 PostgreSQL Manager → primary → 계정 및 데이터베이스 관리 → 앱 로그인과 소유 DB 생성에서 앱용 계정과 데이터베이스를 만드세요."
+      }
+    ]
+  }
+]

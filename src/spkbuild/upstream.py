@@ -153,7 +153,10 @@ def write_lock(pkg: Package, lock: Lock) -> None:
 
 def required_artifacts(pkg: Package) -> list[tuple[str, str]]:
     """(version, arch) pairs referenced by the manifest's channels."""
-    versions = sorted({ch.version for ch in pkg.channels.values()})
+    versions = {ch.version for ch in pkg.channels.values()}
+    if isinstance(pkg.upstream, AptUpstream):
+        versions.update(pkg.upstream.runtime_versions)
+    versions = sorted(versions)
     return [(version, arch) for version in versions for arch in pkg.arches]
 
 
@@ -201,7 +204,7 @@ def entry_problems(
     """Why the locked entries no longer satisfy the manifest; empty when they do."""
     up = pkg.upstream
     if isinstance(up, AptUpstream):
-        return _apt_problems(up, version, entries)
+        return _apt_problems(up.runtime(version), version, entries)
     return _release_problems(up, version, arch, entries)
 
 

@@ -1,0 +1,131 @@
+[
+  {
+    "step_title": "@DISPLAYNAME@ data folder",
+    "items": [
+      {
+        "type": "combobox",
+        "desc": "The primary instance is one PostgreSQL server that can host multiple databases. Automatic setup uses existing data in the selected folder or initializes a new server when no data is present.",
+        "subitems": [
+          {
+            "key": "wizard_install_mode",
+            "desc": "Installation mode",
+            "defaultValue": "auto",
+            "editable": false,
+            "store": [
+              [
+                "auto",
+                "Automatic setup (recommended)"
+              ],
+              [
+                "reuse",
+                "Use existing server data"
+              ],
+              [
+                "fresh",
+                "Set up a new server"
+              ]
+            ],
+            "validator": {
+              "allowBlank": false
+            }
+          }
+        ]
+      },
+      {
+        "type": "textfield",
+        "desc": "Dedicated shared folder for server data and logs. DSM creates it on the installation volume if needed. To reuse an installation, enter its original shared folder name (for example, scripton-postgresql-18).",
+        "subitems": [
+          {
+            "key": "wizard_share_name",
+            "desc": "Shared folder",
+            "defaultValue": "scripton-postgresql",
+            "validator": {
+              "allowBlank": false,
+              "regex": {
+                "expr": "/^[\\w _-]+$/",
+                "errorText": "Use a top-level shared folder name (letters, digits, space, _ and -)."
+              }
+            }
+          }
+        ]
+      },
+      {
+        "desc": "Use a dedicated folder and grant access only to administrators: anyone who can change the database files controls the databases and can run code as the package."
+      },
+      {
+        "desc": "To place the data on another volume, create the shared folder in Control Panel first and enter its name here. Uninstalling the package keeps this folder; reinstalling with the same folder reuses the existing databases and passwords."
+      }
+    ]
+  },
+  {
+    "step_title": "@DISPLAYNAME@ superuser",
+    "items": [
+      {
+        "type": "combobox",
+        "desc": "By default, track the latest bundled PostgreSQL @PG_MAJOR@ release. Choose a pinned entry for an exact version. Existing clusters retain their selection. Pinning an exact minor skips later security and bug fixes until you update it.",
+        "subitems": [
+          {
+            "key": "wizard_pg_runtime",
+            "desc": "PostgreSQL version",
+            "defaultValue": "major:@PG_MAJOR@",
+            "editable": false,
+            "store": [
+              [
+                "major:@PG_MAJOR@",
+                "PostgreSQL @PG_MAJOR@"
+              ]
+            ],
+            "validator": {
+              "allowBlank": false
+            }
+          }
+        ]
+      },
+      {
+        "type": "textfield",
+        "subitems": [
+          {
+            "key": "wizard_pg_port",
+            "desc": "PostgreSQL port",
+            "defaultValue": "@PORT_POSTGRES@",
+            "validator": {
+              "allowBlank": true,
+              "regex": {
+                "expr": "/^[0-9]{1,5}$/",
+                "errorText": "Enter a port from 1024 to 65535."
+              }
+            }
+          }
+        ]
+      },
+      {
+        "type": "password",
+        "desc": "Enter the postgres administrator password for a new server (at least 12 characters). Leave it blank when reusing server data.",
+        "subitems": [
+          {
+            "key": "wizard_pg_password",
+            "desc": "Password",
+            "validator": {
+              "allowBlank": true,
+              "minLength": 12
+            }
+          },
+          {
+            "key": "wizard_pg_password_confirm",
+            "desc": "Password again",
+            "validator": {
+              "allowBlank": true,
+              "minLength": 12
+            }
+          }
+        ]
+      },
+      {
+        "desc": "The server accepts connections from this NAS only. Existing clusters retain their configured port."
+      },
+      {
+        "desc": "After installation, open PostgreSQL Manager, expand account and database management under primary, and create the application login and its database."
+      }
+    ]
+  }
+]

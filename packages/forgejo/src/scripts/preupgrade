@@ -1,4 +1,12 @@
 #!/bin/sh
-# preupgrade for @PKG_ID@: no action required.
-# All state lives in the data share, which DSM keeps on upgrade and uninstall.
-exit 0
+# shellcheck source-path=SCRIPTDIR source=common
+. "$(dirname "$0")/common"
+old="${SYNOPKG_OLD_PKGVER:-}"
+if [ "${old%-*}" != "@UPSTREAM_VERSION@" ] && [ -z "${wizard_upgrade_backup:-}" ]; then
+    fail "Forgejo 버전 변경 전 백업이 필요합니다. 업데이트 마법사에서 백업 위치를 지정하세요."
+    exit 1
+fi
+if [ -n "${wizard_upgrade_backup:-}" ]; then
+    folder=$(share_path) || exit 1
+    lifecycle_backup check-backup "${folder}" "${wizard_upgrade_backup}" || exit 1
+fi

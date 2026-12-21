@@ -19,7 +19,7 @@ import lzma
 import tempfile
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from pathlib import Path
@@ -460,15 +460,31 @@ def lock_apt_package(
     downgrades: list[str] = []
     with tempfile.TemporaryDirectory(prefix="spkbuild-apt-") as tmp_name:
         indexes: dict[str, list[Candidate]] = {}
+        index_up = up
+        if up.runtime_versions:
+            names = set(up.versioned_packages)
+            for version in up.runtime_versions:
+                names.update(up.runtime(version).versioned_packages)
+            index_up = replace(up, versioned_packages=tuple(sorted(names)))
         for version, arch in required_artifacts(pkg):
             existing = lock.get(version, {}).get(arch, ())
-            if existing and not refresh and not entry_problems(pkg, version, arch, existing):
+            historical = version in up.runtime_versions and any(
+                other.split(".")[0] == version.split(".")[0]
+                and tuple(map(int, other.split("."))) > tuple(map(int, version.split(".")))
+                for other in up.runtime_versions
+            )
+            if (
+                existing
+                and (not refresh or historical)
+                and not entry_problems(pkg, version, arch, existing)
+            ):
                 updated.setdefault(version, {})[arch] = existing
                 continue
             if arch not in indexes:
-                indexes[arch] = load_candidates(up, arch, Path(tmp_name))
+                indexes[arch] = load_candidates(index_up, arch, Path(tmp_name))
             entries: list[LockEntry] = []
-            for candidate in select(up, version, indexes[arch]):
+            selected_up = up.runtime(version)
+            for candidate in select(selected_up, version, indexes[arch]):
                 entry = _pin(up, candidate, cache_dir)
                 if pinned_bytes.get(entry.url, entry.sha256) != entry.sha256:
                     # Pool files are immutable. Never re-pin silently.
@@ -477,7 +493,7 @@ def lock_apt_package(
                         f"({pinned_bytes[entry.url]} -> {entry.sha256}); lock left unchanged"
                     )
                 entries.append(entry)
-            downgrades.extend(_downgrades(up, lock, version, arch, entries))
+            downgrades.extend(_downgrades(selected_up, lock, version, arch, entries))
             updated.setdefault(version, {})[arch] = tuple(entries)
             changes.extend(_entry_changes(f"{version}/{arch}", existing, tuple(entries)))
 

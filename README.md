@@ -10,7 +10,7 @@ Synology DSM 7용 패키지(`.spk`)를 만들어 DSM 패키지 센터로 공급�
 | --- | --- | --- | --- | --- | --- |
 | `scripton-forgejo` | Forgejo | 17.0.2 | stable | HTTP 8630, SSH 8631 | x86_64, aarch64 |
 | `scripton-forgejo-lts` | Forgejo LTS | 15.0.12 | LTS | HTTP 8635, SSH 8636 | x86_64, aarch64 |
-| `scripton-postgresql-18` | PostgreSQL 18 | 18.7 | pg18 | 5433 (NAS 내부 접속만) | x86_64, aarch64 |
+| `scripton-postgresql-18` | PostgreSQL | 15~19 (기본 18) | pg18 | 기본 5433 (NAS 내부 접속만) | x86_64, aarch64 |
 
 - 최소 DSM: 7.2 (`7.2-64570`)
 - Forgejo의 의존 패키지: Synology **Git Server** (패키지 센터에서 자동 설치)
@@ -62,8 +62,7 @@ make lint                               # ruff + shellcheck
    관리자 이름으로 `admin`, `user`, `api` 같은 Forgejo 예약어는 쓸 수 없습니다(예: `siteadmin`). 규칙: [docs/forgejo.md](docs/forgejo.md).
 4. 설치 후 `http://<NAS>:8630/`(LTS는 8635)에 접속해 관리자 계정으로 로그인합니다. 웹 설치 화면은 열리지 않습니다.
 
-PostgreSQL은 3–4단계 대신 마법사에서 전용 공유 폴더(기본값 `scripton-postgresql-18`)와 `postgres` 슈퍼유저
-비밀번호(12자 이상)를 입력합니다. 접속 방법은 [docs/postgresql.md](docs/postgresql.md#명령-실행)에 있습니다.
+PostgreSQL 새 설치에서는 전용 공유 폴더와 포트를 선택하고 `postgres` 비밀번호(12자 이상)를 입력합니다. 기본값은 18의 최신 마이너 추적입니다. 기존 클러스터는 데이터와 계정을 재사용합니다. [버전 선택](docs/postgresql.md#새-설치와-마이너-선택) · [접속 방법](docs/postgresql.md#명령-실행)
 
 패키지를 제거해도 공유 폴더는 남고, 같은 폴더로 재설치하면 기존 데이터와 설정(Forgejo `app.ini`,
 PostgreSQL 클러스터와 설정 파일)을 그대로 씁니다.
@@ -73,7 +72,8 @@ PostgreSQL 클러스터와 설정 파일)을 그대로 씁니다.
 - [docs/architecture.md](docs/architecture.md) — 구조, 설계 결정, 로드맵
 - [docs/package-manifest.md](docs/package-manifest.md) — `package.toml`·소스 트리 계약, 새 패키지 추가 방법
 - [docs/forgejo.md](docs/forgejo.md) — Forgejo 패키지 운영(채널, 업그레이드, 백업, 검증 상태)
-- [docs/postgresql.md](docs/postgresql.md) — PostgreSQL 패키지 운영(접속, 백업, 업그레이드, 검증 상태)
+- PostgreSQL 운영 — [버전 선택](docs/postgresql.md#새-설치와-마이너-선택) · [이관 절차](docs/postgresql.md#업그레이드) · [중단 후 복구](docs/postgresql.md#이관-중단-시-복구) · [검증 상태](docs/postgresql.md#검증-상태)
+- DSM 화면 개발 — [설계·기술 스택](docs/package-manager-ui.md) · [설치 마법사](docs/package-wizard.md) · [관리 화면 구현](docs/package-manager-screen.md)
 - [docs/release.md](docs/release.md) — GitHub Release 발행, 업스트림 자동 업데이트
 
 ## 라이선스

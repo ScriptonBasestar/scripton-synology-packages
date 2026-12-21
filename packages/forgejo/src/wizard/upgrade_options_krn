@@ -1,0 +1,26 @@
+[
+  {
+    "step_title": "업데이트 설정",
+    "items": [
+      {
+        "type": "combobox",
+        "desc": "기본 백업 위치는 데이터 공유 폴더의 backups입니다. 하위 폴더는 @data/backups/daily, 다른 공유 폴더는 /volume1/backups/forgejo처럼 입력하세요. 업데이트 시 선택한 위치에 백업합니다.",
+        "subitems": [
+          {
+            "key": "wizard_upgrade_backup",
+            "desc": "백업 폴더",
+            "validator": {
+              "allowBlank": false
+            },
+            "editable": true,
+            "store": [],
+            "defaultValue": "@data/backups"
+          }
+        ]
+      },
+      {
+        "desc": "업데이트 시 모든 인스턴스의 기존 접속 설정을 유지합니다. 외부 도메인은 DSM 메뉴의 @DISPLAYNAME@ Instance Manager에서 연결하세요."
+      }
+    ]
+  }
+]

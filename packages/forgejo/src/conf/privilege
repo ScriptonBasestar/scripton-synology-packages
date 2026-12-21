@@ -2,7 +2,6 @@
   "defaults": {
     "run-as": "package"
   },
-  "executable": [{"relpath": "app/manager.cgi", "run-as": "package"}],
   "username": "@PKG_ID@",
   "groupname": "@PKG_ID@"
 }

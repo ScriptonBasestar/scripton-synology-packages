@@ -48,6 +48,24 @@ payload = [
     "usr/share/doc/*",
     "usr/share/doc/*/copyright",
 ]
+# JIT is disabled in the package configuration and LLVM is not bundled.
+exclude_payload = ["usr/lib/postgresql/*/lib/llvmjit.so"]
+
+# Every listed version remains bundled until an explicit migration policy removes it.
+runtime_versions = ["15.19", "15.20", "16.15", "16.16", "17.11", "17.12", "18.6", "18.7", "19.0"]
+runtime_packages = ["postgresql-{major}", "postgresql-client-{major}"]
+runtime_payload = [
+    "usr/lib/postgresql/{major}/bin/*",
+    "usr/lib/postgresql/{major}/lib/*",
+    "usr/share/postgresql/{major}/*",
+    "usr/share/postgresql/{major}/extension/**",
+    "usr/share/postgresql/{major}/timezonesets/**",
+    "usr/share/postgresql/{major}/tsearch_data/**",
+    "usr/lib/*-linux-gnu/*.so*",
+    "lib/*-linux-gnu/*.so*",
+    "usr/share/doc/*",
+    "usr/share/doc/*/copyright",
+]
 source_url = "https://www.postgresql.org/ftp/source/v{version}/"
 
 [upstream.arch_map]
@@ -153,11 +171,11 @@ libpq5 = ["pgdg"]
 
 [channels.pg18]
 id = "scripton-postgresql-18"
-displayname = "PostgreSQL 18"
+displayname = "PostgreSQL"
 version = "18.7"
-revision = 4
-# A new major is a separate package: its data directory is not compatible.
+revision = 10
+# The channel version follows the default 18 runtime; other major versions are bundled.
 track = "major"
-changelog = "Guard cluster upgrades, provision application roles, verify database backups and restore into a new database."
+changelog = "인스턴스 관리 화면에 클러스터 보호 기능과 앱 DB 백업 도구를 함께 제공합니다."
 ports = { postgres = 5433 }
 vars = { PG_MAJOR = "18" }

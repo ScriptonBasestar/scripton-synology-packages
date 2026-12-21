@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from .tomltable import FPR_RE, HTTPS_RE, NAME_RE, ManifestError, Table
 
@@ -59,6 +59,22 @@ class AptUpstream:
     # Glob patterns (``*`` stays within one path segment, ``**`` does not).
     payload: tuple[str, ...]
     source_url: str
+    exclude_payload: tuple[str, ...] = ()
+    runtime_versions: tuple[str, ...] = ()
+    runtime_packages: tuple[str, ...] = ()
+    runtime_payload: tuple[str, ...] = ()
+
+    def runtime(self, version: str) -> AptUpstream:
+        """Select one independently locked, relocatable version of a bundled runtime."""
+        if version not in self.runtime_versions:
+            return self
+        major = version.split(".", 1)[0]
+        return replace(
+            self,
+            versioned_packages=tuple(p.replace("{major}", major) for p in self.runtime_packages),
+            payload=tuple(p.replace("{major}", major) for p in self.runtime_payload),
+            runtime_versions=(),
+        )
 
     @property
     def package_names(self) -> tuple[str, ...]:
@@ -146,12 +162,33 @@ def parse_apt_upstream(t: Table, arches: tuple[str, ...]) -> AptUpstream:
     arch_map = {arch: arch_t.get_str(arch, NAME_RE) for arch in arches}
     arch_t.finish()
     payload = t.get_str_list("payload")
-    for pattern in payload:
+    exclude_payload = t.get_str_list("exclude_payload") if t.has("exclude_payload") else ()
+    for pattern in (*payload, *exclude_payload):
         if pattern.startswith("/") or ".." in pattern.split("/"):
             raise ManifestError(f"{t.ctx}.payload: '{pattern}' must be a relative path pattern")
     source_url = t.get_str("source_url", HTTPS_RE)
     if "{version}" not in source_url:
         raise ManifestError(f"{t.ctx}.source_url: must contain {{version}}")
+    runtime_versions = (
+        t.get_str_list("runtime_versions", re.compile(r"^\d+\.\d+$"))
+        if t.has("runtime_versions")
+        else ()
+    )
+    runtime_packages = t.get_str_list("runtime_packages") if t.has("runtime_packages") else ()
+    runtime_payload = t.get_str_list("runtime_payload") if t.has("runtime_payload") else ()
+    if bool(runtime_versions) != bool(runtime_packages and runtime_payload):
+        raise ManifestError(
+            f"{t.ctx}: runtime versions, packages and payload must be specified together"
+        )
+    if len(set(runtime_versions)) != len(runtime_versions):
+        raise ManifestError(f"{t.ctx}: duplicate runtime version")
+    if any(
+        not _DEB_NAME_RE.fullmatch(p.replace("{major}", "18")) or "{major}" not in p
+        for p in runtime_packages
+    ):
+        raise ManifestError(f"{t.ctx}: invalid runtime package template")
+    if any(p.startswith("/") or ".." in p.split("/") for p in runtime_payload):
+        raise ManifestError(f"{t.ctx}: invalid runtime payload path")
     upstream = AptUpstream(
         sources=sources,
         versioned_source=versioned_source,
@@ -164,6 +201,10 @@ def parse_apt_upstream(t: Table, arches: tuple[str, ...]) -> AptUpstream:
         host_libs=t.get_str_list("host_libs"),
         payload=payload,
         source_url=source_url,
+        exclude_payload=exclude_payload,
+        runtime_versions=runtime_versions,
+        runtime_packages=runtime_packages,
+        runtime_payload=runtime_payload,
     )
     t.finish()
     return upstream

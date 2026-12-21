@@ -21,6 +21,7 @@ from .manifest import AptUpstream, ManifestError, Package, discover_packages, fi
 from .notes import release_notes
 from .updates import (
     apply_revision,
+    apply_runtime_patches,
     apply_version,
     plan,
     plan_apt,
@@ -177,8 +178,15 @@ def cmd_build(args: argparse.Namespace) -> int:
     for ch in channels:
         for arch in arches:
             artifacts = fetch_locked(pkg, ch.version, arch, cache)
+            runtimes = {}
+            if isinstance(pkg.upstream, AptUpstream):
+                runtimes = {
+                    version: fetch_locked(pkg, version, arch, cache)
+                    for version in pkg.upstream.runtime_versions
+                    if version != ch.version
+                }
             result = build_spk(
-                pkg, ch, arch, artifacts, repo_root / "build" / "work", out_dir, epoch
+                pkg, ch, arch, artifacts, repo_root / "build" / "work", out_dir, epoch, runtimes
             )
             print(f"built {result.path}")
     return 0
@@ -202,6 +210,15 @@ def cmd_update(args: argparse.Namespace) -> int:
                 print(f"{where}: rebuild needed: {d.arch} {d.package} {d.locked} -> {d.offered}")
             if update.drift and args.apply:
                 pkg = apply_revision(pkg, update.channel, update.drift)
+            if update.runtime_patches:
+                print(f"{where}: new bundled runtimes {', '.join(update.runtime_patches)}")
+                if args.apply:
+                    pkg = apply_runtime_patches(
+                        pkg,
+                        update.channel,
+                        update.runtime_patches,
+                        bump=not update.patch and not update.drift,
+                    )
             if update.pending:
                 print(
                     f"{where}: waiting: {update.current} is replaced only in part "
@@ -214,7 +231,7 @@ def cmd_update(args: argparse.Namespace) -> int:
         print("all channels are up to date")
     if args.report:
         write_report(Path(args.report), found)
-    if args.apply and any(u.patch or u.drift for u in found):
+    if args.apply and any(u.patch or u.drift or u.runtime_patches for u in found):
         for name in sorted({u.package for u in found if u.drift}):
             print(f"next: make lock PKG={name} REFRESH=1")
         print("next: make lock, then make validate and build the changed packages")

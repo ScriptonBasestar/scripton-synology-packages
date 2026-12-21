@@ -84,3 +84,83 @@ instance_pid() {
     tr '\000' '\n' <"/proc/${pid}/cmdline" | grep -Fqx -- "${app_ini:-}" || return 1
     printf '%s\n' "${pid}"
 }
+
+# DSM stops the service before lifecycle hooks. Serialize the final operation
+# with manager actions and refuse to copy or remove a still-running instance.
+lifecycle_backup() (
+    operation=$1
+    work=$2
+    case "${operation}" in
+        check-*) ;;
+        *)
+            lock="${work}/.forgejo-instances.lock"
+            if [ -L "${lock}" ] || { [ -e "${lock}" ] && [ ! -f "${lock}" ]; }; then
+                fail "invalid Forgejo instance lock"
+                exit 1
+            fi
+            exec 9>>"${lock}" || exit 1
+            flock -x 9 || { fail "cannot lock Forgejo instance state"; exit 1; } ;;
+    esac
+    for pidfile in "${VAR_DIR}/forgejo.pid" "${VAR_DIR}"/instances/*/forgejo.pid; do
+        [ -e "${pidfile}" ] || continue
+        pid=$(cat "${pidfile}") || { fail "cannot read instance PID"; exit 1; }
+        case "${pid}" in '' | 0 | *[!0-9]*) fail "invalid instance PID"; exit 1 ;; esac
+        if kill -0 "${pid}" 2>/dev/null; then
+            fail "Forgejo must be stopped before backup or removal (${pidfile})"
+            exit 1
+        fi
+    done
+    helper="$(dirname "$0")/lifecycle_backup.py"
+    if result=$(/usr/bin/python3 -I "${helper}" "$@" 2>&1); then
+        printf '%s\n' "${result}"
+    else
+        fail "${result}"
+        exit 1
+    fi
+)
+
+remove_forgejo_data() {
+    [ "${SYNOPKG_PKG_STATUS:-}" = UNINSTALL ] || return 0
+    case "${wizard_remove_mode:-keep}" in
+        keep) return 0 ;;
+        purge | backup-purge) ;;
+        *) fail "unknown removal mode"; return 1 ;;
+    esac
+    folder=$(share_path) || return 1
+    if [ "${wizard_remove_mode}" = purge ]; then
+        lifecycle_backup "${1}purge" "${folder}" "${wizard_confirm_share:-}"
+    else
+        lifecycle_backup "${1}backup-purge" "${folder}" "${wizard_backup_dir:-}" "${wizard_confirm_share:-}"
+    fi
+}
+
+# Probe both sockets before a fresh install writes secrets, config or database.
+check_install_ports() {
+    if ! detail=$(/usr/bin/python3 -I - "$1" "$2" "${3:-1024}" 2>&1 <<'PY'
+import contextlib
+import re
+import socket
+import sys
+
+ports = sys.argv[1:3]
+minimum = int(sys.argv[3])
+if minimum not in (1, 1024):
+    sys.exit("invalid minimum port")
+pattern = r"[0-9]{1,5}" if minimum == 1 else r"[1-9][0-9]{0,4}"
+if not all(re.fullmatch(pattern, s) and minimum <= int(s) <= 65535 for s in ports):
+    sys.exit("HTTP 및 SSH 포트에는 {}~65535 사이의 정수를 입력하세요.".format(minimum))
+if int(ports[0]) == int(ports[1]):
+    sys.exit("HTTP 및 SSH에는 서로 다른 포트를 지정하세요.")
+with contextlib.ExitStack() as stack:
+    for label, port in zip(("HTTP", "SSH"), ports):
+        sock = stack.enter_context(socket.socket())
+        try:
+            sock.bind(("0.0.0.0", int(port)))
+        except OSError as error:
+            sys.exit("{} 포트 {}를 사용할 수 없습니다 ({}). 마법사에서 다른 포트를 선택하세요.".format(label, port, error))
+PY
+    ); then
+        fail "${detail}"
+        return 1
+    fi
+}

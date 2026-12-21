@@ -108,6 +108,15 @@ libpq5 = ["pgdg"]
 - `source_page`는 릴리스 노트의 대응 소스 링크다. `{pool_dir}`은 `.deb`가 있던 pool 디렉터리다.
 - payload에는 Debian 상대 경로를 그대로 둔다. 심볼릭 링크는 payload 안을 가리키는 상대 링크만 허용하고,
   절대·바깥 링크, 하드 링크, 장치 파일은 거부한다.
+- 선택 항목 `exclude_payload`는 payload에서 제외할 Debian 상대 경로 패턴 목록이다. 제외 후에도
+  라이선스와 나머지 ELF 의존성을 검사한다.
+- 한 SPK에 여러 apt 런타임을 담으려면 `runtime_versions`, `runtime_packages`, `runtime_payload`를
+  함께 지정한다. `runtime_versions`는 `15.20` 같은 정확한 버전 목록이다. 패키지 이름과 payload 경로의
+  `{major}`는 각 버전의 첫 숫자로 치환한다. 모든 버전과 아키텍처의 `.deb`는 서명된 색인으로 각각 잠근다.
+  채널 버전은 기존 payload 루트에 두고 다른 런타임은 `runtimes/<버전>/`에 독립적으로 배치한다.
+  `runtime-version`은 루트 런타임 버전이며 `@PG_RUNTIME_VERSIONS@`는 동봉 버전 목록이다.
+- 마이너 업데이트 봇은 각 메이저의 새 버전을 목록에 추가하고 기존 버전을 보존한다. `REFRESH=1`도
+  같은 메이저의 이전 마이너 잠금은 유지한다. 고정 인스턴스가 쓰는 버전을 삭제하려면 별도 이관이 필요하다.
 
 ## 검증과 `upstream.lock.json` (schema 2)
 
