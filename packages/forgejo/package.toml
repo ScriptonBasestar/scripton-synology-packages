@@ -43,9 +43,9 @@ aarch64 = "forgejo-{version}-linux-arm64.xz"
 id = "scripton-forgejo"
 displayname = "Forgejo"
 version = "17.0.4"
-revision = 1
+revision = 2
 track = "latest"
-changelog = "Tabler 관리 화면에 PostgreSQL 사전 점검과 기동 상태 확인을 통합했습니다."
+changelog = "인스턴스 생성과 DB 초기화를 백그라운드에서 처리하고 재접속 후 결과를 표시합니다."
 admin_port = "http"
 ports = { http = 8630, ssh = 8631 }
 vars = {}
@@ -54,9 +54,9 @@ vars = {}
 id = "scripton-forgejo-lts"
 displayname = "Forgejo LTS"
 version = "15.0.14"
-revision = 1
+revision = 2
 track = "major"
-changelog = "Tabler 관리 화면에 PostgreSQL 사전 점검과 기동 상태 확인을 통합했습니다."
+changelog = "인스턴스 생성과 DB 초기화를 백그라운드에서 처리하고 재접속 후 결과를 표시합니다."
 admin_port = "http"
 ports = { http = 8635, ssh = 8636 }
 vars = {}

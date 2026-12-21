@@ -31,13 +31,14 @@ async function dsmSessionToken() {
     return sessionToken;
 }
 
-async function fetchManager(body) {
+async function fetchManager(body, creationStatus=false) {
     const token = await dsmSessionToken();
     if (body) body.set("SynoToken", token);
     const reply = await fetch("manager.cgi", {
         ...options,
         method: body ? "POST" : "GET",
         headers: {"X-Syno-Token": token, "X-Forgejo-View": "manager",
+                  "X-Forgejo-Create-Status": creationStatus ? "1" : "0",
                   "X-Forgejo-Origin": window.location.origin},
         body
     });
@@ -78,6 +79,27 @@ async function pollBackup(detail) {
     }
 }
 
+async function watchCreation(status) {
+    if (!status.isConnected) return;
+    const fields = manager.querySelector(".create-instance fieldset");
+    fields.disabled = true;
+    try {
+        const page = await fetchManager(null, true);
+        if (!status.isConnected) return;
+        const current = page.querySelector("[data-create-state]");
+        if (!current) throw new Error("생성 상태가 없습니다.");
+        if (current.dataset.createState === "running") {
+            status.textContent = current.textContent;
+        } else if (!submitting) {
+            await requestManager(null, ManagerCards.capture(manager));
+            return;
+        }
+    } catch (error) {
+        status.textContent = "생성 결과 미확인. 세션과 목록을 확인하세요. " + error.message;
+    }
+    if (status.isConnected) setTimeout(() => watchCreation(status), 5000);
+}
+
 async function requestManager(body, savedDetails) {
     if (body) {
         const check = new URLSearchParams({action: "check-write", token: body.get("token")});
@@ -88,7 +110,11 @@ async function requestManager(body, savedDetails) {
             throw new Error("변경 요청을 보내기 전 인증 확인에 실패했습니다. " + error.message);
         }
     }
-    const page = await fetchManager(body);
+    let page = await fetchManager(body);
+    if (body?.get("action") === "create") {
+        // The worker owns creation. Reload the authenticated view, never resend the POST.
+        page = await fetchManager();
+    }
     const result = page.querySelector("[data-lifecycle-result]");
     const lifecycle = result ? {message: result.textContent, state: result.dataset.lifecycleResult} : null;
     if (result) result.remove();
@@ -105,6 +131,8 @@ async function requestManager(body, savedDetails) {
         button.classList.add("btn", "btn-primary");
     }
     if (savedDetails) ManagerCards.restore(manager, savedDetails);
+    const creating = manager.querySelector('[data-create-state="running"]');
+    if (creating) watchCreation(creating);
     for (const detail of manager.querySelectorAll(".instance-backup")) {
         const button = detail.querySelector("button");
         button.dataset.instanceStopped = String(!button.disabled);
@@ -214,7 +242,14 @@ manager.addEventListener("submit", async event => {
             }
         }
     } catch (error) {
-        if (lifecycle || archiving) {
+        if (creating) {
+            try {
+                await requestManager(null);
+            } catch (refreshError) {
+                form.dataset.unconfirmed = "true";
+            }
+            report(new Error("생성 요청 결과를 확인하세요. 다시 제출하기 전에 목록을 확인하세요. " + error.message));
+        } else if (lifecycle || archiving) {
             try {
                 await requestManager(null, savedDetails);
                 showLifecycle("요청을 완료하지 못했습니다. 목록의 현재 상태를 확인하세요. " + error.message, "error");
@@ -229,7 +264,7 @@ manager.addEventListener("submit", async event => {
         }
     } finally {
         if (creating && form.isConnected) {
-            fields.disabled = false;
+            fields.disabled = form.dataset.unconfirmed === "true";
             if (button) button.removeAttribute("aria-busy");
             progress.hidden = true;
         }

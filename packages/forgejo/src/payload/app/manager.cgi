@@ -10,6 +10,7 @@ import hmac
 import html
 import http.cookies
 import ipaddress
+import json
 import os
 import pwd
 import re
@@ -266,7 +267,8 @@ def run_control(args, environment=None, pass_fds=()):
         [CONTROL, *args],
         env=env,
         capture_output=True,
-        timeout=120,
+        # Only the detached create worker may outlive a CGI request.
+        timeout=None if args[0] == "create" else 120,
         check=False,
         pass_fds=pass_fds,
     )
@@ -335,6 +337,88 @@ def run_control(args, environment=None, pass_fds=()):
             "500 Internal Server Error",
         )
     return result.stdout.decode("utf-8", "replace")
+
+
+CREATE_STATE = ROOT + "/var/instance-create.json"
+
+
+def publish_creation(state, name, message):
+    # Never persist the form, credentials, command output or DSM session.
+    temporary = CREATE_STATE + "." + secrets.token_hex(12)
+    fd = os.open(temporary, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            json.dump([state, name, message], stream)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, CREATE_STATE)
+    finally:
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(temporary)
+
+
+def creation_status():
+    with open(CREATE_STATE + ".lock", "a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        except BlockingIOError:
+            running = True
+        else:
+            running = False
+        try:
+            with open(CREATE_STATE, encoding="utf-8") as stream:
+                state, name, message = json.load(stream)
+        except FileNotFoundError:
+            if running:
+                return "running", "인스턴스 생성 준비 중입니다."
+            return "none", ""
+        if running:
+            return "running", name + " 생성 중입니다. DB 준비에 몇 분이 걸릴 수 있습니다."
+        if state not in ("completed", "failed"):
+            return "interrupted", name + " 생성 중단. 다시 제출하기 전에 목록과 DB를 확인하세요."
+        return state, name + " · " + message
+
+
+def creation_notice():
+    state, message = creation_status()
+    if state == "none":
+        return ""
+    return '<p role="status" data-create-state="' + state + '">' + html.escape(message) + '</p>'
+
+
+def start_creation(name, environment):
+    if (len(name) > 40 or name == "primary"
+            or not re.fullmatch(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*", name)):
+        raise UserError("인스턴스 이름을 확인하세요.")
+    # A single current job mirrors the package-wide mutation lock. The child
+    # inherits this open file description; closing the CGI copy does not unlock it.
+    with open(CREATE_STATE + ".lock", "a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as error:
+            raise UserError("이미 생성 중입니다. 목록에서 진행 상황을 확인하세요.") from error
+        publish_creation("running", name, "")
+        if os.fork():
+            return
+        try:
+            os.setsid()
+            with open(os.devnull, "r+b") as null:
+                for fd in (0, 1, 2):
+                    os.dup2(null.fileno(), fd)
+            os.environ.clear()
+            diagnostic("stage=create-start")
+            try:
+                run_control(["create", name], environment, (lock.fileno(),))
+            except UserError as error:
+                publish_creation("failed", name, str(error))
+                diagnostic("stage=create-failed")
+            else:
+                publish_creation("completed", name, "생성 완료. 목록에서 시작을 누르세요.")
+                diagnostic("stage=create-completed")
+        finally:
+            # An unexpected exit leaves a running record without a lock, so a
+            # subsequent status request reports interruption, never success.
+            os._exit(0)
 
 
 def config_path(name):
@@ -949,6 +1033,8 @@ def port_inventory(reservations):
 
 def page(token, message="", preview=None, focus=None, lifecycle_result=None, port_preview=None):
     safe = html.escape
+    # Sample before listing so a just-completed job cannot leave a stale list.
+    creation = creation_notice()
     result = run_control(["list"])
     share = shared_folder()
     rows = []
@@ -1199,6 +1285,7 @@ def page(token, message="", preview=None, focus=None, lifecycle_result=None, por
         '<button type="button" class="btn btn-outline-secondary btn-sm" data-expand-all="close">'
         '모두 접기</button></div>'
     )
+    body += creation
     body += '<div class="instances">' + "".join(rows) + "</div>"
     body += (
         '''<details class="create-instance"><summary class="btn btn-primary">인스턴스 추가</summary>
@@ -1270,6 +1357,9 @@ def main():
     port_preview = None
     focus = None
     origin = request_origin()
+    if method == "GET" and os.environ.get("HTTP_X_FORGEJO_CREATE_STATUS") == "1":
+        response("200 OK", creation_notice())
+        return
     if method == "POST":
         form = read_form()
         token = form.get("token", "")
@@ -1372,8 +1462,9 @@ def main():
             environment = {key: form.get(value, "") for key, value in fields.items()}
             environment["wizard_access_mode"] = mode
             environment["INSTANCE_BIND"] = "127.0.0.1" if mode == "ddns" else "0.0.0.0"
-            run_control(["create", name], environment)
-            message = name + " 인스턴스를 중지 상태로 추가했습니다. 목록에서 시작을 누르면 접속할 수 있습니다."
+            start_creation(name, environment)
+            response("202 Accepted", creation_notice())
+            return
         elif action == "admin-password":
             account = form.get("admin_account", "")
             password = form.get("new_password", "")
