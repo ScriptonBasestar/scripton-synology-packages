@@ -53,6 +53,20 @@ list_instances() {
     done
 }
 
+server_setting() {
+    awk -v key="$1" '
+        /^[[:space:]]*\[/ { server = ($0 ~ /^[[:space:]]*\[server\][[:space:]]*$/); next }
+        server && $0 ~ "^[[:space:]]*" key "[[:space:]]*=" {
+            sub(/^[^=]*=[[:space:]]*/, ""); sub(/[[:space:]]+$/, ""); print; exit
+        }
+    ' "${app_ini}"
+}
+
+uptime_seconds() {
+    read -r seconds rest </proc/uptime || return 1
+    printf '%s\n' "${seconds%%.*}"
+}
+
 start_instance() {
     select_instance "$1" || return 1
     [ -f "${app_ini}" ] || { fail "missing instance configuration: ${app_ini}"; return 1; }
@@ -61,42 +75,56 @@ start_instance() {
     mkdir -p "$(dirname "${PID_FILE}")" "${home}" || { fail "cannot prepare instance runtime"; return 1; }
     cd "${work}" || return 1
     ready_url=""
-    if [ "$1" != primary ] || [ "${command_name}" = volatile-start ]; then
-        bind=$(awk '/^HTTP_ADDR[[:space:]]*=/ {sub(/^[^=]*=[[:space:]]*/, ""); print; exit}' "${app_ini}")
-        port=$(awk '/^HTTP_PORT[[:space:]]*=/ {sub(/^[^=]*=[[:space:]]*/, ""); print; exit}' "${app_ini}")
-        root=$(awk '/^ROOT_URL[[:space:]]*=/ {sub(/^[^=]*=[[:space:]]*/, ""); print; exit}' "${app_ini}")
-        protocol=$(awk '/^PROTOCOL[[:space:]]*=/ {sub(/^[^=]*=[[:space:]]*/, ""); print; exit}' "${app_ini}")
-        case "${bind}" in '' | 0.0.0.0) bind=127.0.0.1 ;; esac
-        if [ "${protocol}" = http ] && valid_ipv4 "${bind}" && port_valid "${port}"; then
-            url_path=$(printf '%s' "${root}" | sed 's|^[a-z]*://[^/]*||')
-            ready_url="http://${bind}:${port}${url_path%/}/api/healthz"
-        fi
+    if ! bind=$(server_setting HTTP_ADDR) || ! port=$(server_setting HTTP_PORT) ||
+        ! root=$(server_setting ROOT_URL) || ! protocol=$(server_setting PROTOCOL); then
+        fail "cannot read server settings for $1"
+        return 1
     fi
+    case "${bind}" in '' | 0.0.0.0) bind=127.0.0.1 ;; esac
+    if [ "${protocol:-http}" = http ] && valid_ipv4 "${bind}" && port_valid "${port}"; then
+        url_path=$(printf '%s' "${root}" | sed 's|^[a-z]*://[^/]*||')
+        case "${url_path}" in '' | /*) ;; *) fail "invalid ROOT_URL for $1"; return 1 ;; esac
+        ready_url="http://${bind}:${port}${url_path%/}/api/healthz"
+        command -v curl >/dev/null || { fail "curl is required to check $1"; return 1; }
+    fi
+    # Leave room for Forgejo's ten database attempts (nine 3s backoffs).
+    now=$(uptime_seconds) || { fail "cannot read system uptime"; return 1; }
+    deadline=$((now + 45))
     HOME="${home}" USER="$(id -un)" nohup "${FORGEJO_BIN}" web \
         --config "${app_ini}" --work-path "${work}" --pid "${PID_FILE}" \
         >>"${CONSOLE_LOG}" 2>&1 </dev/null 9>&- &
-    waited=0
-    while [ "${waited}" -lt 20 ]; do
-        if running_pid >/dev/null; then
-            if [ -z "${ready_url}" ] || curl -fsS --max-time 2 "${ready_url}" >/dev/null 2>&1; then
+    launched=$!
+    while [ "${now}" -lt "${deadline}" ]; do
+        if ! kill -0 "${launched}" 2>/dev/null; then
+            fail "instance $1 exited during startup; see ${CONSOLE_LOG}"
+            return 1
+        fi
+        if pid=$(running_pid) && [ "${pid}" = "${launched}" ]; then
+            if [ -z "${ready_url}" ]; then return 0; fi
+            if code=$(curl -q -gsS --noproxy '*' --max-time 2 -o /dev/null -w '%{http_code}' "${ready_url}" 2>/dev/null) &&
+                [ "${code}" = 200 ] && [ "$(running_pid)" = "${launched}" ]; then
                 return 0
             fi
         fi
         sleep 1
-        waited=$((waited + 1))
+        now=$(uptime_seconds) || break
     done
-    if running_pid >/dev/null; then
-        stop_instance "$1" || { fail "instance $1 failed readiness and could not be stopped"; return 1; }
+    if kill -0 "${launched}" 2>/dev/null; then
+        stop_instance "$1" "${launched}" || { fail "instance $1 failed readiness and could not be stopped"; return 1; }
     fi
     fail "instance $1 did not start; see ${CONSOLE_LOG}"
 }
 
 stop_instance() {
     select_instance "$1" || return 1
-    if ! pid=$(running_pid); then return 0; fi
+    if [ -n "${2:-}" ]; then
+        pid=$(instance_pid "$2") || { fail "cannot verify startup process for $1"; return 1; }
+    elif ! pid=$(running_pid); then
+        return 0
+    fi
     kill -TERM "${pid}" || { fail "cannot signal instance $1"; return 1; }
     waited=0
-    while running_pid >/dev/null; do
+    while instance_pid "${pid}" >/dev/null; do
         if [ "${waited}" -ge 70 ]; then
             fail "instance $1 did not stop within 70 seconds"
             return 1

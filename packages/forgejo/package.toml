@@ -43,9 +43,9 @@ aarch64 = "forgejo-{version}-linux-arm64.xz"
 id = "scripton-forgejo"
 displayname = "Forgejo"
 version = "17.0.2"
-revision = 10
+revision = 11
 track = "latest"
-changelog = "Check PostgreSQL before migration and explain how to retry failed instance creation safely."
+changelog = "Check PostgreSQL setup, guide failed installation recovery and wait for HTTP readiness during startup."
 admin_port = "http"
 ports = { http = 8630, ssh = 8631 }
 vars = {}
@@ -54,9 +54,9 @@ vars = {}
 id = "scripton-forgejo-lts"
 displayname = "Forgejo LTS"
 version = "15.0.12"
-revision = 10
+revision = 11
 track = "major"
-changelog = "Check PostgreSQL before migration and explain how to retry failed instance creation safely."
+changelog = "Check PostgreSQL setup, guide failed installation recovery and wait for HTTP readiness during startup."
 admin_port = "http"
 ports = { http = 8635, ssh = 8636 }
 vars = {}

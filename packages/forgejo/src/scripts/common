@@ -69,6 +69,12 @@ valid_ipv4() {
 running_pid() {
     [ -f "${PID_FILE}" ] || return 1
     pid=$(cat "${PID_FILE}") || return 1
+    instance_pid "${pid}"
+}
+
+# A slow startup may not have written the pidfile yet.
+instance_pid() {
+    pid=$1
     case "${pid}" in
         '' | *[!0-9]*) return 1 ;;
     esac
