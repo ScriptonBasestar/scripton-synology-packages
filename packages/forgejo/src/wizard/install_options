@@ -224,7 +224,7 @@
         "subitems": [
           {
             "key": "wizard_admin_password",
-            "desc": "Password",
+            "desc": "Temporary password (change on first login)",
             "validator": {
               "allowBlank": true,
               "minLength": 10

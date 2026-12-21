@@ -43,9 +43,9 @@ aarch64 = "forgejo-{version}-linux-arm64.xz"
 id = "scripton-forgejo"
 displayname = "Forgejo"
 version = "17.0.4"
-revision = 2
+revision = 3
 track = "latest"
-changelog = "인스턴스 생성과 DB 초기화를 백그라운드에서 처리하고 재접속 후 결과를 표시합니다."
+changelog = "백업 게시 전 무결성 검사, 초기 관리자 비밀번호 변경 강제, 생성 작업 상태 복구를 지원합니다."
 admin_port = "http"
 ports = { http = 8630, ssh = 8631 }
 vars = {}
@@ -54,9 +54,9 @@ vars = {}
 id = "scripton-forgejo-lts"
 displayname = "Forgejo LTS"
 version = "15.0.14"
-revision = 2
+revision = 3
 track = "major"
-changelog = "인스턴스 생성과 DB 초기화를 백그라운드에서 처리하고 재접속 후 결과를 표시합니다."
+changelog = "백업 게시 전 무결성 검사, 초기 관리자 비밀번호 변경 강제, 생성 작업 상태 복구를 지원합니다."
 admin_port = "http"
 ports = { http = 8635, ssh = 8636 }
 vars = {}

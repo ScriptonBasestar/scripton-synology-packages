@@ -5,7 +5,10 @@ The caller must stop all instances and hold the package instance lock.
 
 import configparser
 import hashlib
+import io
+import json
 import os
+import posixpath
 import re
 import shutil
 import stat
@@ -272,7 +275,7 @@ def select_pg_client(env, connection):
 
 def dump_postgres(parser, output, share):
     if not os.access(PG, os.X_OK):
-        raise ValueError("Install the PostgreSQL package and a compatible pg_dump runtime before backup")
+        raise ValueError("Backup requires PostgreSQL with compatible pg_dump")
     host = parser.get("database", "HOST", fallback="")
     match = re.fullmatch(r"([A-Za-z0-9.-]+):([0-9]+)", host)
     if not match:
@@ -300,6 +303,7 @@ def dump_postgres(parser, output, share):
                    env=env, check=True)
     subprocess.run([PG, "pg_restore", "--list", str(output)], env=env, check=True,
                    stdout=subprocess.DEVNULL)
+    return env["SCRIPTON_PG_VERSION"]
 
 
 def backup(share, target, configs, instance=False, primary=False):
@@ -311,10 +315,11 @@ def backup(share, target, configs, instance=False, primary=False):
     with tempfile.TemporaryDirectory(prefix=".forgejo-backup-", dir=str(target)) as staging:
         temp = Path(staging)
         dumps = []
+        versions = {}
         for name, parser, kind in configs:
             if kind == "postgres":
                 dump = temp / ("postgres-" + name + ".dump")
-                dump_postgres(parser, dump, share)
+                versions["postgres/" + dump.name] = dump_postgres(parser, dump, share)
                 dumps.append(dump)
         archive = temp / "backup.tar"
         fd = os.open(str(archive), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
@@ -322,41 +327,43 @@ def backup(share, target, configs, instance=False, primary=False):
                 tarfile.open(fileobj=output, mode="w", dereference=False) as tf:
             for name in sorted(before):
                 tf.inodes.clear()
-                tf.add(str(share / name), arcname="data/" + name, recursive=False)
+                info = tf.gettarinfo(str(share / name), arcname="data/" + name)
+                if info.issym():
+                    info.linkname = os.path.relpath((share / name).resolve(),
+                                                   (share / name).parent)
+                if info.isfile():
+                    with (share / name).open("rb") as source:
+                        tf.addfile(info, source)
+                else:
+                    tf.addfile(info)
             for dump in dumps:
                 tf.add(str(dump), arcname="postgres/" + dump.name, recursive=False)
-        with tarfile.open(archive, "r") as tf:
-            members = {member.name: member for member in tf.getmembers()}
-            for name, expected in before.items():
-                member = members.get("data/" + name)
-                if member is None:
-                    raise ValueError("backup archive is missing " + name)
-                if expected[0] == "file":
-                    if not member.isfile() or member.size != expected[2]:
-                        raise ValueError("backup archive file differs: " + name)
-                    digest = hashlib.sha256()
-                    with tf.extractfile(member) as stream:
-                        for block in iter(lambda: stream.read(1024 * 1024), b""):
-                            digest.update(block)
-                    if digest.hexdigest() != expected[3]:
-                        raise ValueError("backup checksum differs: " + name)
-                elif expected[0] == "dir" and not member.isdir():
-                    raise ValueError("backup archive directory differs: " + name)
-                elif expected[0] == "link" and (
-                    not member.issym() or member.linkname != expected[2]
-                ):
-                    raise ValueError("backup archive symlink differs: " + name)
+            checksums = {"data/" + name: item[3] for name, item in before.items()
+                         if item[0] == "file"}
             for dump in dumps:
-                member = members.get("postgres/" + dump.name)
-                if member is None or not member.isfile():
-                    raise ValueError("PostgreSQL dump is missing from backup archive")
-                with dump.open("rb") as original, tf.extractfile(member) as stored:
-                    while True:
-                        left, right = original.read(1024 * 1024), stored.read(1024 * 1024)
-                        if left != right:
-                            raise ValueError("PostgreSQL dump checksum differs")
-                        if not left:
-                            break
+                digest = hashlib.sha256()
+                with dump.open("rb") as stream:
+                    for block in iter(lambda: stream.read(1024 * 1024), b""):
+                        digest.update(block)
+                checksums["postgres/" + dump.name] = digest.hexdigest()
+            metadata = {"data/" + name: {
+                "type": item[0], "mode": stat.S_IMODE(item[1]),
+                **({"target": os.path.relpath((share / name).resolve(),
+                                               (share / name).parent)}
+                   if item[0] == "link" else {}),
+            } for name, item in before.items() if item[0] != "file"}
+            contents = json.dumps({"schema": 1, "files": checksums, "postgres": versions,
+                                   "metadata": metadata},
+                                  sort_keys=True).encode("utf-8")
+            if len(contents) > 16 * 1024 * 1024 or not before:
+                raise ValueError("backup manifest too large or data is empty")
+            info = tarfile.TarInfo("manifest.json")
+            info.size = len(contents)
+            info.mode = 0o600
+            tf.addfile(info, io.BytesIO(contents))
+        # Compare the stored manifest with the source snapshot, then use the
+        # same acceptance path as offline verification before publishing.
+        verify_archive(archive, expected=contents, scratch=temp)
         with archive.open("rb") as stream:
             os.fsync(stream.fileno())
         if snapshot(share, instance=instance, primary=primary) != before:
@@ -461,7 +468,101 @@ def purge(share, expected):
         os.close(share_fd)
 
 
+def verify_archive(path, expected=None, scratch=None):
+    if not path.is_absolute() or path.is_symlink() or not path.is_file():
+        raise ValueError("use an absolute path to a regular backup archive")
+    with tarfile.open(path, "r") as tf:
+        members = tf.getmembers()
+        names = [member.name for member in members]
+        if len(set(names)) != len(names):
+            raise ValueError("duplicate archive member")
+        leaves = {m.name for m in members if not m.isdir()}
+        links = {m.name for m in members if m.issym()}
+        for member in members:
+            parts = member.name.split("/")
+            if (member.name.startswith("/") or any(part in ("", ".", "..") for part in parts)
+                    or (len(parts) == 1 and member.name != "manifest.json")
+                    or any("/".join(parts[:i]) in leaves for i in range(1, len(parts)))
+                    or not (member.isfile() or member.isdir() or member.issym())
+                    or (member.name != "manifest.json" and parts[0] not in ("data", "postgres"))):
+                raise ValueError("unsafe archive member")
+            if member.issym():
+                target = posixpath.normpath(posixpath.join(
+                    posixpath.dirname(member.name), member.linkname))
+                # The writer resolves links first. Only accept its canonical
+                # relative form, with no link traversal before or after '..'.
+                components = target.split("/")
+                if (not member.name.startswith("data/") or not member.linkname
+                        or member.linkname.startswith("/")
+                        or member.linkname != posixpath.relpath(
+                            target, posixpath.dirname(member.name))
+                        or any("/".join(components[:i]) in links
+                               for i in range(1, len(components) + 1))
+                        or (target != "data" and not target.startswith("data/"))):
+                    raise ValueError("unsafe archive symlink")
+        if "manifest.json" not in names:
+            if expected is not None:
+                raise ValueError("missing backup manifest")
+            print("insufficient evidence: legacy archive has no manifest")
+            return 2
+        manifest_member = tf.getmember("manifest.json")
+        if not manifest_member.isfile() or manifest_member.size > 16 * 1024 * 1024:
+            raise ValueError("invalid manifest")
+        encoded = tf.extractfile(manifest_member).read()
+        if expected is not None and encoded != expected:
+            raise ValueError("backup manifest differs from source snapshot")
+        manifest = json.loads(encoded)
+        if (not isinstance(manifest, dict) or manifest.get("schema") != 1
+                or not isinstance(manifest.get("files"), dict)
+                or not isinstance(manifest.get("postgres"), dict)
+                or not isinstance(manifest.get("metadata"), dict)):
+            raise ValueError("unsupported manifest")
+        metadata = {m.name: m for m in members if m.isdir() or m.issym()}
+        if set(metadata) != set(manifest["metadata"]) or not any(
+                name.startswith("data/") for name in names):
+            raise ValueError("archive metadata does not match manifest or data is empty")
+        for name, member in metadata.items():
+            attributes = manifest["metadata"][name]
+            actual = {"type": "dir" if member.isdir() else "link", "mode": member.mode}
+            if member.issym():
+                actual["target"] = member.linkname
+            if attributes != actual:
+                raise ValueError("archive metadata differs: " + name)
+        files = {m.name for m in members if m.isfile() and m.name != "manifest.json"}
+        if files != set(manifest["files"]):
+            raise ValueError("archive files do not match manifest")
+        dumps = {name for name in files if name.startswith("postgres/")}
+        if dumps != set(manifest["postgres"]):
+            raise ValueError("PostgreSQL runtime list does not match dumps")
+        with tempfile.TemporaryDirectory(prefix="forgejo-verify-", dir=scratch) as tmp:
+            for name in sorted(files):
+                digest = hashlib.sha256()
+                output = Path(tmp) / "dump"
+                with tf.extractfile(name) as stream, (
+                    output.open("wb") if name in dumps else open(os.devnull, "wb")
+                ) as destination:
+                    for block in iter(lambda: stream.read(1024 * 1024), b""):
+                        digest.update(block)
+                        if name in dumps:
+                            destination.write(block)
+                if digest.hexdigest() != manifest["files"][name]:
+                    raise ValueError("archive checksum differs: " + name)
+                if name in dumps:
+                    version = manifest["postgres"][name]
+                    if (not isinstance(version, str)
+                            or not re.fullmatch(r"[0-9]+\.[0-9]+", version)):
+                        raise ValueError("invalid PostgreSQL runtime version")
+                    env = {"PATH": "/usr/bin:/bin", "SCRIPTON_PG_VERSION": version}
+                    subprocess.run([PG, "pg_restore", "--format=custom", "--exit-on-error",
+                                    "--file=/dev/null", str(output)], env=env, check=True)
+    if expected is None:
+        print("Checksums and dump decoding passed. Provenance and restore remain unverified.")
+    return 0
+
+
 def main():
+    if len(sys.argv) == 3 and sys.argv[1] == "verify-archive":
+        return verify_archive(Path(sys.argv[2]))
     if sys.argv[1:] == ["select-pg-client"]:
         print(select_pg_client(os.environ.copy(), []))
         return
@@ -513,7 +614,7 @@ def main():
             ):
                 raise ValueError("backup destination is not writable or has insufficient space")
             if any(kind == "postgres" for _, _, kind in configs) and not os.access(PG, os.X_OK):
-                raise ValueError("Install the PostgreSQL package and a compatible pg_dump runtime before backup")
+                raise ValueError("Backup requires PostgreSQL with compatible pg_dump")
         print("preflight passed")
         return
     if mode == "purge":
@@ -527,7 +628,7 @@ def main():
 
 if __name__ == "__main__":
     try:
-        main()
+        raise SystemExit(main() or 0)
     except (
         OSError,
         ValueError,

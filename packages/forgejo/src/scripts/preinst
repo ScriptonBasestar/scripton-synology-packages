@@ -7,7 +7,7 @@ fi
 # shellcheck source-path=SCRIPTDIR source=common
 . "$(dirname "$0")/common"
 [ "${SYNOPKG_PKG_STATUS:-}" != UPGRADE ] || exit 0
-name="${wizard_share_name-@PKG_ID@}"
+name="${wizard_share_name:-}"
 if ! /usr/bin/python3 -I -c 'import re,sys; name=sys.argv[1]; sys.exit(0 if name.strip() and re.fullmatch(r"[\w -]+", name) else 1)' "${name}"; then
     fail "데이터 공유 폴더 이름을 확인하세요. 경로 대신 문자, 숫자, 공백, _, -로 된 공유 폴더 이름이 필요합니다."
     exit 1

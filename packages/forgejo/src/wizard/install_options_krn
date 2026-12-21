@@ -224,7 +224,7 @@
         "subitems": [
           {
             "key": "wizard_admin_password",
-            "desc": "비밀번호",
+            "desc": "임시 비밀번호 (첫 로그인 시 변경)",
             "validator": {
               "allowBlank": true,
               "minLength": 10

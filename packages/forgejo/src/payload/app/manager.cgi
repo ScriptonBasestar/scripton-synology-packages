@@ -1313,7 +1313,7 @@ def page(token, message="", preview=None, focus=None, lifecycle_result=None, por
  aria-describedby="admin-name-help" pattern='""" + safe(ADMIN_NAME_PATTERN, quote=True) + """'></label>
 
 <label>관리자 이메일 <input name="admin_email" type="email" required></label>
-<label>관리자 비밀번호 <input name="admin_password" type="password" minlength="10" required></label>
+<label>관리자 임시 비밀번호 (첫 로그인 시 변경) <input name="admin_password" type="password" minlength="10" required></label>
 </div><details id="admin-name-help"><summary>관리자 이름 규칙과 예약어</summary><p>admin은 Forgejo의 /admin 사이트 관리 경로에 예약되어 있습니다.
 대소문자에 관계없이 사용할 수 없는 이름은 """ + safe(", ".join(RESERVED_NAMES)) + """입니다.
 """ + safe(", ".join("." + suffix for suffix in RESERVED_SUFFIXES)) + """로 끝나는 이름도 사용할 수 없습니다.
