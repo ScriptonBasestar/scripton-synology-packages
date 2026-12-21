@@ -105,7 +105,10 @@ Forgejo 웹 설치 화면은 **열지 않는다**. `INSTALL_LOCK = false`인 채
 새 설치에서는 SQLite 또는 PostgreSQL을 선택한다. PostgreSQL은 먼저 패키지를 설치하고 빈 전용 DB와
 사용자를 준비한 뒤 호스트, 포트, DB 이름, 사용자 이름과 비밀번호를 입력한다.
 Stable과 LTS는 각각 별도의 DB를 사용한다. 준비 절차와 연결 조건은 [PostgreSQL 문서](postgresql.md)를 참고한다.
-설치 중 일부 파일이 생성된 뒤 실패하면 해당 폴더를 보존하고 다른 빈 폴더를 선택한다.
+추가 인스턴스 생성이 실패하면 관리자 화면에서 원인과 작업 폴더 처리 결과를 확인한다.
+빈 폴더 정리가 확인된 경우에만 입력을 수정하고 같은 인스턴스 이름으로 다시 시도한다.
+작업 폴더가 남으면 폴더와 DB를 보존한다. 이미 생성된 테이블이나 관리자 계정이 있을 수 있다.
+부분 설치를 정상 인스턴스로 등록하지 않는다. 새로 설치하려면 다른 이름과 빈 전용 DB를 쓴다.
 
 1. `forgejo generate secret`으로 `SECRET_KEY`, `JWT_SECRET`, `LFS_JWT_SECRET` 생성
 2. `INSTALL_LOCK = true`인 `app.ini`를 임시 파일(`app.ini.new`)로 렌더링

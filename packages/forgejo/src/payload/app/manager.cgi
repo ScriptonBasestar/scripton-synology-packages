@@ -201,9 +201,20 @@ def run_control(args, environment=None, pass_fds=()):
         action = args[0]
         diagnostics = result.stderr.decode("utf-8", "replace")
         known = {
-            "cannot connect to PostgreSQL with the supplied settings": (
-                "PostgreSQL 접속 정보를 확인하세요."
+            "cannot verify PostgreSQL readiness": (
+                "PostgreSQL 실행 상태와 주소·포트·인증 정보, 원격 서버의 TLS 인증서를 확인하세요."
             ),
+            "use a dedicated application database": "관리용 DB 대신 새 전용 DB를 선택하세요.",
+            "use a dedicated non-superuser": "슈퍼유저 대신 전용 앱 계정을 입력하세요.",
+            "Forgejo requires a UTF8": "UTF8 인코딩으로 만든 DB를 선택하세요.",
+            "PostgreSQL is read-only": "쓰기 가능한 기본 PostgreSQL 서버를 선택하세요.",
+            "set public as the current schema": (
+                "기본 스키마를 public으로 설정하고 앱 역할의 USAGE·CREATE 권한을 확인하세요."
+            ),
+            "unexpected PostgreSQL readiness result": "DB 사전 점검 결과를 확인할 수 없습니다.",
+            "database migration failed": "DB 마이그레이션에 실패했습니다.",
+            "cannot create administrator": "DB 마이그레이션 후 관리자 계정 생성에 실패했습니다.",
+            "cannot install domain connection settings": "도메인 설정을 저장하지 못했습니다.",
             "PostgreSQL database is not empty": "빈 PostgreSQL 데이터베이스가 필요합니다.",
             "install scripton-postgresql-18 before selecting PostgreSQL": (
                 "PostgreSQL 18 패키지를 먼저 설치하세요."
@@ -234,7 +245,13 @@ def run_control(args, environment=None, pass_fds=()):
         if not detail:
             detail = "패키지 상태와 입력값을 확인하세요."
         if action == "create":
-            detail += " 실패한 생성 작업의 파일과 DB는 보존됩니다."
+            if "error: instance creation failed before data was created" in diagnostics:
+                detail += " 빈 작업 폴더를 정리했습니다. 입력값을 수정한 뒤 같은 이름으로 다시 시도하세요."
+            elif "error: instance creation failed; retained" in diagnostics:
+                detail += (
+                    " 작업 폴더를 보존했습니다. DB가 일부 변경됐을 수 있습니다. "
+                    "기존 폴더와 DB를 점검하고 새로 설치할 때는 다른 이름과 빈 DB를 사용하세요."
+                )
         raise UserError(
             "인스턴스 " + action + " 명령이 실패했습니다. " + detail,
             "500 Internal Server Error",
