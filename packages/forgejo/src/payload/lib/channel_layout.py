@@ -17,27 +17,72 @@ def directory(path, device):
         raise ValueError("invalid channel directory or mount: " + str(path))
 
 
-def check_share(path):
-    # Only the DSM-provided first link may redirect to a physical path.
-    real = path.resolve(strict=True)
-    if (len(real.parts) != 3 or not re.fullmatch(r"volume[0-9]+", real.parent.name)
-            or real.name != path.name or not re.fullmatch(r"[\w -]+", path.name)):
-        raise ValueError("expected a top-level DSM shared folder")
-    if CHANNEL not in ("lts", "stable"):
+def dedicated(path):
+    if CHANNEL not in ("lts", "stable") or PACKAGE != "scripton-forgejo-" + CHANNEL:
         raise ValueError("invalid Forgejo channel")
+    real = path.resolve(strict=True)
+    if (path.name != PACKAGE or real.name != PACKAGE or len(real.parts) != 3
+            or not re.fullmatch(r"volume[0-9]+", real.parent.name)):
+        raise ValueError("expected the dedicated DSM shared folder " + PACKAGE)
+    return real
+
+
+def check_contents(path):
+    for entry in path.iterdir():
+        if entry.name not in (CHANNEL, "#recycle", "@eaDir", "@tmp"):
+            raise ValueError("unrelated data in " + PACKAGE + "; installation stopped")
+        directory(entry, path.stat().st_dev)
+
+
+def preflight():
+    # A missing share is the normal first install. Do not mistake an access
+    # failure, a dangling link or a duplicate volume name for absence.
+    matches = []
+    for volume in Path("/").iterdir():
+        if not re.fullmatch(r"volume[0-9]+", volume.name):
+            continue
+        candidate = volume / PACKAGE
+        try:
+            info = candidate.lstat()
+        except FileNotFoundError:
+            continue
+        if not stat.S_ISDIR(info.st_mode) or dedicated(candidate) != candidate:
+            raise ValueError("invalid DSM shared folder " + PACKAGE)
+        matches.append(candidate)
+    if not matches:
+        return "new"
+    if len(matches) != 1:
+        raise ValueError("duplicate DSM shared folder " + PACKAGE)
+    path = matches[0]
+    check_contents(path)
     root = path / CHANNEL
-    device = real.stat().st_dev
-    directory(root, device)
-    peer = path / ("stable" if CHANNEL == "lts" else "lts")
-    if not os.access(path, os.X_OK) or os.access(path, os.W_OK):
-        raise ValueError("allow traversal but no shared-root write for " + PACKAGE)
-    if any(os.access(peer, flag) for flag in (os.R_OK, os.W_OK, os.X_OK)):
-        raise ValueError("remove sibling channel access for " + PACKAGE)
-    if not os.access(root, os.R_OK | os.W_OK | os.X_OK):
-        raise ValueError("grant " + PACKAGE + " access only to " + str(root))
-    for old in ("custom", "data", "repositories", "instances"):
-        if os.path.lexists(path / old):
-            raise ValueError("legacy Forgejo root detected, use a new dedicated share")
+    if not os.path.lexists(root):
+        return "new"
+    if root.lstat().st_uid != os.geteuid():
+        raise ValueError("unexpected owner of " + str(root))
+    for part in ("instances", "primary", "custom", "conf"):
+        root = root / part
+        if not os.path.lexists(root):
+            return "new"
+        directory(root, path.stat().st_dev)
+    config = root / "app.ini"
+    if not os.path.lexists(config):
+        return "new"
+    if not stat.S_ISREG(config.lstat().st_mode):
+        raise ValueError("invalid Forgejo configuration")
+    return "existing"
+
+
+def check_share(path, prepare):
+    real = dedicated(path)
+    if prepare:
+        check_contents(path)
+    root = path / CHANNEL
+    if prepare and not os.path.lexists(root):
+        root.mkdir(mode=0o700)
+    directory(root, real.stat().st_dev)
+    if root.lstat().st_uid != os.geteuid() or not os.access(root, os.R_OK | os.W_OK | os.X_OK):
+        raise ValueError("expected a private channel directory owned by " + PACKAGE)
     return root
 
 
@@ -45,7 +90,7 @@ def channel_root(prepare=False):
     links = list(SHARES.iterdir())
     if len(links) != 1 or not links[0].is_symlink():
         raise ValueError("expected one DSM shared-folder link")
-    root = check_share(links[0])
+    root = check_share(links[0], prepare)
     device = root.stat().st_dev
     instances = root / "instances"
     primary = instances / "primary"
@@ -72,20 +117,8 @@ def channel_root(prepare=False):
 
 if __name__ == "__main__":
     try:
-        if len(sys.argv) == 3 and sys.argv[1] == "preflight":
-            name = sys.argv[2]
-            if not name.strip() or not re.fullmatch(r"[\w -]+", name):
-                raise ValueError("invalid shared folder name")
-            matches = [v / name for v in Path("/").glob("volume[0-9]*")
-                       if re.fullmatch(r"volume[0-9]+", v.name) and (v / name).is_dir()]
-            if not matches:
-                raise ValueError(f"DSM에서 공유 폴더 {name} 및 하위 폴더 {name}/{CHANNEL}을 만들고 "
-                                 "설치 화면에서 공유 폴더 이름과 접근 권한을 확인하세요")
-            if len(matches) != 1:
-                raise ValueError(f"여러 볼륨에 {name} 폴더가 있습니다. 고유한 공유 폴더를 선택하세요")
-            if matches[0].is_symlink():
-                raise ValueError(f"{name}은 심볼릭 링크입니다. 실제 DSM 공유 폴더를 선택하세요")
-            print(check_share(matches[0]))
+        if sys.argv[1:] == ["preflight"]:
+            print(preflight())
         elif sys.argv[1:] == ["prepare"]:
             print(channel_root(prepare=True))
         elif sys.argv[1:] == ["current"]:

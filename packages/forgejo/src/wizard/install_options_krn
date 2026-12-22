@@ -32,29 +32,7 @@
         ]
       },
       {
-        "type": "combobox",
-        "desc": "DSM 제어판에서 공유 폴더와 @CHANNEL_DIR@ 하위 폴더를 미리 만들고 @PKG_ID@ 계정에 해당 하위 폴더만 쓰기 권한을 부여하세요.",
-        "subitems": [
-          {
-            "key": "wizard_share_name",
-            "desc": "공유 폴더",
-            "defaultValue": "scripton-forgejo",
-            "validator": {
-              "allowBlank": false,
-              "regex": {
-                "expr": "/^[\\w _-]+$/",
-                "errorText": "최상위 공유 폴더 이름(영문, 숫자, 공백, _, -)을 입력하세요."
-              }
-            },
-            "editable": false,
-            "store": [
-              [
-                "scripton-forgejo",
-                "scripton-forgejo"
-              ]
-            ]
-          }
-        ]
+        "desc": "DSM이 @PKG_ID@ 전용 공유 폴더와 패키지 계정 권한을 자동으로 설정합니다. 데이터 경로는 @PKG_ID@/@CHANNEL_DIR@/instances/primary입니다."
       },
       {
         "type": "combobox",

@@ -22,15 +22,14 @@ for page in pages:
             if (field.get("key") == "wizard_db_type"
                     and Path("/var/packages/scripton-postgresql/target/lib/pg_issuer.py").is_file()):
                 field["defaultValue"] = "postgres-auto"
-            if field.get("key") in ("wizard_share_name", "wizard_default_backup"):
+            if field.get("key") == "wizard_default_backup":
                 field.pop("store", None)
                 field["api_store"] = shares_api
                 field["displayField"] = "name"
-                field["valueField"] = "name" if field["key"] == "wizard_share_name" else "real_path"
+                field["valueField"] = "real_path"
                 field["autoSelect"] = False
-                field["forceSelection"] = field["key"] == "wizard_share_name"
-                if field["key"] == "wizard_default_backup":
-                    field["emptyText"] = "/volume1/backups/forgejo"
+                field["forceSelection"] = False
+                field["emptyText"] = "/volume1/backups/forgejo"
 # Report listener collisions as a hint. Installation validates the selected
 # ports again after the old service has stopped.
 occupied = set()
@@ -89,9 +88,10 @@ if builds and int(builds[-1]) >= 72806:
                              for item in page.get("items", [])
                              for field in item.get("subitems", [])))
     generator = (Path(sys.argv[1]) / "install_password.js").read_text(encoding="utf-8")
-    pages.insert(admin_page, {
-        "custom_render_fn": generator.replace("__PASSWORD_KOREAN__", json.dumps(ko)),
-        "custom_render_name": "forgejo_install_password"
-    })
+    options = {"ko": ko, "page": pages[admin_page]}
+    pages[admin_page] = {
+        "custom_render_fn": generator.replace("__ADMIN_OPTIONS__", json.dumps(options)),
+        "custom_render_name": "forgejo_install_admin"
+    }
 print(json.dumps(pages, ensure_ascii=True))
 PY

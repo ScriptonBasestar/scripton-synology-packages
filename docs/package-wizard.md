@@ -1,6 +1,6 @@
 # DSM 설치·업데이트·제거 마법사 구현
 
-[설계 가이드](package-manager-ui.md)에 정한 관리 대상에 대해, 각 입력의 필드 키·기본값·검증 주체·소비 스크립트·저장 위치를 먼저 적는다. 예를 들어 Forgejo의 wizard_share_name은 DSM 공유 폴더 자원에 전달되고, wizard_default_backup은 설치 시 백업 위치 설정으로 저장된다. [공유 폴더 자원](../packages/forgejo/src/conf/resource) · [설치 스크립트](../packages/forgejo/src/scripts/postinst)
+[설계 가이드](package-manager-ui.md)에 정한 관리 대상에 대해, 각 입력의 필드 키·기본값·검증 주체·소비 스크립트·저장 위치를 먼저 적는다. 예를 들어 Forgejo는 패키지 ID로 DSM 공유 폴더 자원을 고정하고, wizard_default_backup은 설치 시 백업 위치 설정으로 저장된다. [공유 폴더 자원](../packages/forgejo/src/conf/resource) · [설치 스크립트](../packages/forgejo/src/scripts/postinst)
 
 ## 진입점별 입력
 

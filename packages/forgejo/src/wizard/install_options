@@ -32,29 +32,7 @@
         ]
       },
       {
-        "type": "combobox",
-        "desc": "Create the shared folder and @CHANNEL_DIR@ subfolder in DSM first. Grant @PKG_ID@ write access only to its channel folder.",
-        "subitems": [
-          {
-            "key": "wizard_share_name",
-            "desc": "Shared folder",
-            "defaultValue": "scripton-forgejo",
-            "validator": {
-              "allowBlank": false,
-              "regex": {
-                "expr": "/^[\\w _-]+$/",
-                "errorText": "Use a top-level shared folder name (letters, digits, space, _ and -)."
-              }
-            },
-            "editable": false,
-            "store": [
-              [
-                "scripton-forgejo",
-                "scripton-forgejo"
-              ]
-            ]
-          }
-        ]
+        "desc": "DSM provisions the @PKG_ID@ shared folder and package account permissions automatically. Data is stored under @PKG_ID@/@CHANNEL_DIR@/instances/primary."
       },
       {
         "type": "combobox",

@@ -1,66 +1,105 @@
 (function () {
     "use strict";
-    const ko = __PASSWORD_KOREAN__;
-    const title = ko ? "임시 비밀번호 생성 (선택)" : "Generate a temporary password (optional)";
-    function generate() {
-        try {
-            const bytes = window.crypto.getRandomValues(new Uint8Array(18));
-            return btoa(String.fromCharCode(...bytes)).replace(/\+/g, "_").replace(/\//g, "-");
-        } catch {
-            return "";
-        }
+    const {ko, page} = __ADMIN_OPTIONS__;
+    const [account, reserved, password, help] = page.items;
+    const [username, email] = account.subitems;
+    const [temporary] = password.subitems;
+    function pattern(field) {
+        const expr = field.validator.regex.expr;
+        const end = expr.lastIndexOf("/");
+        return new RegExp(expr.slice(1, end), expr.slice(end + 1));
     }
-    const Password = {
+    const validName = pattern(username);
+    const validEmail = pattern(email);
+    const Admin = {
         props: Object.assign({}, SYNO.SDS.PkgManApp.Custom.useHook.props),
         setup(props) {
             const {getNext, checkState} = SYNO.SDS.PkgManApp.Custom.useHook(props);
-            return {getNext, checkState, headline: title};
+            return {getNext, checkState, headline: page.step_title};
         },
         data() {
-            return {secret: generate(), visible: false, message: ""};
+            return {name: username.defaultValue, email: "", secret: "", visible: false, message: "", reuse: false};
         },
-        mounted() {
-            const owner = this.$props.getOwner();
-            this.checkState(owner);
-            owner.getButton("next").setDisabled(false);
+        computed: {
+            error() {
+                if (this.reuse) return "";
+                if (!validName.test(this.name)) return username.validator.regex.errorText;
+                if (!validEmail.test(this.email)) return email.validator.regex.errorText;
+                if (this.secret.length < temporary.validator.minLength) {
+                    return ko ? "10자 이상 입력하거나 자동 생성하세요." : "Enter at least 10 characters or generate a password.";
+                }
+                return "";
+            }
         },
+        watch: {error: "validate"},
+        mounted() { this.validate(); },
         methods: {
-            // Only the native DSM password field on the next page submits a value.
-            getValues() { return {}; },
-            async copy() {
+            validate() {
+                const owner = this.$props.getOwner();
+                this.checkState(owner);
+                owner.getButton("next").setDisabled(Boolean(this.error));
+            },
+            getValues() {
+                return {
+                    wizard_admin_username: this.reuse ? "" : this.name,
+                    wizard_admin_email: this.reuse ? "" : this.email,
+                    wizard_admin_password: this.reuse ? "" : this.secret
+                };
+            },
+            generate() {
                 try {
-                    await navigator.clipboard.writeText(this.secret);
-                    this.message = ko ? "복사했습니다. 안전한 곳에 저장하고 다음 화면에 붙여넣으세요."
-                        : "Copied. Save it securely and paste it on the next page.";
+                    const bytes = window.crypto.getRandomValues(new Uint8Array(18));
+                    this.secret = btoa(String.fromCharCode(...bytes)).replace(/\+/g, "_").replace(/\//g, "-");
+                    this.visible = false;
+                    this.message = ko ? "생성했습니다. 다음 단계로 가기 전에 안전하게 보관하세요."
+                        : "Generated. Save the password securely before continuing.";
                 } catch {
-                    this.message = ko ? "자동 복사가 차단되었습니다. 표시 버튼을 누르고 직접 복사하세요."
-                        : "Clipboard unavailable. Reveal the password and copy it manually.";
+                    this.message = ko ? "생성할 수 없습니다. 직접 입력하세요." : "Generation unavailable. Enter a password.";
+                }
+            },
+            async copy() {
+                const value = this.secret;
+                try {
+                    await navigator.clipboard.writeText(value);
+                    if (value === this.secret) this.message = ko ? "복사했습니다." : "Copied.";
+                } catch {
+                    this.message = ko ? "표시를 눌러 직접 복사하세요." : "Reveal the password to copy it manually.";
                 }
             }
         },
         render(h) {
-            if (!this.secret) {
-                return h("pkg-center-step-content", [h("p", ko
-                    ? "비밀번호를 생성할 수 없습니다. 다음 화면에서 직접 입력하세요."
-                    : "Password generation unavailable. Enter your own password on the next page.")]);
-            }
-            const button = (label, click) => h("button", {
-                attrs: {type: "button"}, style: {marginLeft: "8px", padding: "5px 10px"}, on: {click}
-            }, label);
+            const button = (text, click, disabled = false) => h("button", {
+                attrs: {type: "button", disabled}, style: {margin: "4px", padding: "4px 8px"}, on: {click}
+            }, text);
+            const field = (spec, key, type, autocomplete) => h("div", {key, style: {margin: "6px 0"}}, [
+                h("label", {attrs: {for: spec.key}, style: {display: "inline-block", minWidth: "13em"}}, spec.desc),
+                h("input", {
+                    attrs: {id: spec.key, type, autocomplete, spellcheck: "false"},
+                    style: {width: "28ch", padding: "5px", border: "1px solid #8799aa", borderRadius: "4px"},
+                    domProps: {value: this[key]},
+                    on: {input: e => { this[key] = e.target.value; this.message = ""; }}
+                })
+            ]);
             return h("pkg-center-step-content", [
-                h("p", ko ? "새 설치라면 아래 비밀번호를 저장한 뒤 다음 화면의 임시 비밀번호에 붙여넣으세요. 첫 로그인 시 변경합니다."
-                    : "For a new installation, save this password and paste it into the temporary password field on the next page. Change it at first login."),
-                h("input", {attrs: {type: this.visible ? "text" : "password", readonly: true,
-                    autocomplete: "off", "aria-label": title}, style: {width: "27ch", fontFamily: "monospace"},
-                    domProps: {value: this.secret}}),
-                button(this.visible ? (ko ? "숨기기" : "Hide") : (ko ? "표시" : "Reveal"),
-                    () => { this.visible = !this.visible; }),
-                button(ko ? "복사" : "Copy", this.copy),
-                h("p", {attrs: {role: "status"}}, this.message),
-                h("p", ko ? "직접 입력하거나 기존 설치를 재사용하려면 이 단계를 건너뛰세요. 이 화면은 비밀번호를 제출하지 않습니다."
-                    : "Skip this step to choose your own password or reuse an installation. This page does not submit a password.")
+                h("p", account.desc),
+                h("label", [h("input", {attrs: {type: "checkbox"}, domProps: {checked: this.reuse},
+                    on: {change: e => { this.reuse = e.target.checked; this.visible = false; }}}),
+                    ko ? " 기존 관리자 유지 (기존 설치 재사용 시에만)" : " Keep administrator (existing installation only)"]),
+                ...this.reuse ? [] : [
+                    field(username, "name", "text", "username"),
+                    field(email, "email", "email", "email"),
+                    field(temporary, "secret", this.visible ? "text" : "password", "new-password"),
+                    button(ko ? "자동 생성" : "Generate", this.generate),
+                    button(this.visible ? (ko ? "숨기기" : "Hide") : (ko ? "표시" : "Reveal"),
+                        () => { this.visible = !this.visible; }, !this.secret),
+                    button(ko ? "복사" : "Copy", this.copy, !this.secret),
+                    h("div", {attrs: {role: "status"}}, this.message),
+                    h("div", {style: {color: "#994200"}}, this.error),
+                    h("details", [h("summary", ko ? "예약 이름" : "Reserved names"), reserved.desc])
+                ],
+                h("p", help.desc)
             ]);
         }
     };
-    SYNO.SDS.PkgManApp.Custom.JsonpLoader.load({default: {name: "forgejo_install_password", render: Password}});
+    SYNO.SDS.PkgManApp.Custom.JsonpLoader.load({default: {name: "forgejo_install_admin", render: Admin}});
 }());
