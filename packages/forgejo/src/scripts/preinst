@@ -7,9 +7,9 @@ fi
 # shellcheck source-path=SCRIPTDIR source=common
 . "$(dirname "$0")/common"
 [ "${SYNOPKG_PKG_STATUS:-}" != UPGRADE ] || exit 0
-# DSM acquires the fixed data-share after preinst. Never grant the
+# DSM acquires the selected data-share after preinst. Never grant the
 # package account access to an unrelated pre-existing folder.
-if ! state=$(share_path preflight 2>&1); then
+if ! state=$(share_path preflight "${wizard_share_name:-}" "${wizard_share_choice:-manual}" "${wizard_install_mode:-auto}" 2>&1); then
     fail "${state}"
     exit 1
 fi
@@ -21,7 +21,12 @@ case "${wizard_install_mode:-auto}:${state}" in
     *) fail "Invalid Forgejo installation state"; exit 1 ;;
 esac
 if [ -z "${wizard_admin_username:-}" ] || [ -z "${wizard_admin_email:-}" ] || [ -z "${wizard_admin_password:-}" ]; then
-    fail "새 설치에는 관리자 이름, 이메일, 임시 비밀번호가 필요합니다. 기존 관리자 유지 선택을 해제하세요. New installations require administrator credentials."
+    fail "새 설치에는 관리자 이름, 이메일, 임시 비밀번호가 필요합니다. New installations require administrator credentials."
     exit 1
 fi
+case "${wizard_admin_email}" in
+    *[[:space:]]* | *@*@* | @* | *@) fail "올바른 관리자 이메일을 입력하세요. Invalid administrator email."; exit 1 ;;
+    ?*@?*) ;;
+    *) fail "올바른 관리자 이메일을 입력하세요. Invalid administrator email."; exit 1 ;;
+esac
 check_install_ports "${wizard_http_port:-@PORT_HTTP@}" "${wizard_ssh_port:-@PORT_SSH@}"

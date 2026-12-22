@@ -32,7 +32,22 @@
         ]
       },
       {
-        "desc": "DSM provisions the @PKG_ID@ shared folder and package account permissions automatically. Data is stored under @PKG_ID@/@CHANNEL_DIR@/instances/primary."
+        "type": "textfield",
+        "desc": "Enter a new share name for DSM to create, or use an empty share dedicated to this channel for a new installation.",
+        "subitems": [
+          {
+            "key": "wizard_share_name",
+            "desc": "Shared folder name",
+            "defaultValue": "@PKG_ID@",
+            "validator": {
+              "allowBlank": false,
+              "regex": {
+                "expr": "/^[\\w가-힣-]+(?:[ \\w가-힣-]*[\\w가-힣-])?$/",
+                "errorText": "Check the shared folder name."
+              }
+            }
+          }
+        ]
       },
       {
         "type": "combobox",
@@ -182,7 +197,7 @@
             "defaultValue": "siteadmin",
             "desc": "Username",
             "validator": {
-              "allowBlank": true,
+              "allowBlank": false,
               "regex": {
                 "expr": "/^(?!(?:api|metrics|v2|assets|attachments|avatars?|repo-avatars|captcha|login|org|repo|user|admin|explore|issues|pulls|milestones|notifications|report_abuse|favicon\\.ico|manifest\\.json|robots\\.txt|sitemap\\.xml|ssh_info|swagger\\.v1\\.json|ghost|gitea-actions|forgejo-actions|actor)$)(?!.*\\.(?:keys|gpg|rss|atom|png)$)(?!.*[._-]{2})[A-Za-z0-9](?:[A-Za-z0-9._-]{0,38}[A-Za-z0-9])?$/i",
                 "errorText": "Up to 40 letters, digits, '.', '_' or '-'; start and end with a letter or digit, no repeated '.', '_' or '-'. Names reserved by Forgejo such as admin, user or api are not allowed."
@@ -191,12 +206,12 @@
           },
           {
             "key": "wizard_admin_email",
-            "desc": "Email",
+            "desc": "Email (required)",
             "validator": {
-              "allowBlank": true,
+              "allowBlank": false,
               "regex": {
                 "expr": "/^[^\\s@]+@[^\\s@]+$/",
-                "errorText": "Enter an email address."
+                "errorText": "Enter an administrator email such as admin@example.com."
               }
             }
           }
@@ -212,7 +227,7 @@
             "key": "wizard_admin_password",
             "desc": "Temporary password (change on first login)",
             "validator": {
-              "allowBlank": true,
+              "allowBlank": false,
               "minLength": 10
             }
           }

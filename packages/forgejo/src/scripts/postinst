@@ -13,7 +13,9 @@ unset wizard_admin_password wizard_db_password
 
 if [ "${SYNOPKG_PKG_STATUS:-}" = INSTALL ] && [ -z "${INSTANCE_WORK_PATH:-}" ] &&
     [ "${wizard_install_mode:-auto}" != reuse ]; then
-    channel=$(share_path prepare) || exit 1
+    channel=$(share_path prepare "${wizard_share_name:-}" "${wizard_install_mode:-auto}") || exit 1
+elif [ "${SYNOPKG_PKG_STATUS:-}" = INSTALL ] && [ -z "${INSTANCE_WORK_PATH:-}" ]; then
+    channel=$(share_path reuse "${wizard_share_name:-}") || exit 1
 else
     channel=$(share_path current) || exit 1
 fi

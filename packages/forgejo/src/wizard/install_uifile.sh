@@ -88,9 +88,12 @@ if builds and int(builds[-1]) >= 72806:
                              for item in page.get("items", [])
                              for field in item.get("subitems", [])))
     generator = (Path(sys.argv[1]) / "install_password.js").read_text(encoding="utf-8")
-    options = {"ko": ko, "page": pages[admin_page]}
-    pages[admin_page] = {
-        "custom_render_fn": generator.replace("__ADMIN_OPTIONS__", json.dumps(options)),
+    location = (Path(sys.argv[1]) / "install_location.js").read_text(encoding="utf-8")
+    options = {"ko": ko, "page": pages.pop(admin_page), "defaultShare": "@PKG_ID@"}
+    # One form owns the install mode and its conditional account requirements.
+    pages[0] = {
+        "custom_render_fn": generator.replace("__LOCATION_MIXIN__", location).replace(
+            "__ADMIN_OPTIONS__", json.dumps(options)),
         "custom_render_name": "forgejo_install_admin"
     }
 print(json.dumps(pages, ensure_ascii=True))

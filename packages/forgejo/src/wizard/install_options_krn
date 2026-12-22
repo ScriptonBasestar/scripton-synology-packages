@@ -32,7 +32,22 @@
         ]
       },
       {
-        "desc": "DSM이 @PKG_ID@ 전용 공유 폴더와 패키지 계정 권한을 자동으로 설정합니다. 데이터 경로는 @PKG_ID@/@CHANNEL_DIR@/instances/primary입니다."
+        "type": "textfield",
+        "desc": "새 공유 폴더 이름을 입력하면 DSM이 만듭니다. 기존 폴더에 새로 설치할 때는 이 채널만 사용할 빈 공유 폴더 이름을 입력하세요.",
+        "subitems": [
+          {
+            "key": "wizard_share_name",
+            "desc": "공유 폴더 이름",
+            "defaultValue": "@PKG_ID@",
+            "validator": {
+              "allowBlank": false,
+              "regex": {
+                "expr": "/^[\\w가-힣-]+(?:[ \\w가-힣-]*[\\w가-힣-])?$/",
+                "errorText": "공유 폴더 이름을 확인하세요."
+              }
+            }
+          }
+        ]
       },
       {
         "type": "combobox",
@@ -182,7 +197,7 @@
             "defaultValue": "siteadmin",
             "desc": "사용자 이름",
             "validator": {
-              "allowBlank": true,
+              "allowBlank": false,
               "regex": {
                 "expr": "/^(?!(?:api|metrics|v2|assets|attachments|avatars?|repo-avatars|captcha|login|org|repo|user|admin|explore|issues|pulls|milestones|notifications|report_abuse|favicon\\.ico|manifest\\.json|robots\\.txt|sitemap\\.xml|ssh_info|swagger\\.v1\\.json|ghost|gitea-actions|forgejo-actions|actor)$)(?!.*\\.(?:keys|gpg|rss|atom|png)$)(?!.*[._-]{2})[A-Za-z0-9](?:[A-Za-z0-9._-]{0,38}[A-Za-z0-9])?$/i",
                 "errorText": "영문, 숫자, '.', '_', '-'로 40자 이내. 영문이나 숫자로 시작하고 끝나야 하며 '.', '_', '-'를 연달아 쓸 수 없습니다. admin, user, api처럼 Forgejo가 예약한 이름은 쓸 수 없습니다."
@@ -191,12 +206,12 @@
           },
           {
             "key": "wizard_admin_email",
-            "desc": "이메일",
+            "desc": "이메일 (필수)",
             "validator": {
-              "allowBlank": true,
+              "allowBlank": false,
               "regex": {
                 "expr": "/^[^\\s@]+@[^\\s@]+$/",
-                "errorText": "이메일 주소를 입력하세요."
+                "errorText": "관리자 이메일을 입력하세요. 예: admin@example.com"
               }
             }
           }
@@ -212,7 +227,7 @@
             "key": "wizard_admin_password",
             "desc": "임시 비밀번호 (첫 로그인 시 변경)",
             "validator": {
-              "allowBlank": true,
+              "allowBlank": false,
               "minLength": 10
             }
           }
