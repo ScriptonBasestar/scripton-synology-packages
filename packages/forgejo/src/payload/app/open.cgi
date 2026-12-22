@@ -23,6 +23,6 @@ try:
 except (OSError, ValueError, configparser.Error):
     print("Content-Type: text/plain; charset=utf-8\r\nCache-Control: no-store\r\n\r")
     sys.stdout.buffer.flush()
-    print("Forgejo 주소를 읽을 수 없습니다. DSM의 Instance Manager에서 기본 인스턴스 주소를 확인하세요.")
+    print("Forgejo 주소를 읽을 수 없습니다. DSM의 @DISPLAYNAME@ Manager에서 기본 인스턴스 주소를 확인하세요.")
 else:
     print("Status: 302 Found\r\nLocation: " + url + "\r\nCache-Control: no-store\r\n\r")

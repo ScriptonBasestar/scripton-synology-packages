@@ -4,32 +4,34 @@
 
 | DSM 표시 이름 | 패키지 ID | SPK 버전 | HTTP | SSH | 기본 공유 폴더 |
 | --- | --- | --- | --- | --- | --- |
-| Scripton Forgejo (LTS) | `scripton-forgejo` | 15.0.14-7 | 8630 | 8631 | `scripton-forgejo` |
-| Scripton Forgejo Stable | `scripton-forgejo-stable` | 17.0.4-7 | 8635 | 8636 | `scripton-forgejo` |
+| Scripton Forgejo LTS | `scripton-forgejo-lts` | 15.0.14-8 | 8630 | 8631 | `scripton-forgejo` |
+| Scripton Forgejo Stable | `scripton-forgejo-stable` | 17.0.4-8 | 8635 | 8636 | `scripton-forgejo` |
+
+신규 설치의 권장 채널은 LTS다. 패키지 ID와 파일명에는 두 채널 모두 채널명을 명시한다. 공유 폴더 이름은 두 채널이 공통으로 사용한다.
 
 두 패키지는 서로 독립이라 같은 NAS에 같이 설치할 수 있다. 한 패키지 안에서는 같은 메이저(채널)
 안의 업데이트만 일어난다. LTS에서 stable로 옮기려면 백업 뒤 stable 패키지를 새로 설치하고 데이터를 이전한다.
 
 ## 런타임 구성
 
-- 실행 사용자: 패키지 전용 사용자 `scripton-forgejo`, `scripton-forgejo-stable` (root 아님)
+- 실행 사용자: 패키지 전용 사용자 `scripton-forgejo-lts`, `scripton-forgejo-stable` (root 아님)
 - 실행 경로는 `<share>/<channel>/instances/<이름>`이며 설정 파일은 그 아래 `custom/conf/app.ini`에 있다.
 - git: Synology **Git Server** 패키지가 제공 (`/var/packages/Git/target/bin`을 PATH에 둔다)
 - SSH: DSM의 sshd가 22번을 쓰므로 Forgejo 내장 SSH 서버를 채널 SSH 포트에서 돌린다
 - DB: 기본 SQLite (`<share>/<channel>/instances/<이름>/data/forgejo.db`), 최초 설치 마법사에서 PostgreSQL 선택 가능
 - 새 설치에서 HTTP·SSH 포트를 각각 지정할 수 있다. 기존 설치를 재사용하면 기존 포트를 유지한다. DSM 방화벽의 패키지 항목은 채널 기본 포트용이므로 포트를 변경하고 방화벽을 사용한다면 실제 포트에 맞는 허용 규칙을 추가한다.
 - 설치 전에 공유 폴더 `scripton-forgejo`와 채널 폴더 `lts`, `stable`을 DSM에서 준비한다. 각 패키지 전용 내부 계정에 공유 폴더 루트 통과 권한을 주고 루트 쓰기는 허용하지 않는다. 해당 채널 폴더에는 읽기·쓰기·실행을 허용하고 다른 채널 폴더의 접근은 거부한다. DSM ACL을 직접 확인한다.
-  LTS 계정은 `scripton-forgejo`, Stable 계정은 `scripton-forgejo-stable`이다. 상위 폴더의 권한 상속과 그룹 권한도 확인한다.
+  LTS 계정은 `scripton-forgejo-lts`, Stable 계정은 `scripton-forgejo-stable`이다. 상위 폴더의 권한 상속과 그룹 권한도 확인한다.
   계정이 DSM의 시스템 내부 사용자 목록에 나타나지 않으면 설치를 진행하지 않는다. 전체 사용자에게 쓰기 권한을 열지 않는다.
 - 백업 기본 위치는 채널별 `lts/backups/` 또는 `stable/backups/`다. 채널 경로 밖의 다른 공유 폴더에 백업하려면 사전에 해당 디렉터리와 패키지 계정 권한을 준비한다.
 ## 용도별 인스턴스와 외부 주소
 
-DSM 관리자 계정으로 로그인한 뒤 메인 메뉴에서 **Scripton Forgejo Instance Manager**를 연다.
+DSM 관리자 계정으로 로그인한 뒤 메인 메뉴에서 **Scripton Forgejo LTS Manager**를 연다.
 목록에서 관리할 인스턴스를 찾고 그 이름 아래의 **도메인 연결**, **외부 주소와 프록시**, **관리자 계정**을 펼친다. 변경 미리보기와 적용은 같은 인스턴스 안에서 진행한다.
 설치 후 수신 포트를 바꾸려면 해당 인스턴스의 포트 설정에서 HTTP와 SSH 값을 확인하고 변경 내용을 미리 본 뒤 적용한다. 실행 중인 인스턴스는 적용 중 잠시 중단되며, 중지된 인스턴스는 중지 상태를 유지한다. 프록시를 사용하는 경우 DSM 역방향 프록시의 대상 HTTP 포트도 맞춘다. 방화벽·공유기에서 개별 포트를 허용하거나 전달하는 구성이라면 해당 규칙도 확인한다.
 시작·중지 버튼은 현재 상태에서 가능한 작업만 활성화된다. 버튼을 누르면 처리 중 상태를 표시하고 작업이 끝나면 결과와 목록의 상태를 갱신한다.
 각 인스턴스에서 Forgejo 관리자 이름과 이메일을 확인하고 비밀번호를 재설정할 수 있다. 해당 관리자는 다음 로그인에서 새 비밀번호를 지정한다.
-Stable은 **Scripton Forgejo Stable Instance Manager**를 사용한다. 각 채널의 기본 인스턴스 이름은 `primary`다. 처음 설치하면 내부 네트워크 주소로 접속하며, 외부 도메인은 설치 후 관리 화면에서 인스턴스별로 연결한다.
+Stable은 **Scripton Forgejo Stable Manager**를 사용한다. 각 채널의 기본 인스턴스 이름은 `primary`다. 처음 설치하면 내부 네트워크 주소로 접속하며, 외부 도메인은 설치 후 관리 화면에서 인스턴스별로 연결한다.
 
 | 접속 방식 | 선택할 때 | 설치 후 접속 |
 |---|---|---|
@@ -114,7 +116,7 @@ Forgejo 웹 설치 화면은 **열지 않는다**. `INSTALL_LOCK = false`인 채
 
 새 패키지의 기본 인스턴스를 설치할 때 다음 중 하나를 선택한다.
 
-- **postgres-auto**를 사용하려면 먼저 DSM 패키지 센터에서 Scripton PostgreSQL 0.1.0-5 이상을 실행한다. PostgreSQL 16~19 인스턴스 이름(기본 `primary`)만 입력한다. LTS는 `forgejo_lts`, Stable은 `forgejo_stable` DB와 같은 이름의 로그인 역할을 만든다. 관리자 비밀번호는 입력하지 않는다.
+- **postgres-auto**를 사용하려면 먼저 DSM 패키지 센터에서 Scripton PostgreSQL 0.1.0-6 이상을 실행한다. PostgreSQL 16~19 인스턴스 이름(기본 `primary`)만 입력한다. LTS는 `forgejo_lts`, Stable은 `forgejo_stable` DB와 같은 이름의 로그인 역할을 만든다. 관리자 비밀번호는 입력하지 않는다.
 - **postgres**는 기존에 직접 준비한 빈 DB에 연결한다. 호스트, 포트, DB 이름, 사용자 이름과 앱 비밀번호를 입력한다. 추가 인스턴스와 PostgreSQL 15는 이 방식을 사용한다.
 - **sqlite3**는 내장 DB를 사용한다. 자동 발급 실패 시 다른 DB로 전환하지 않는다.
 
@@ -232,7 +234,7 @@ DSM에 로그인한 탭의 메뉴에서 Instance Manager를 열어 **목록 조�
 ## 백업
 
 새 백업에는 파일별 SHA-256과 PostgreSQL 덤프에 사용한 런타임 버전이 기록된다.
-NAS에서 `/usr/bin/python3 -I /var/packages/scripton-forgejo/target/lib/lifecycle_backup.py verify-archive /절대경로/백업.tar` 명령은
+NAS에서 `/usr/bin/python3 -I /var/packages/scripton-forgejo-lts/target/lib/lifecycle_backup.py verify-archive /절대경로/백업.tar` 명령은
 아카이브 구조와 파일 체크섬을 확인하고 PostgreSQL 덤프를 SQL로 디코딩한다.
 기존 백업에는 검증 목록이 없어 근거 부족으로 종료 코드 2를 반환한다.
 체크섬은 출처를 인증하지 않으며 실제 DB·저장소 복원과 서비스 기동 검증을 대신하지 않는다.
@@ -256,8 +258,8 @@ DSM이 기존 서비스를 중지하면 먼저 백업 조건을 확인한다. �
 파일과 PostgreSQL 덤프를 보관한다. 이 단계가 실패하면 원본 데이터를 유지하지만 DSM에서 패키지 복구가 필요할 수 있다.
 
 업데이트는 모든 인스턴스의 접속 설정을 보존한다. DDNS로 전환하려면 업데이트 후
-DSM 메뉴의 Instance Manager에서 인스턴스별 도메인 연결을 진행한다.
-현재 구현에서 패키지 센터의 **열기**는 `open.cgi`를 통해 기본 인스턴스의 활성 `app.ini`에 있는 `[server] ROOT_URL`로 이동한다. 예상과 다른 주소가 열리면 먼저 그 값을 확인한다. 인스턴스 관리는 DSM 메뉴의 **Instance Manager**에서 연다. 패키지 센터 버튼을 통한 이동은 변경 후 실기기 확인이 남아 있다.
+DSM 메뉴의 채널별 Manager에서 인스턴스별 도메인 연결을 진행한다.
+현재 구현에서 패키지 센터의 **열기**는 `open.cgi`를 통해 기본 인스턴스의 활성 `app.ini`에 있는 `[server] ROOT_URL`로 이동한다. 예상과 다른 주소가 열리면 먼저 그 값을 확인한다. 인스턴스 관리는 DSM 메뉴의 **Scripton Forgejo LTS Manager** 또는 **Scripton Forgejo Stable Manager**에서 연다. 패키지 센터 버튼을 통한 이동은 변경 후 실기기 확인이 남아 있다.
 
 ### 데이터 보관 또는 백업 후 제거하기
 

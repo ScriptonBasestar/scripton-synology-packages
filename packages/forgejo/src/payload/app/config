@@ -2,7 +2,7 @@
   ".url": {
     "com.scripton.packages.@PKG_ID@": {
       "title": "@DISPLAYNAME@",
-      "desc": "Forgejo",
+      "desc": "@DISPLAYNAME@",
       "icon": "images/@PKG_ID@-{0}.png",
       "type": "url",
       "url": "/webman/3rdparty/@PKG_ID@/open.cgi",
@@ -11,8 +11,8 @@
       "advanceGrantPrivilege": true
     },
     "com.scripton.packages.@PKG_ID@.manager": {
-      "title": "@DISPLAYNAME@ Instance Manager",
-      "desc": "Manage Forgejo instances",
+      "title": "@DISPLAYNAME@ Manager",
+      "desc": "Manage @DISPLAYNAME@ instances",
       "icon": "images/@PKG_ID@-{0}.png",
       "type": "url",
       "url": "/webman/3rdparty/@PKG_ID@/manager.html?v=@SPK_VERSION@",

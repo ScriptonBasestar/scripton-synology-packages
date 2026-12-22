@@ -10,7 +10,7 @@ GitHub Actions 워크플로 3개가 빌드 확인, 릴리스 발행, 업스트�
 
 ## 릴리스 규칙
 
-- 채널 하나 = 릴리스 하나. 태그는 `<패키지 ID>-v<SPK 버전>` (예: `scripton-forgejo-v15.0.14-6`, `scripton-forgejo-stable-v17.0.4-6`).
+- 채널 하나 = 릴리스 하나. 태그는 `<패키지 ID>-v<SPK 버전>` (예: `scripton-forgejo-lts-v15.0.14-8`, `scripton-forgejo-stable-v17.0.4-8`).
 - 이미 발행된 태그는 다시 빌드하지 않는다. **패키징만 바꿨다면 `revision`을 올려야** 새 릴리스가 나온다.
 - 릴리스 노트(`spkbuild release-notes`)에는 아키텍처 선택표, 실장비 미검증 아키텍처(`unverified_arches`), 업스트림 소스 링크, SPK SHA-256이 들어간다.
   - `release` 방식: 서명 검증된 업스트림 바이너리의 파일·해시·서명 키.

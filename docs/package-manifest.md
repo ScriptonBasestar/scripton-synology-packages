@@ -51,15 +51,15 @@ x86_64 = "forgejo-{version}-linux-amd64.xz"
 aarch64 = "forgejo-{version}-linux-arm64.xz"
 
 [channels.stable]                 # 채널 1개 = DSM 패키지 1개
-id = "scripton-forgejo"           # 저장소 전체에서 고유, 소문자·숫자·-
-displayname = "Forgejo"
+id = "scripton-forgejo-stable"           # 저장소 전체에서 고유, 소문자·숫자·-
+displayname = "Scripton Forgejo Stable"
 version = "17.0.2"                # 업스트림 버전
 revision = 1                      # 패키징 개정; SPK 버전 = <version>-<revision>
 track = "latest"                  # latest: 새 메이저를 이슈로 알림 | major: 메이저 라인 고정 (LTS)
 changelog = "..."
 admin_port = "http"               # 선택. ports 중 하나; DSM 바로가기 대상. 웹 UI가 없으면 생략
-ports = { http = 8630, ssh = 8631 } # 1024–65535, 저장소 전체에서 고유
-vars = {}                         # 채널별 추가 템플릿 변수 (대문자); PKG_ID·DISPLAYNAME 등은 기본 제공
+ports = { http = 8635, ssh = 8636 } # 1024–65535, 저장소 전체에서 고유
+vars = { CHANNEL_DIR = "stable" }                         # 채널별 추가 템플릿 변수 (대문자); PKG_ID·DISPLAYNAME 등은 기본 제공
 ```
 
 채널에 선택 항목 `package_version`을 지정하면 SPK 버전은 `<package_version>-<revision>`이다.

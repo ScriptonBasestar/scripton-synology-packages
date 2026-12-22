@@ -114,7 +114,7 @@
     "items": [
       {
         "type": "combobox",
-        "desc": "postgres-auto 권장 · Scripton PostgreSQL 0.1.0-5 이상에서 실행 중인 PostgreSQL 16 이상을 선택합니다. forgejo_@CHANNEL_DIR@ 전용 DB와 계정, 비밀번호가 자동 생성됩니다. postgres는 직접 연결, sqlite3는 내장 DB입니다. 재사용 시 기존 설정을 유지합니다.",
+        "desc": "postgres-auto 권장 · Scripton PostgreSQL 0.1.0-6 이상에서 실행 중인 PostgreSQL 16 이상을 선택합니다. forgejo_@CHANNEL_DIR@ 전용 DB와 계정, 비밀번호가 자동 생성됩니다. postgres는 직접 연결, sqlite3는 내장 DB입니다. 재사용 시 기존 설정을 유지합니다.",
         "subitems": [
           {
             "key": "wizard_db_type",
@@ -240,7 +240,7 @@
         ]
       },
       {
-        "desc": "설치 후 내부 네트워크의 NAS 주소와 선택한 HTTP 포트로 접속하세요. 외부 도메인은 DSM 메뉴의 @DISPLAYNAME@ Instance Manager에서 연결합니다."
+        "desc": "설치 후 내부 네트워크의 NAS 주소와 선택한 HTTP 포트로 접속하세요. 외부 도메인은 DSM 메뉴의 @DISPLAYNAME@ Manager에서 연결합니다."
       }
     ]
   }

@@ -230,10 +230,10 @@ def icon_paths(pkg: Package) -> dict[int, Path]:
     return icons
 
 
-def firewall_sc(ch: Channel) -> bytes:
+def firewall_sc(pkg: Package, ch: Channel) -> bytes:
     ports = ",".join(str(p) for p in ch.ports.values())
     title = f"{ch.displayname} ({', '.join(name.upper() for name in ch.ports)})"
-    if ch.id in ("scripton-forgejo", "scripton-forgejo-stable"):
+    if pkg.name == "forgejo":
         title += " - default ports"
     lines = [
         f"[{ch.id}]",
@@ -423,7 +423,7 @@ def _build_package_tgz(
     if ch.admin_port is not None and f"payload/{_DSM_UI_DIR}/config" not in rendered:
         payload.append((f"{_DSM_UI_DIR}/config", dsm_ui_config(pkg, ch), 0o644))
     if _port_config(rendered) is not None:
-        payload.append((_sc_path(ch), firewall_sc(ch), 0o644))
+        payload.append((_sc_path(ch), firewall_sc(pkg, ch), 0o644))
     for size, icon in icon_paths(pkg).items():
         payload.append((f"{_DSM_UI_DIR}/images/{ch.id}-{size}.png", icon, 0o644))
 

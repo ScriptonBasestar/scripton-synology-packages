@@ -114,7 +114,7 @@
     "items": [
       {
         "type": "combobox",
-        "desc": "Recommended: postgres-auto provisions forgejo_@CHANNEL_DIR@ and its password on a running PostgreSQL 16+ instance of Scripton PostgreSQL 0.1.0-5 or later. Choose postgres for manual setup or sqlite3 for embedded storage. Reuse keeps existing settings.",
+        "desc": "Recommended: postgres-auto provisions forgejo_@CHANNEL_DIR@ and its password on a running PostgreSQL 16+ instance of Scripton PostgreSQL 0.1.0-6 or later. Choose postgres for manual setup or sqlite3 for embedded storage. Reuse keeps existing settings.",
         "subitems": [
           {
             "key": "wizard_db_type",
@@ -240,7 +240,7 @@
         ]
       },
       {
-        "desc": "After installation connect to the NAS LAN address and chosen HTTP port. Configure public domains in @DISPLAYNAME@ Instance Manager from the DSM menu."
+        "desc": "After installation connect to the NAS LAN address and chosen HTTP port. Configure public domains in @DISPLAYNAME@ Manager from the DSM menu."
       }
     ]
   }

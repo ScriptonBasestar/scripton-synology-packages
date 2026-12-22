@@ -40,12 +40,12 @@ x86_64 = "forgejo-{version}-linux-amd64.xz"
 aarch64 = "forgejo-{version}-linux-arm64.xz"
 
 [channels.lts]
-id = "scripton-forgejo"
-displayname = "Scripton Forgejo"
+id = "scripton-forgejo-lts"
+displayname = "Scripton Forgejo LTS"
 version = "15.0.14"
-revision = 7
+revision = 8
 track = "major"
-changelog = "신규 설치에서 Scripton PostgreSQL 전용 DB와 계정을 자동 발급할 수 있습니다."
+changelog = "패키지 이름과 관리자 메뉴에 채널을 표시합니다. 자동 발급은 Scripton PostgreSQL 0.1.0-6 이상을 사용하세요."
 admin_port = "http"
 ports = { http = 8630, ssh = 8631 }
 vars = { CHANNEL_DIR = "lts" }
@@ -54,9 +54,9 @@ vars = { CHANNEL_DIR = "lts" }
 id = "scripton-forgejo-stable"
 displayname = "Scripton Forgejo Stable"
 version = "17.0.4"
-revision = 7
+revision = 8
 track = "latest"
-changelog = "신규 설치에서 Scripton PostgreSQL 전용 DB와 계정을 자동 발급할 수 있습니다."
+changelog = "패키지 이름과 관리자 메뉴에 채널을 표시합니다. 자동 발급은 Scripton PostgreSQL 0.1.0-6 이상을 사용하세요."
 admin_port = "http"
 ports = { http = 8635, ssh = 8636 }
 vars = { CHANNEL_DIR = "stable" }

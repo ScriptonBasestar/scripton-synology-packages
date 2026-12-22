@@ -9,7 +9,7 @@ PGDG(PostgreSQL 공식 Debian 저장소)의 bookworm 패키지와, 그 프로그
 | --- | --- | --- | --- | --- |
 | stable | `scripton-postgresql` | 15~19 (기본 19) | 기본 5433 (루프백) | `scripton-postgresql` |
 
-패키지 ID는 메이저 버전에 관계없이 `scripton-postgresql`이며 SPK 자체 버전은 0.1.0-5이다. 설치 마법사에서 PostgreSQL 15~19를 선택할 수 있고, 새 설치와 매니저에서 추가하는 인스턴스는 19의 최신 번들 마이너를 기본으로 추적한다. 각 인스턴스의 런타임 선택 기록은 필수다. 각 인스턴스는 선택한 버전의 서버·클라이언트와 라이브러리를 사용한다. SPK의 버전과 인스턴스의 실제 PostgreSQL 버전은 관리 화면에서 구분해 확인한다.
+패키지 ID는 메이저 버전에 관계없이 `scripton-postgresql`이며 SPK 자체 버전은 0.1.0-6이다. 설치 마법사에서 PostgreSQL 15~19를 선택할 수 있고, 새 설치와 매니저에서 추가하는 인스턴스는 19의 최신 번들 마이너를 기본으로 추적한다. 각 인스턴스의 런타임 선택 기록은 필수다. 각 인스턴스는 선택한 버전의 서버·클라이언트와 라이브러리를 사용한다. SPK의 버전과 인스턴스의 실제 PostgreSQL 버전은 관리 화면에서 구분해 확인한다.
 
 ## 런타임 구성
 
@@ -80,7 +80,7 @@ DSM 관리자 계정으로 로그인하고 패키지의 Manager를 연다. `prim
 
 PostgreSQL 16 이상에서 서비스 시작 시 패키지 소유의 비공개 `.issuer` 디렉터리에 관리 소켓과 인증 설정을 준비한다. 기존 `pg_hba.conf`와 `pg_ident.conf`는 그대로 포함한다. 패키지 계정만 peer 인증으로 postgres 관리 DB에 연결한다. 수동으로 인증 파일 위치나 소켓을 지정한 경우, 소켓 경로가 너무 긴 경우와 PostgreSQL 15에서는 수동 연결을 사용한다.
 
-로컬 발급 서비스와 Forgejo는 Linux 추상 Unix 소켓에서 양쪽 UID를 확인한다. 발급 대상은 DSM의 `scripton-forgejo`와 `scripton-forgejo-stable` 계정으로 제한한다. 같은 채널 내부는 하나의 OS 신뢰 경계다. 각 PostgreSQL 인스턴스 UUID와 채널 조합에 발급 한 건을 허용한다. `manager/issuance`에는 요청 해시와 발급 식별자를 기록하며 관리자 비밀번호는 저장하지 않는다. 다른 요청이 같은 DB를 인수하거나 비밀번호를 자동 재설정하지 않는다.
+로컬 발급 서비스와 Forgejo는 Linux 추상 Unix 소켓에서 양쪽 UID를 확인한다. 발급 대상은 DSM의 `scripton-forgejo-lts`와 `scripton-forgejo-stable` 계정으로 제한한다. 같은 채널 내부는 하나의 OS 신뢰 경계다. 각 PostgreSQL 인스턴스 UUID와 채널 조합에 발급 한 건을 허용한다. `manager/issuance`에는 요청 해시와 발급 식별자를 기록하며 관리자 비밀번호는 저장하지 않는다. 다른 요청이 같은 DB를 인수하거나 비밀번호를 자동 재설정하지 않는다.
 
 자동 발급과 패키지 재시작 후 복구는 DSM 실장비에서 아직 검증하지 않았다. 설치 방법은 [Forgejo 최초 설정](forgejo.md#최초-설정)을 참고한다.
 

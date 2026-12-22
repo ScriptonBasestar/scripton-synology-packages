@@ -21,7 +21,7 @@ import private_dir
 
 OWNER = "@PKG_ID@"
 ADDRESS = "\0scripton-postgresql.issuer.v1"
-CONSUMERS = {"scripton-forgejo": "forgejo_lts", "scripton-forgejo-stable": "forgejo_stable"}
+CONSUMERS = {"scripton-forgejo-lts": "forgejo_lts", "scripton-forgejo-stable": "forgejo_stable"}
 
 
 class Refused(Exception):

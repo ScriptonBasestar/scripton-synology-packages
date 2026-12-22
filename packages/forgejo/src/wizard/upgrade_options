@@ -19,7 +19,7 @@
         ]
       },
       {
-        "desc": "The update keeps existing access settings for all instances. Connect public domains in @DISPLAYNAME@ Instance Manager from the DSM menu."
+        "desc": "The update keeps existing access settings for all instances. Connect public domains in @DISPLAYNAME@ Manager from the DSM menu."
       }
     ]
   }

@@ -102,4 +102,4 @@ if __name__ == "__main__":
     try:
         main(sys.argv[1])
     except (KeyError, TypeError, ValueError, OSError):
-        sys.exit("Check PostgreSQL 0.1.0-5+, local issuer and share permissions")
+        sys.exit("Check PostgreSQL 0.1.0-6+, local issuer and share permissions")

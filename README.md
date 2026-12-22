@@ -8,7 +8,7 @@ Synology DSM 7용 패키지(`.spk`)를 만들어 DSM 패키지 센터로 공급�
 
 | 패키지 ID | 표시 이름 | 업스트림 버전 | 채널 | 포트 | 아키텍처 |
 | --- | --- | --- | --- | --- | --- |
-| `scripton-forgejo` | Scripton Forgejo | 15.0.14 | LTS | HTTP 8630, SSH 8631 | x86_64, aarch64 |
+| `scripton-forgejo-lts` | Scripton Forgejo LTS | 15.0.14 | LTS | HTTP 8630, SSH 8631 | x86_64, aarch64 |
 | `scripton-forgejo-stable` | Scripton Forgejo Stable | 17.0.4 | stable | HTTP 8635, SSH 8636 | x86_64, aarch64 |
 | `scripton-postgresql` | PostgreSQL | 15~19 (기본 19) | stable | 기본 5433 (NAS 내부 접속만) | x86_64, aarch64 |
 
