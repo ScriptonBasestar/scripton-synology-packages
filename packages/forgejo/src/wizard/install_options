@@ -116,7 +116,7 @@
     "items": [
       {
         "type": "combobox",
-        "desc": "For a new installation choose sqlite3 or postgres. For postgres, first install and start scripton-postgresql-18 and create a new, empty database and dedicated user. Reusing an installation ignores these fields.",
+        "desc": "For a new installation choose sqlite3 or postgres. For postgres, first install and start scripton-postgresql and create a new, empty database and dedicated user. Reusing an installation ignores these fields.",
         "subitems": [
           {
             "key": "wizard_db_type",

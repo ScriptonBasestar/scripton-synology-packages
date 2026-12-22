@@ -10,7 +10,7 @@ Synology DSM 7용 패키지(`.spk`)를 만들어 DSM 패키지 센터로 공급�
 | --- | --- | --- | --- | --- | --- |
 | `scripton-forgejo` | Forgejo | 17.0.2 | stable | HTTP 8630, SSH 8631 | x86_64, aarch64 |
 | `scripton-forgejo-lts` | Forgejo LTS | 15.0.12 | LTS | HTTP 8635, SSH 8636 | x86_64, aarch64 |
-| `scripton-postgresql-18` | PostgreSQL | 15~19 (기본 19) | pg18 | 기본 5433 (NAS 내부 접속만) | x86_64, aarch64 |
+| `scripton-postgresql` | PostgreSQL | 15~19 (기본 19) | stable | 기본 5433 (NAS 내부 접속만) | x86_64, aarch64 |
 
 - 최소 DSM: 7.2 (`7.2-64570`)
 - Forgejo의 의존 패키지: Synology **Git Server** (패키지 센터에서 자동 설치)

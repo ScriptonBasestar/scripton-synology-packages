@@ -33,7 +33,7 @@ GitHub Actions 워크플로 3개가 빌드 확인, 릴리스 발행, 업스트�
 | 같은 버전에서 동봉 `.deb`가 바뀜 (`apt` 방식: 라이브러리, Debian revision) | PR (`revision` + 1) | PR (`revision` + 1) |
 | 더 높은 메이저 (예: 18.0.0) | 이슈 1회 (자동 반영 안 함) | 무시 |
 
-PostgreSQL 통합 SPK의 `pg18` 채널 버전은 루트 런타임 18을 따른다. 기존 클러스터 호환용 `PG_MAJOR`와 신규 생성용 `PG_NEW_MAJOR`(19)를 구분한다. 새 메이저를 번들에 추가해도 신규 기본값은 자동으로 바뀌지 않는다. 업데이트 도구는 이미 동봉한 각 메이저의 새 마이너를 서명된 색인에서 확인하고, 기존 고정 버전을 보존하면서 카탈로그에 추가한다. 정확한 동봉 목록은 [PostgreSQL 매니페스트](../packages/postgresql/package.toml)의 `runtime_versions`에 있다.
+PostgreSQL 통합 SPK의 `stable` 채널의 `version`은 루트 런타임 18을 선택한다. DSM 버전과 태그에는 `package_version`과 `revision`을 사용한다. 기존 클러스터 호환용 `PG_MAJOR`와 신규 생성용 `PG_NEW_MAJOR`(19)를 구분한다. 새 메이저를 번들에 추가해도 신규 기본값은 자동으로 바뀌지 않는다. 업데이트 도구는 이미 동봉한 각 메이저의 새 마이너를 서명된 색인에서 확인하고, 기존 고정 버전을 보존하면서 카탈로그에 추가한다. 정확한 동봉 목록은 [PostgreSQL 매니페스트](../packages/postgresql/package.toml)의 `runtime_versions`에 있다.
 
 NAS에서는 인스턴스별 정책이 적용된다. 최신 추적 인스턴스는 패키지가 제공하는 같은 메이저의 최신 마이너로 시작하고, 고정 인스턴스는 지정한 버전으로 시작한다. 예를 들어 19가 포함된 SPK를 설치해도 16 인스턴스는 16 계열을 유지한다. 16에서 19로 옮길 때는 관리자가 이관을 시작하고 검증 후 전환을 승인한다. [운영 가이드](postgresql.md#업그레이드)
 
@@ -48,7 +48,7 @@ PGDG 상태를 직접 확인한다. 어느 아키텍처에서든 현재 버전�
 PR은 `bot/upstream-update` 브랜치 하나로 모인다. 열린 PR이 있으면 갱신하고, 없으면 새로 만든다.
 봇은 PR을 열기 전에 다음을 끝낸다.
 
-1. `spkbuild update --apply` — 새 릴리스는 채널 `version` 변경, `revision = 1`, `changelog`의 버전 갱신.
+1. `spkbuild update --apply` — 새 릴리스는 채널 `version` 변경, 독립 `package_version`이 있으면 `revision` 증가, 없으면 `revision = 1`, `changelog`의 버전 갱신.
    동봉 패키지만 바뀌면 `revision` + 1, `changelog`에 바뀐 패키지 이름
 2. `spkbuild lock` — 새 산출물을 내려받아 고정 키로 검증 ([package-manifest.md](package-manifest.md#검증과-upstreamlockjson-schema-2)).
    동봉 패키지가 바뀐 패키지는 먼저 `lock <name> --refresh`로 다시 고른다

@@ -291,12 +291,13 @@ def _edit_channel(
 
 
 def apply_version(pkg: Package, channel: str, version: str) -> Package:
-    """Set a channel's upstream version, reset its revision and refresh the changelog."""
+    """Advance the upstream version without resetting an independent SPK release line."""
     ch = pkg.channels[channel]
     changelog = ch.changelog.replace(ch.version, version)
     if changelog == ch.changelog:
         changelog = f"{pkg.name} {version}."
-    return _edit_channel(pkg, ch, version, 1, changelog)
+    revision = ch.revision + 1 if ch.package_version else 1
+    return _edit_channel(pkg, ch, version, revision, changelog)
 
 
 def apply_revision(pkg: Package, channel: str, drift: tuple[Drift, ...]) -> Package:

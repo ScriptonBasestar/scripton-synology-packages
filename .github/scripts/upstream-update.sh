@@ -43,7 +43,7 @@ while IFS= read -r row; do
 이 라인의 이후 릴리스로는 이슈를 다시 열지 않습니다.
 
 메이저 버전은 자동으로 반영하지 않습니다. 업스트림 릴리스 노트에서 호환성·마이그레이션을 확인한 뒤
-\`packages/$pkg/package.toml\`의 \`version\`을 올리고 \`revision = 1\`로 되돌린 다음 \`make lock PKG=$pkg\`을 실행하세요.
+\`packages/$pkg/package.toml\`의 업스트림 버전을 변경하세요. 독립 패키지 버전을 쓰면 개정 번호를 올리고, 그 외에는 개정 번호를 1로 되돌리세요. 이후 \`make lock PKG=$pkg\`을 실행하세요.
 
 감지한 실행: $run_url
 EOF

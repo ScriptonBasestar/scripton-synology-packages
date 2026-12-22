@@ -33,7 +33,7 @@
       },
       {
         "type": "textfield",
-        "desc": "Dedicated shared folder for server data and logs. DSM creates it on the installation volume if needed. To reuse an installation, enter its original shared folder name (for example, scripton-postgresql-18).",
+        "desc": "Dedicated shared folder for server data and logs. DSM creates it on the installation volume if needed. To reuse an installation, enter its original shared folder name (for example, scripton-postgresql).",
         "subitems": [
           {
             "key": "wizard_share_name",

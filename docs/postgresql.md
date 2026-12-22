@@ -7,13 +7,13 @@ PGDG(PostgreSQL 공식 Debian 저장소)의 bookworm 패키지와, 그 프로그
 
 | 채널 | 패키지 ID | 동봉 메이저 | 포트 | 기본 공유 폴더 |
 | --- | --- | --- | --- | --- |
-| pg18 | `scripton-postgresql-18` | 15~19 (기본 19) | 기본 5433 (루프백) | `scripton-postgresql` |
+| stable | `scripton-postgresql` | 15~19 (기본 19) | 기본 5433 (루프백) | `scripton-postgresql` |
 
-패키지 ID는 기존 18 설치와의 호환을 위해 유지한다. 설치 마법사에서 PostgreSQL 15~19를 선택할 수 있고, 새 설치와 매니저에서 추가하는 인스턴스는 19의 최신 번들 마이너를 기본으로 추적한다. 기존 클러스터의 선택과 고정 버전은 유지하며, 선택 기록이 없는 구형 18 클러스터는 루트 런타임 18을 사용한다. 각 인스턴스는 선택한 버전의 서버·클라이언트와 라이브러리를 사용한다. SPK의 버전과 인스턴스의 실제 PostgreSQL 버전은 관리 화면에서 구분해 확인한다.
+패키지 ID는 메이저 버전에 관계없이 `scripton-postgresql`이며 첫 검증판의 SPK 자체 버전은 0.1.0-1이다. 설치 마법사에서 PostgreSQL 15~19를 선택할 수 있고, 새 설치와 매니저에서 추가하는 인스턴스는 19의 최신 번들 마이너를 기본으로 추적한다. 기존 클러스터의 선택과 고정 버전은 유지하며, 선택 기록이 없는 구형 18 클러스터는 루트 런타임 18을 사용한다. 각 인스턴스는 선택한 버전의 서버·클라이언트와 라이브러리를 사용한다. SPK의 버전과 인스턴스의 실제 PostgreSQL 버전은 관리 화면에서 구분해 확인한다.
 
 ## 런타임 구성
 
-- 실행 사용자: 패키지 전용 사용자 `scripton-postgresql-18` (root 아님)
+- 실행 사용자: 패키지 전용 사용자 `scripton-postgresql` (root 아님)
 - 접속: TCP `127.0.0.1`·`::1`의 인스턴스별 포트(기본 5433). **Unix 소켓은 만들지 않으므로 `-h 127.0.0.1`을 항상 지정한다.**
   DSM이 자체 PostgreSQL에 5432와 기본 소켓을 쓰기 때문이다.
 - DSM 관리자용 바로가기에서 인스턴스를 관리한다. TCP 포트는 NAS 내부에서만 사용한다. LAN이나 인터넷에서 접속하는 구성은 지원하지 않는다.
@@ -30,7 +30,7 @@ CLI는 기존 자동화 호환을 위해 지정이 없으면 루트 런타임 18
 PATH에 있는 `psql`은 DSM의 것이므로 전체 경로를 쓴다.
 
 ```sh
-PG=/var/packages/scripton-postgresql-18/target/bin/pg
+PG=/var/packages/scripton-postgresql/target/bin/pg
 export SCRIPTON_PG_VERSION=19.0
 $PG psql -h 127.0.0.1 -p 5433 -U postgres
 ```
@@ -48,7 +48,7 @@ NAS에 SSH로 접속한 계정에서 실행하는 것을 전제로 한다(실행
     log/postgresql-<요일>.log   요일별 로그, 일주일 뒤 덮어씀
 ```
 
-`/var/packages/scripton-postgresql-18/var/postgresql-console.log`에는 서버 시작 단계의 출력이 쌓인다(패키지 센터 "로그" 버튼).
+`/var/packages/scripton-postgresql/var/postgresql-console.log`에는 서버 시작 단계의 출력이 쌓인다(패키지 센터 "로그" 버튼).
 
 설정을 바꾸려면 `data/conf.d/10-local.conf`처럼 뒤 순서의 파일을 추가하고 패키지를 재시작한다.
 `ALTER SYSTEM`으로 쓴 값(`postgresql.auto.conf`)은 이 파일들보다 우선한다.
@@ -59,7 +59,7 @@ NAS에 SSH로 접속한 계정에서 실행하는 것을 전제로 한다(실행
 
 새 설치에서 공유 폴더가 연결되기 전에 실패한 경우에는 해당 설치의 상태 기록과 실행 중인 PostgreSQL 프로세스 유무를 확인한 뒤 패키지 제거를 허용한다. 이전 버전의 실패처럼 상태 기록이 없거나 폴더 연결 상태가 불명확한 경우에는 자동으로 판단하지 않는다.
 
-DSM 빌드 72806 이상에서는 **기본 공유 폴더 사용**, **기존 공유 폴더 선택**, **새 공유 폴더 만들기** 중 하나를 고른다. 기본 이름은 `scripton-postgresql`이다. 기존 폴더를 선택한 뒤에는 서버 데이터 재사용 여부를 별도로 지정한다. 다른 볼륨을 사용하려면 제어판에서 공유 폴더를 만든 뒤 선택한다. 이전 빌드에서는 기본 이름이 채워진 목록에서 기존 폴더를 선택하거나 새 이름을 입력한다. 새 클러스터의 기본 포트는 5433이며, 다른 NAS 서비스와 겹치면 빈 포트를 선택한다. 새 설치에는 `postgres` 비밀번호가 필요하다. 설치 후 **PostgreSQL Manager → primary → 계정 및 데이터베이스 관리 → 앱 로그인과 소유 DB 생성**에서 Forgejo 같은 앱의 계정과 DB를 만든다. 이전 설치의 데이터를 사용하려면 마법사에 원래 공유 폴더 이름(예: `scripton-postgresql-18`)을 입력한다.
+DSM 빌드 72806 이상에서는 **기본 공유 폴더 사용**, **기존 공유 폴더 선택**, **새 공유 폴더 만들기** 중 하나를 고른다. 기본 이름은 `scripton-postgresql`이다. 기존 폴더를 선택한 뒤에는 서버 데이터 재사용 여부를 별도로 지정한다. 다른 볼륨을 사용하려면 제어판에서 공유 폴더를 만든 뒤 선택한다. 이전 빌드에서는 기본 이름이 채워진 목록에서 기존 폴더를 선택하거나 새 이름을 입력한다. 새 클러스터의 기본 포트는 5433이며, 다른 NAS 서비스와 겹치면 빈 포트를 선택한다. 새 설치에는 `postgres` 비밀번호가 필요하다. 설치 후 **PostgreSQL Manager → primary → 계정 및 데이터베이스 관리 → 앱 로그인과 소유 DB 생성**에서 Forgejo 같은 앱의 계정과 DB를 만든다. 이전 설치의 데이터를 사용하려면 마법사에 원래 공유 폴더 이름(예: `scripton-postgresql`)을 입력한다.
 
 같은 PostgreSQL 메이저의 기존 클러스터를 재사용하면 기존 포트와 계정, 설정이 유지된다. 다른 메이저이거나 불완전한 데이터 디렉터리는 설치 오류로 표시된다. 초기화가 실패하면 임시 디렉터리를 보존한다. 18.7-5부터 오류 창에 표시된 `initdb.log`에서 처음 발생한 오류를 확인한다. 제거 마법사에서 보존될 공유 폴더와 등록된 인스턴스를 확인한다. 활성 이관이 있으면 해당 인스턴스의 Manager에서 완료하거나 복구한 뒤 제거한다. 패키지를 제거해도 공유 폴더는 남는다.
 
@@ -77,7 +77,7 @@ DSM 관리자 계정으로 로그인하고 패키지의 Manager를 연다. `prim
 기본 포트 5433을 쓰는 로컬 패키지용이다. 이름은 영문 소문자로 시작하고 소문자·숫자·밑줄만 사용한다(최대 63자).
 
 ```sh
-SCRIPTON_PG_VERSION=19.0 /var/packages/scripton-postgresql-18/target/bin/pg create-app forgejo_lts
+SCRIPTON_PG_VERSION=19.0 /var/packages/scripton-postgresql/target/bin/pg create-app forgejo_lts
 ```
 
 먼저 `postgres` 비밀번호를 입력하고 앱 비밀번호를 두 번 입력한다. 성공하면 Forgejo 마법사의 DB와 사용자에

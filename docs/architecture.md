@@ -18,7 +18,7 @@
 | 재현성 | USTAR, uid/gid 0, 고정 mtime(`SOURCE_DATE_EPOCH` 또는 HEAD 커밋 시각), gzip 헤더 고정 | 같은 커밋 → 같은 SPK 바이트. 저장소 피드에 올린 파일을 누구나 재검증할 수 있다. |
 | 권한 | DSM 7 `run-as: package` (root 없음) | DSM 7은 서드파티 root 실행을 사실상 막는다. 1024 이상 포트를 쓴다(Git SSH는 Forgejo 내장 SSH 서버). |
 | 데이터 위치 | 마법사로 고른 **공유 폴더**에 전부(설정·DB·파일·애플리케이션 로그) | DSM은 제거 시 `var/`를 지운다. 공유 폴더는 남으므로 재설치와 볼륨 이전이 단순해진다. `var/`에는 pid와 콘솔 로그만 둔다. 실행 중인 DB의 파일 복사는 일관되지 않으므로 백업 방법은 패키지 문서를 따른다. |
-| 채널 | 채널마다 **별도 패키지 ID** (`scripton-forgejo`, `scripton-forgejo-lts`, `scripton-postgresql-18`) | DSM 패키지 센터에는 채널 개념이 없다. ID를 나누면 동시에 설치할 수 있고, Forgejo 채널 전환은 사용자가 선택한다. PostgreSQL은 기존 패키지 ID를 유지하며 인스턴스 단위로 메이저 버전을 선택하고 이관한다. |
+| 채널 | 채널마다 **별도 패키지 ID** (`scripton-forgejo`, `scripton-forgejo-lts`, `scripton-postgresql`) | DSM 패키지 센터에는 채널 개념이 없다. ID를 나누면 동시에 설치할 수 있고, Forgejo 채널 전환은 사용자가 선택한다. PostgreSQL은 메이저와 독립적인 패키지 ID와 버전을 사용하며 인스턴스 단위로 메이저 버전을 선택하고 이관한다. |
 | 포트 | 패키지·채널마다 고유, `validate`가 저장소 전체 중복 검사 | 모든 패키지를 한 NAS에 같이 깔 수 있어야 한다. SynoCommunity forgejo(8620), DSM 자체 PostgreSQL(5432)과 겹치지 않는다. |
 
 ## 디렉터리

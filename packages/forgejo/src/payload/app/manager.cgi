@@ -293,8 +293,8 @@ def run_control(args, environment=None, pass_fds=()):
             "cannot create administrator": "DB 마이그레이션 후 관리자 계정 생성에 실패했습니다.",
             "cannot install domain connection settings": "도메인 설정을 저장하지 못했습니다.",
             "PostgreSQL database is not empty": "빈 PostgreSQL 데이터베이스가 필요합니다.",
-            "install scripton-postgresql-18 before selecting PostgreSQL": (
-                "PostgreSQL 18 패키지를 먼저 설치하세요."
+            "install scripton-postgresql before selecting PostgreSQL": (
+                "PostgreSQL 패키지(scripton-postgresql)를 먼저 설치하세요."
             ),
             "PostgreSQL password is required": "PostgreSQL 비밀번호를 입력하세요.",
             "PostgreSQL port must be between": "PostgreSQL 포트는 1에서 65535 사이여야 합니다.",

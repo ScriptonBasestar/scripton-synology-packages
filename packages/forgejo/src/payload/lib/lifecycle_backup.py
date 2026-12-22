@@ -19,7 +19,7 @@ import tempfile
 import time
 from pathlib import Path
 
-PG = "/var/packages/scripton-postgresql-18/target/bin/pg"
+PG = "/var/packages/scripton-postgresql/target/bin/pg"
 OWNED_ROOTS = {
     "custom",
     "data",

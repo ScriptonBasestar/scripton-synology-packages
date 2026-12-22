@@ -72,10 +72,11 @@ class Channel:
     admin_port: str | None  # None: no web UI, so no DSM shortcut
     ports: dict[str, int]
     vars: dict[str, str]
+    package_version: str | None = None
 
     @property
     def spk_version(self) -> str:
-        return f"{self.version}-{self.revision}"
+        return f"{self.package_version or self.version}-{self.revision}"
 
     @property
     def release_tag(self) -> str:
@@ -211,6 +212,9 @@ def _parse_channel(name: str, t: Table) -> Channel:
         id=t.get_str("id", _ID_RE),
         displayname=_info_safe(t.get_str("displayname"), f"{t.ctx}.displayname"),
         version=t.get_str("version", _VERSION_RE),
+        package_version=t.get_str("package_version", _VERSION_RE)
+        if t.has("package_version")
+        else None,
         revision=revision,
         track=track,
         changelog=_info_safe(t.get_str("changelog"), f"{t.ctx}.changelog"),

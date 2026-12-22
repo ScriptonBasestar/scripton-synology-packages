@@ -62,7 +62,10 @@ ports = { http = 8630, ssh = 8631 } # 1024–65535, 저장소 전체에서 고�
 vars = {}                         # 채널별 추가 템플릿 변수 (대문자); PKG_ID·DISPLAYNAME 등은 기본 제공
 ```
 
-업스트림 버전을 바꾸면 `revision`을 1로 되돌리고 `make lock PKG=<name>`을 실행한다.
+채널에 선택 항목 `package_version`을 지정하면 SPK 버전은 `<package_version>-<revision>`이다.
+예를 들어 PostgreSQL은 루트 런타임 `version = "18.7"`과 별도로 `package_version = "0.1.0"`을 사용한다.
+업스트림만 변경할 때 독립 버전 채널은 `revision`을 올리고, 그 외 채널은 1로 되돌린다.
+잠금 파일 갱신은 `make lock PKG=<name>`으로 한다.
 같은 메이저 안의 새 릴리스는 `upstream-update` 워크플로가 이 작업을 PR로 대신 올린다([release.md](release.md)).
 패키징만 바꾸면(스크립트, 설정) `revision`을 올린다. DSM은 버전 문자열이 커져야 업그레이드로 인식한다.
 

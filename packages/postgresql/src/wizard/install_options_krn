@@ -33,7 +33,7 @@
       },
       {
         "type": "textfield",
-        "desc": "서버 데이터와 로그를 저장할 전용 공유 폴더입니다. 없으면 설치 볼륨에 생성합니다. 이전 설치를 재사용하려면 기존 공유 폴더 이름(예: scripton-postgresql-18)을 입력하세요.",
+        "desc": "서버 데이터와 로그를 저장할 전용 공유 폴더입니다. 없으면 설치 볼륨에 생성합니다. 이전 설치를 재사용하려면 기존 공유 폴더 이름(예: scripton-postgresql)을 입력하세요.",
         "subitems": [
           {
             "key": "wizard_share_name",
