@@ -124,7 +124,7 @@
         "desc": "The server accepts connections from this NAS only. Existing clusters retain their configured port."
       },
       {
-        "desc": "After installation, open PostgreSQL Manager, expand account and database management under primary, and create the application login and its database."
+        "desc": "After installation, open @DISPLAYNAME@ Manager, expand account and database management under primary, and create the application login and its database."
       }
     ]
   }
