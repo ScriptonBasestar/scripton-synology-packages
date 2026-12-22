@@ -41,22 +41,22 @@ aarch64 = "forgejo-{version}-linux-arm64.xz"
 
 [channels.stable]
 id = "scripton-forgejo"
-displayname = "Forgejo"
+displayname = "Scripton Forgejo"
 version = "17.0.4"
-revision = 4
+revision = 5
 track = "latest"
-changelog = "통합 PostgreSQL 패키지(scripton-postgresql)를 설치와 백업에 사용합니다."
+changelog = "DSM 패키지 센터와 메인 메뉴에 Scripton Forgejo 이름을 표시합니다. 패키지 ID와 데이터 경로는 유지합니다."
 admin_port = "http"
 ports = { http = 8630, ssh = 8631 }
 vars = {}
 
 [channels.lts]
 id = "scripton-forgejo-lts"
-displayname = "Forgejo LTS"
+displayname = "Scripton Forgejo LTS"
 version = "15.0.14"
-revision = 4
+revision = 5
 track = "major"
-changelog = "통합 PostgreSQL 패키지(scripton-postgresql)를 설치와 백업에 사용합니다."
+changelog = "DSM 패키지 센터와 메인 메뉴에 Scripton Forgejo LTS 이름을 표시합니다. 패키지 ID와 데이터 경로는 유지합니다."
 admin_port = "http"
 ports = { http = 8635, ssh = 8636 }
 vars = {}
