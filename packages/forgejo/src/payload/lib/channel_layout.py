@@ -78,8 +78,13 @@ if __name__ == "__main__":
                 raise ValueError("invalid shared folder name")
             matches = [v / name for v in Path("/").glob("volume[0-9]*")
                        if re.fullmatch(r"volume[0-9]+", v.name) and (v / name).is_dir()]
-            if len(matches) != 1 or matches[0].is_symlink():
-                raise ValueError("prepare the dedicated DSM shared folder before installation")
+            if not matches:
+                raise ValueError(f"DSM에서 공유 폴더 {name} 및 하위 폴더 {name}/{CHANNEL}을 만들고 "
+                                 "설치 화면에서 공유 폴더 이름과 접근 권한을 확인하세요")
+            if len(matches) != 1:
+                raise ValueError(f"여러 볼륨에 {name} 폴더가 있습니다. 고유한 공유 폴더를 선택하세요")
+            if matches[0].is_symlink():
+                raise ValueError(f"{name}은 심볼릭 링크입니다. 실제 DSM 공유 폴더를 선택하세요")
             print(check_share(matches[0]))
         elif sys.argv[1:] == ["prepare"]:
             print(channel_root(prepare=True))

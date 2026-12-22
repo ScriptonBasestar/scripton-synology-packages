@@ -4,8 +4,8 @@
 
 | DSM 표시 이름 | 패키지 ID | SPK 버전 | HTTP | SSH | 기본 공유 폴더 |
 | --- | --- | --- | --- | --- | --- |
-| Scripton Forgejo LTS | `scripton-forgejo-lts` | 15.0.14-8 | 8630 | 8631 | `scripton-forgejo` |
-| Scripton Forgejo Stable | `scripton-forgejo-stable` | 17.0.4-8 | 8635 | 8636 | `scripton-forgejo` |
+| Scripton Forgejo LTS | `scripton-forgejo-lts` | 15.0.14-9 | 8630 | 8631 | `scripton-forgejo` |
+| Scripton Forgejo Stable | `scripton-forgejo-stable` | 17.0.4-9 | 8635 | 8636 | `scripton-forgejo` |
 
 신규 설치의 권장 채널은 LTS다. 패키지 ID와 파일명에는 두 채널 모두 채널명을 명시한다. 공유 폴더 이름은 두 채널이 공통으로 사용한다.
 
@@ -123,6 +123,11 @@ Forgejo 웹 설치 화면은 **열지 않는다**. `INSTALL_LOCK = false`인 채
 자동 발급 시 각 채널의 `instances/primary/.pg-<PostgreSQL UUID>.secret`에 비밀번호를 보관하고 `PASSWD_URI`로 참조한다. 이 파일은 백업에도 포함되므로 공유 폴더와 백업의 접근 권한을 제한한다. 요청 도중 통신이 끊기고 이 파일만 남았다면 같은 인스턴스로 다시 시도한다. 이미 마이그레이션한 DB, 불완전한 역할 또는 다른 설치의 발급 기록이 있으면 기존 설정과 DB를 먼저 확인한다. 제거해도 PostgreSQL의 DB와 역할은 유지된다.
 
 Stable과 LTS는 각각 별도의 DB를 사용한다. 준비 절차와 연결 조건은 [PostgreSQL 문서](postgresql.md)를 참고한다.
+신규 설치의 관리자 이름은 기본값 `siteadmin`을 변경할 수 있다. Forgejo 계정 생성에는 이메일이 필요하다.
+DSM 7.2.2 이상(빌드 72806 이상)에서는 관리자 입력 직전에 브라우저가 임시 비밀번호 24자를 생성한다.
+사용하려면 복사해 안전하게 보관하고 다음 화면의 임시 비밀번호 칸에 붙여넣는다. 자동 복사가 차단되면 표시 후 직접 복사한다.
+직접 정한 비밀번호도 사용할 수 있다. 기존 설치를 재사용하면 관리자 입력값은 적용되지 않는다.
+
 신규 관리자는 첫 로그인에서 비밀번호를 바꾼다. 생성과 재설정 시 Forgejo CLI 인자에 임시 비밀번호가 잠시 노출되므로 다른 곳에 쓰지 않은 임의의 값을 입력하고 외부 공개 전에 교체한다.
 추가 인스턴스 생성은 백그라운드에서 진행된다. 화면을 닫았다면 매니저를 다시 열어 결과를 확인한다. 진행 중에는 중복 제출하지 않는다.
 추가 인스턴스 생성이 실패하면 관리자 화면에서 원인과 작업 폴더 처리 결과를 확인한다.

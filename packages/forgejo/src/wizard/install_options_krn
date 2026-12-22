@@ -197,10 +197,11 @@
     "items": [
       {
         "type": "textfield",
-        "desc": "관리자 이름으로 siteadmin이나 본인의 사용자 이름을 입력하세요. admin은 Forgejo 예약어이며 대소문자를 바꿔도 사용할 수 없습니다. 입력한 계정에 관리자 권한이 부여됩니다. 기존 설치를 재사용할 때는 비워 두세요.",
+        "desc": "새 설치에는 이메일과 임시 비밀번호가 필요합니다. 기본 이름 siteadmin을 변경할 수 있습니다. admin은 예약어입니다. 기존 설치를 재사용하면 관리자 입력값은 무시됩니다.",
         "subitems": [
           {
             "key": "wizard_admin_username",
+            "defaultValue": "siteadmin",
             "desc": "사용자 이름",
             "validator": {
               "allowBlank": true,

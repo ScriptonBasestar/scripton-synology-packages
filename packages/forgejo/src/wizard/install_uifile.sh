@@ -84,5 +84,14 @@ if builds and int(builds[-1]) >= 72806:
     options = {"key": "wizard_default_backup", "initial": "@data/backups", "korean": ko}
     pages.insert(1, {"custom_render_fn": source.replace("__BACKUP_OPTIONS__", json.dumps(options)),
                      "custom_render_name": "forgejo_backup_browser"})
+    admin_page = next(index for index, page in enumerate(pages)
+                      if any(field.get("key") == "wizard_admin_password"
+                             for item in page.get("items", [])
+                             for field in item.get("subitems", [])))
+    generator = (Path(sys.argv[1]) / "install_password.js").read_text(encoding="utf-8")
+    pages.insert(admin_page, {
+        "custom_render_fn": generator.replace("__PASSWORD_KOREAN__", json.dumps(ko)),
+        "custom_render_name": "forgejo_install_password"
+    })
 print(json.dumps(pages, ensure_ascii=True))
 PY

@@ -197,10 +197,11 @@
     "items": [
       {
         "type": "textfield",
-        "desc": "Enter siteadmin or your own username. Forgejo reserves admin regardless of capitalization. The account you enter receives administrator privileges. Leave these fields blank when reusing an existing installation.",
+        "desc": "New installations require an email and temporary password. You can change the default username siteadmin. Forgejo reserves admin. Reusing an installation ignores these fields.",
         "subitems": [
           {
             "key": "wizard_admin_username",
+            "defaultValue": "siteadmin",
             "desc": "Username",
             "validator": {
               "allowBlank": true,
