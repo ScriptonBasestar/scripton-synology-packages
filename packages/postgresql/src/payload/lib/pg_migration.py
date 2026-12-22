@@ -221,10 +221,18 @@ def record_start(work, version):
 
 def start_server(version, data, log, options=None):
     args = ["start", "-D", data, "-l", log, "-w", "-t", "90"]
+    service = options is None
+    if service:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import pg_issuer
+        try:
+            options = pg_issuer.options(data, version)
+        except pg_issuer.Refused as error:
+            raise MigrationError(str(error)) from error
     if options:
         args.extend(["-o", options])
     command(version, "pg_ctl", args, timeout=110)
-    if options is None:
+    if service:
         record_start(data.parent.parent, version)
 
 

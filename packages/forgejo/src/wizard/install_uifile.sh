@@ -19,6 +19,9 @@ shares_api = {"api": "SYNO.FileStation.List", "method": "list_share", "version":
 for page in pages:
     for item in page["items"]:
         for field in item.get("subitems", []):
+            if (field.get("key") == "wizard_db_type"
+                    and Path("/var/packages/scripton-postgresql/target/lib/pg_issuer.py").is_file()):
+                field["defaultValue"] = "postgres-auto"
             if field.get("key") in ("wizard_share_name", "wizard_default_backup"):
                 field.pop("store", None)
                 field["api_store"] = shares_api

@@ -102,7 +102,7 @@ def write_archive(work, folder, basename):
             with tarfile.open(fileobj=stream, mode="w:gz", compresslevel=1) as output:
                 output.add(data, arcname=version.split(".")[0] + "/data", filter=local_file)
                 for name in (".runtime", ".registered", ".disabled", ".last-start.json",
-                             "manager/monitor.json"):
+                             "manager/monitor.json", "manager/issuance"):
                     if os.path.lexists(work / name):
                         output.add(work / name, arcname=name, filter=local_file)
             stream.flush()

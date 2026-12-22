@@ -174,9 +174,9 @@ id = "scripton-postgresql"
 displayname = "Scripton PostgreSQL"
 version = "18.7"
 package_version = "0.1.0"
-revision = 4
+revision = 5
 # version selects the root runtime. package_version controls the DSM release line.
 track = "major"
-changelog = "앱 DB 접근 권한을 제한하고 UUID별 백업과 설치·이관 중단 복구를 지원합니다. 신규 구조 전용입니다."
+changelog = "PostgreSQL 16 이상에서 Scripton Forgejo 설치용 로컬 DB 자동 발급을 지원합니다."
 ports = { postgres = 5433 }
 vars = { PG_NEW_MAJOR = "19" }

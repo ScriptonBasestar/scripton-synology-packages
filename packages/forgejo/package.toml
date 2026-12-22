@@ -43,9 +43,9 @@ aarch64 = "forgejo-{version}-linux-arm64.xz"
 id = "scripton-forgejo"
 displayname = "Scripton Forgejo"
 version = "15.0.14"
-revision = 6
+revision = 7
 track = "major"
-changelog = "기본 LTS 채널입니다. 공유 폴더의 lts/ 아래에 인스턴스와 백업을 분리합니다. 기존 루트 설치와 직접 호환되지 않습니다."
+changelog = "신규 설치에서 Scripton PostgreSQL 전용 DB와 계정을 자동 발급할 수 있습니다."
 admin_port = "http"
 ports = { http = 8630, ssh = 8631 }
 vars = { CHANNEL_DIR = "lts" }
@@ -54,9 +54,9 @@ vars = { CHANNEL_DIR = "lts" }
 id = "scripton-forgejo-stable"
 displayname = "Scripton Forgejo Stable"
 version = "17.0.4"
-revision = 6
+revision = 7
 track = "latest"
-changelog = "Stable 채널입니다. 공유 폴더의 stable/ 아래에 인스턴스와 백업을 분리합니다. 기존 루트 설치와 직접 호환되지 않습니다."
+changelog = "신규 설치에서 Scripton PostgreSQL 전용 DB와 계정을 자동 발급할 수 있습니다."
 admin_port = "http"
 ports = { http = 8635, ssh = 8636 }
 vars = { CHANNEL_DIR = "stable" }

@@ -114,7 +114,7 @@
     "items": [
       {
         "type": "combobox",
-        "desc": "For a new installation choose sqlite3 or postgres. For postgres, first install and start scripton-postgresql and create a new, empty database and dedicated user. Reusing an installation ignores these fields.",
+        "desc": "Recommended: postgres-auto provisions forgejo_@CHANNEL_DIR@ and its password on a running PostgreSQL 16+ instance of Scripton PostgreSQL 0.1.0-5 or later. Choose postgres for manual setup or sqlite3 for embedded storage. Reuse keeps existing settings.",
         "subitems": [
           {
             "key": "wizard_db_type",
@@ -122,6 +122,7 @@
             "defaultValue": "sqlite3",
             "editable": false,
             "store": [
+              "postgres-auto",
               "sqlite3",
               "postgres"
             ],
@@ -135,8 +136,16 @@
         "type": "textfield",
         "subitems": [
           {
+            "key": "wizard_pg_instance",
+            "desc": "Automatic · PostgreSQL instance name",
+            "defaultValue": "primary",
+            "validator": {
+              "allowBlank": true
+            }
+          },
+          {
             "key": "wizard_db_host",
-            "desc": "PostgreSQL host",
+            "desc": "Manual · PostgreSQL host",
             "defaultValue": "127.0.0.1",
             "validator": {
               "allowBlank": true
@@ -144,7 +153,7 @@
           },
           {
             "key": "wizard_db_port",
-            "desc": "PostgreSQL port",
+            "desc": "Manual · PostgreSQL port",
             "defaultValue": "5433",
             "validator": {
               "allowBlank": true
@@ -152,14 +161,14 @@
           },
           {
             "key": "wizard_db_name",
-            "desc": "PostgreSQL database",
+            "desc": "Manual · PostgreSQL database",
             "validator": {
               "allowBlank": true
             }
           },
           {
             "key": "wizard_db_user",
-            "desc": "PostgreSQL user",
+            "desc": "Manual · PostgreSQL user",
             "validator": {
               "allowBlank": true
             }
@@ -171,7 +180,7 @@
         "subitems": [
           {
             "key": "wizard_db_password",
-            "desc": "PostgreSQL password",
+            "desc": "Manual · Application database password",
             "validator": {
               "allowBlank": true
             }

@@ -114,7 +114,7 @@ def endpoint(request):
     return port, work, data
 
 
-def psql(port, data, user, secret, sql, admin=False):
+def psql(port, data, user, secret, sql, admin=False, *, peer_dir=None):
     expected = str(data)
     resolved = str(data.resolve(strict=True))
     preamble = (
@@ -132,12 +132,17 @@ def psql(port, data, user, secret, sql, admin=False):
         "PGSSLMODE": "disable",
         "PGOPTIONS": "-c statement_timeout=10000 -c lock_timeout=5000",
     }
+    host = "127.0.0.1"
+    if peer_dir is not None:
+        host = str(peer_dir)
+        env.pop("PGPASSWORD")
+        env["PGREQUIREPEER"] = "@PKG_ID@"
     if os.environ.get("SCRIPTON_PG_VERSION"):
         env["SCRIPTON_PG_VERSION"] = os.environ["SCRIPTON_PG_VERSION"]
     try:
         result = subprocess.run(
             [PG, "psql", "-X", "-w", "-q", "-A", "-t", "-v", "ON_ERROR_STOP=1",
-             "--host=127.0.0.1", "--port=" + str(port), "--username=" + user,
+             "--host=" + host, "--port=" + str(port), "--username=" + user,
              "--dbname=postgres"],
             input=(preamble + sql + "\n").encode("utf-8"), capture_output=True, env=env,
             timeout=30, check=False,
@@ -295,9 +300,12 @@ COMMIT;
 """
 
 
-def app_sql(database, role, verifier=None):
+def app_sql(database, role, verifier=None, request_id=None):
     db, user = name(database), name(role)
     quoted = identifier(user)
+    comment = ""
+    if request_id is not None:
+        comment = f"COMMENT ON ROLE {quoted} IS {literal('scripton:' + request_id)};"
     credential = (f"ALTER ROLE {quoted} PASSWORD {literal(verifier)};"
                   if verifier is not None else f"\\password {quoted}")
     return f"""
@@ -311,6 +319,7 @@ DO $$ BEGIN
 END $$;
 CREATE ROLE {quoted} NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
 {credential}
+{comment}
 DO $$ BEGIN
     IF NOT EXISTS (SELECT FROM pg_authid
                    WHERE rolname = {literal(user)} AND rolpassword IS NOT NULL) THEN

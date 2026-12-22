@@ -4,8 +4,8 @@
 
 | DSM 표시 이름 | 패키지 ID | SPK 버전 | HTTP | SSH | 기본 공유 폴더 |
 | --- | --- | --- | --- | --- | --- |
-| Scripton Forgejo (LTS) | `scripton-forgejo` | 15.0.14-6 | 8630 | 8631 | `scripton-forgejo` |
-| Scripton Forgejo Stable | `scripton-forgejo-stable` | 17.0.4-6 | 8635 | 8636 | `scripton-forgejo` |
+| Scripton Forgejo (LTS) | `scripton-forgejo` | 15.0.14-7 | 8630 | 8631 | `scripton-forgejo` |
+| Scripton Forgejo Stable | `scripton-forgejo-stable` | 17.0.4-7 | 8635 | 8636 | `scripton-forgejo` |
 
 두 패키지는 서로 독립이라 같은 NAS에 같이 설치할 수 있다. 한 패키지 안에서는 같은 메이저(채널)
 안의 업데이트만 일어난다. LTS에서 stable로 옮기려면 백업 뒤 stable 패키지를 새로 설치하고 데이터를 이전한다.
@@ -112,8 +112,14 @@ Forgejo 웹 설치 화면은 **열지 않는다**. `INSTALL_LOCK = false`인 채
 
 이전 개별 공유 폴더 구조는 자동 이전하지 않는다. 기존 Stable ID의 설치본을 LTS로 다운그레이드하는 경로도 제공하지 않는다. 기존 데이터가 있다면 별도 백업과 이전 절차가 필요하다.
 
-새 설치에서는 SQLite 또는 PostgreSQL을 선택한다. PostgreSQL은 먼저 패키지를 설치하고 빈 전용 DB와
-사용자를 준비한 뒤 호스트, 포트, DB 이름, 사용자 이름과 비밀번호를 입력한다.
+새 패키지의 기본 인스턴스를 설치할 때 다음 중 하나를 선택한다.
+
+- **postgres-auto**를 사용하려면 먼저 DSM 패키지 센터에서 Scripton PostgreSQL 0.1.0-5 이상을 실행한다. PostgreSQL 16~19 인스턴스 이름(기본 `primary`)만 입력한다. LTS는 `forgejo_lts`, Stable은 `forgejo_stable` DB와 같은 이름의 로그인 역할을 만든다. 관리자 비밀번호는 입력하지 않는다.
+- **postgres**는 기존에 직접 준비한 빈 DB에 연결한다. 호스트, 포트, DB 이름, 사용자 이름과 앱 비밀번호를 입력한다. 추가 인스턴스와 PostgreSQL 15는 이 방식을 사용한다.
+- **sqlite3**는 내장 DB를 사용한다. 자동 발급 실패 시 다른 DB로 전환하지 않는다.
+
+자동 발급 시 각 채널의 `instances/primary/.pg-<PostgreSQL UUID>.secret`에 비밀번호를 보관하고 `PASSWD_URI`로 참조한다. 이 파일은 백업에도 포함되므로 공유 폴더와 백업의 접근 권한을 제한한다. 요청 도중 통신이 끊기고 이 파일만 남았다면 같은 인스턴스로 다시 시도한다. 이미 마이그레이션한 DB, 불완전한 역할 또는 다른 설치의 발급 기록이 있으면 기존 설정과 DB를 먼저 확인한다. 제거해도 PostgreSQL의 DB와 역할은 유지된다.
+
 Stable과 LTS는 각각 별도의 DB를 사용한다. 준비 절차와 연결 조건은 [PostgreSQL 문서](postgresql.md)를 참고한다.
 신규 관리자는 첫 로그인에서 비밀번호를 바꾼다. 생성과 재설정 시 Forgejo CLI 인자에 임시 비밀번호가 잠시 노출되므로 다른 곳에 쓰지 않은 임의의 값을 입력하고 외부 공개 전에 교체한다.
 추가 인스턴스 생성은 백그라운드에서 진행된다. 화면을 닫았다면 매니저를 다시 열어 결과를 확인한다. 진행 중에는 중복 제출하지 않는다.

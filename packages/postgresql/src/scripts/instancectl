@@ -131,7 +131,10 @@ start_instance() {
     mkdir -p "$(dirname "${console}")" || { fail "cannot prepare log directory"; return 1; }
     if ! (
         unset PG_ADMIN_PASSWORD PG_APP_PASSWORD wizard_pg_password wizard_pg_password_confirm wizard_pg_app_password
-        exec "${PG}" pg_ctl start -D "${data}" -l "${console}" -w -t 60 9>&-
+        options=$(/usr/bin/python3 -I "${TARGET_DIR}/lib/pg_issuer.py" options "${data}" "${runtime_version}") || exit 1
+        set -- start -D "${data}" -l "${console}" -w -t 60
+        if [ -n "${options}" ]; then set -- "$@" -o "${options}"; fi
+        exec "${PG}" pg_ctl "$@" 9>&-
     ); then
         fail "instance $1 did not start; see ${console}"
         return 1
@@ -549,7 +552,14 @@ PYCOMPARE
                 exit 1
             fi
         done
-        cat /proc/sys/kernel/random/boot_id >"${state_file}" || { fail "cannot record package state"; exit 1; } ;;
+        if ! cat /proc/sys/kernel/random/boot_id >"${state_file}" ||
+            ! /usr/bin/python3 -I "${TARGET_DIR}/lib/pg_issuer.py" start; then
+            fail "cannot start the issuer or record package state"
+            for previous in ${started}; do
+                stop_instance "${previous}" || fail "cannot roll back ${previous}"
+            done
+            exit 1
+        fi ;;
     package-stop)
         if ! names=$(list_instances); then
             stop_staged_clusters || fail "cannot stop staged clusters"
