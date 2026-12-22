@@ -253,7 +253,7 @@ function backupPanel(article, item) {
     const panel=el("details",undefined,"mt-3");
     const status=el("p"); status.setAttribute("role","status");
     const button=el("button","백업하기","btn btn-outline-primary");
-    const hint=el("p","중지된 인스턴스의 데이터와 설정을 전용 공유 폴더의 instance-backups에 저장합니다.");
+    const hint=el("p","중지된 인스턴스의 데이터와 설정을 전용 공유 폴더의 backups에 저장합니다.");
     panel.append(el("summary","인스턴스 백업"),hint,button,status);
     article.append(panel);
     let timer, busy=false;

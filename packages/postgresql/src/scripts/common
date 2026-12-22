@@ -10,7 +10,6 @@ VAR_DIR="${PKG_ROOT}/var"
 SHARES_DIR="${PKG_ROOT}/shares"
 # Wrapper that runs a bundled PostgreSQL program with the bundled libraries.
 PG="${TARGET_DIR}/bin/pg"
-PG_MAJOR="@PG_MAJOR@"
 CONSOLE_LOG="${VAR_DIR}/postgresql-console.log"
 MIN_PASSWORD_LENGTH=12
 
@@ -44,48 +43,58 @@ share_path() {
     printf '%s\n' "${found}"
 }
 
-# The cluster directory inside the data share.
-data_dir() {
-    share=$(share_path) || return 1
-    printf '%s/data\n' "${share}"
+# A package upgrade never selects a new data format. Only an explicit
+# migration may change the major stored in the instance runtime record.
+check_layout() {
+    for old in "$1/data" "$1/manager" "$1/.runtime" "$1/.primary-install.new"; do
+        if [ -e "${old}" ] || [ -L "${old}" ]; then
+            fail "unsupported PostgreSQL root layout: ${old}; use a separate empty share"
+            return 1
+        fi
+    done
+    if [ -L "$1/instances" ] || { [ -e "$1/instances" ] && [ ! -d "$1/instances" ]; }; then
+        fail "invalid PostgreSQL instances directory"
+        return 1
+    fi
 }
 
-# Resolve the configured runtime and refuse a binary/data major mismatch.
+registered_instance() {
+    [ -d "$1" ] && [ ! -L "$1" ] && [ -f "$1/.registered" ] &&
+        [ ! -L "$1/.registered" ] && [ ! -L "$1/manager" ] &&
+        [ ! -L "$1/manager/migration" ] ||
+        { fail "missing or invalid registered instance: $1"; return 1; }
+}
+
+read_selection() {
+    [ ! -L "$1" ] && [ -f "$1/.runtime" ] && [ ! -L "$1/.runtime" ] ||
+        { fail "missing or invalid runtime selection: $1"; return 1; }
+    read -r runtime_track runtime_selected runtime_extra <"$1/.runtime" ||
+        { fail "cannot read runtime selection"; return 1; }
+    case "${runtime_track}" in pin | major) ;; *) fail "invalid runtime track"; return 1 ;; esac
+    case "${runtime_selected}" in
+        '' | *[!0-9.]* | .* | *. | *.*.*) fail "invalid runtime version"; return 1 ;;
+        *.*) ;;
+        *) fail "runtime must include major and minor"; return 1 ;;
+    esac
+    [ -z "${runtime_extra:-}" ] || { fail "invalid runtime selection"; return 1; }
+    runtime_major=${runtime_selected%%.*}
+    [ ! -L "$1/${runtime_major}" ] && [ ! -L "$1/${runtime_major}/data" ] ||
+        { fail "invalid cluster path: $1"; return 1; }
+}
+
+cluster_path() {
+    read_selection "$1" || return 1
+    printf '%s/%s/data\n' "$1" "${runtime_major}"
+}
+
 require_cluster_version() {
-    if [ ! -f "$1/PG_VERSION" ] || [ ! -s "$1/global/pg_control" ]; then
-        fail "missing or inaccessible PostgreSQL cluster files under $1; check the original shared folder and permissions"
-        return 1
-    fi
-    if ! found_version=$(cat "$1/PG_VERSION"); then
-        fail "cannot read $1/PG_VERSION"
-        return 1
-    fi
-    runtime_track=legacy
-    runtime_selected=""
-    runtime_file="$(dirname "$1")/.runtime"
-    if [ -L "${runtime_file}" ]; then
-        fail "runtime selection must not be a symlink: ${runtime_file}"
-        return 1
-    fi
-    if [ -e "${runtime_file}" ]; then
-        [ -f "${runtime_file}" ] || { fail "invalid runtime selection"; return 1; }
-        read -r runtime_track runtime_selected runtime_extra <"${runtime_file}" ||
-            { fail "cannot read runtime selection"; return 1; }
-        [ -z "${runtime_extra:-}" ] || { fail "invalid runtime selection"; return 1; }
-        case "${runtime_track}" in pin | major) ;; *) fail "invalid runtime track"; return 1 ;; esac
-    else
-        [ "${found_version}" = "${PG_MAJOR}" ] ||
-            { fail "legacy cluster major ${found_version} has no runtime selection"; return 1; }
-        runtime_track=legacy
-        if [ -r "${TARGET_DIR}/runtime-version" ]; then
-            runtime_selected=$(cat "${TARGET_DIR}/runtime-version") || return 1
-        else
-            runtime_selected="@UPSTREAM_VERSION@"
-        fi
-    fi
-    resolve_track="${runtime_track}"
-    [ "${resolve_track}" != legacy ] || resolve_track=pin
-    runtime_version=$("$(dirname "$0")/runtimectl" resolve "${resolve_track}" "${runtime_selected}") ||
+    runtime_work=${1%/*/*}
+    read_selection "${runtime_work}" || return 1
+    [ "$1" = "${runtime_work}/${runtime_major}/data" ] &&
+        [ -f "$1/PG_VERSION" ] && [ ! -L "$1/PG_VERSION" ] && [ -s "$1/global/pg_control" ] ||
+        { fail "missing cluster or inconsistent PostgreSQL data path: $1"; return 1; }
+    found_version=$(cat "$1/PG_VERSION") || return 1
+    runtime_version=$("$(dirname "$0")/runtimectl" resolve "${runtime_track}" "${runtime_selected}") ||
         { fail "cannot resolve PostgreSQL runtime for $1"; return 1; }
     if [ "${found_version}" != "${runtime_version%%.*}" ]; then
         fail "$1 contains PostgreSQL ${found_version} data; selected runtime is ${runtime_version}"

@@ -33,7 +33,7 @@ GitHub Actions 워크플로 3개가 빌드 확인, 릴리스 발행, 업스트�
 | 같은 버전에서 동봉 `.deb`가 바뀜 (`apt` 방식: 라이브러리, Debian revision) | PR (`revision` + 1) | PR (`revision` + 1) |
 | 더 높은 메이저 (예: 18.0.0) | 이슈 1회 (자동 반영 안 함) | 무시 |
 
-PostgreSQL 통합 SPK의 `stable` 채널의 `version`은 루트 런타임 18을 선택한다. DSM 버전과 태그에는 `package_version`과 `revision`을 사용한다. 기존 클러스터 호환용 `PG_MAJOR`와 신규 생성용 `PG_NEW_MAJOR`(19)를 구분한다. 새 메이저를 번들에 추가해도 신규 기본값은 자동으로 바뀌지 않는다. 업데이트 도구는 이미 동봉한 각 메이저의 새 마이너를 서명된 색인에서 확인하고, 기존 고정 버전을 보존하면서 카탈로그에 추가한다. 정확한 동봉 목록은 [PostgreSQL 매니페스트](../packages/postgresql/package.toml)의 `runtime_versions`에 있다.
+PostgreSQL 통합 SPK의 `stable` 채널의 `version`은 루트 런타임 18을 선택한다. DSM 버전과 태그에는 `package_version`과 `revision`을 사용한다. 신규 생성에는 `PG_NEW_MAJOR`(19)를 사용하고 각 인스턴스의 메이저는 런타임 선택 기록으로 관리한다. 새 메이저를 번들에 추가해도 신규 기본값은 자동으로 바뀌지 않는다. 업데이트 도구는 이미 동봉한 각 메이저의 새 마이너를 서명된 색인에서 확인하고, 기존 고정 버전을 보존하면서 카탈로그에 추가한다. 정확한 동봉 목록은 [PostgreSQL 매니페스트](../packages/postgresql/package.toml)의 `runtime_versions`에 있다.
 
 NAS에서는 인스턴스별 정책이 적용된다. 최신 추적 인스턴스는 패키지가 제공하는 같은 메이저의 최신 마이너로 시작하고, 고정 인스턴스는 지정한 버전으로 시작한다. 예를 들어 19가 포함된 SPK를 설치해도 16 인스턴스는 16 계열을 유지한다. 16에서 19로 옮길 때는 관리자가 이관을 시작하고 검증 후 전환을 승인한다. [운영 가이드](postgresql.md#업그레이드)
 

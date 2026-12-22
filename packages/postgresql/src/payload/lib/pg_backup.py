@@ -20,7 +20,8 @@ def directory(path, create=False):
         with contextlib.suppress(FileExistsError):
             private_dir.create(path)
     info = path.lstat()
-    if path.is_symlink() or not path.is_dir() or info.st_uid != os.geteuid() or info.st_mode & 0o077:
+    if (path.is_symlink() or not path.is_dir()
+            or info.st_uid != os.geteuid() or info.st_mode & 0o077):
         raise ValueError("백업 폴더의 소유자와 0700 권한을 확인하세요.")
     return path
 
@@ -42,19 +43,33 @@ def job_status(folder):
 
 def local_file(member):
     if not (member.isdir() or member.isfile() or member.islnk()):
-        raise ValueError("외부 링크나 특수 파일을 포함한 클러스터는 이 방식으로 백업할 수 없습니다.")
+        raise ValueError(
+            "외부 링크나 특수 파일을 포함한 클러스터는 이 방식으로 백업할 수 없습니다."
+        )
     return member
+
+
+def backup_source(work):
+    version = pg.source_version(work)
+    data = pg.data_path(work, version)
+    marker = data / "PG_VERSION"
+    if (marker.is_symlink() or not marker.is_file()
+            or marker.read_text(encoding="ascii").strip() != version.split(".")[0]):
+        raise ValueError("PostgreSQL 데이터 버전과 런타임 설정이 일치하지 않습니다.")
+    return version, data
 
 
 def write_archive(work, folder, basename):
     partial = folder / (basename + ".partial")
     archive = folder / basename
     try:
-        pg.validate_source_paths(work / "data")
+        version, data = backup_source(work)
+        pg.validate_source_paths(data)
         with partial.open("xb") as stream:
             with tarfile.open(fileobj=stream, mode="w:gz", compresslevel=1) as output:
-                for name in ("data", ".runtime", "manager/monitor.json"):
-                    if name == "data" or os.path.lexists(work / name):
+                output.add(data, arcname=version.split(".")[0] + "/data", filter=local_file)
+                for name in (".runtime", ".registered", ".disabled", "manager/monitor.json"):
+                    if os.path.lexists(work / name):
                         output.add(work / name, arcname=name, filter=local_file)
             stream.flush()
             os.fsync(stream.fileno())
@@ -72,12 +87,14 @@ def write_archive(work, folder, basename):
 def handle(action, share, instance):
     request = {"share": share, "instance": instance}
     share, work = pg.resolve_work(request)
-    base = share / "instance-backups"
+    base = share / "backups"
     if action == "status":
         if not base.exists() or not (directory(base) / instance).exists():
             return None
         return job_status(directory(base / instance))
-    lock = os.open(share / ".postgresql-instances.lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    lock = os.open(
+        share / ".postgresql-instances.lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600
+    )
     try:
         try:
             fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
@@ -86,9 +103,8 @@ def handle(action, share, instance):
         _, work = pg.resolve_work(request)
         if (work / "manager").is_symlink():
             raise ValueError("관리자 설정 폴더가 심볼릭 링크입니다.")
-        data = work / "data"
-        if (os.path.lexists(work / "manager/migration/active") or data.is_symlink()
-                or not (data / "PG_VERSION").is_file() or pg.pg_status(pg.source_version(work), data)):
+        version, data = backup_source(work)
+        if os.path.lexists(work / "manager/migration/active") or pg.pg_status(version, data):
             raise ValueError("이관을 완료하고 인스턴스를 중지한 뒤 백업하세요.")
         folder = directory(directory(base, True) / instance, True)
         with (folder / ".job.lock").open("ab") as job:
@@ -99,9 +115,11 @@ def handle(action, share, instance):
             basename = time.strftime("%Y%m%d-%H%M%S-") + secrets.token_hex(5) + ".tar.gz"
             state = {"state": "running"}
             pg.atomic_json(folder / "latest.json", state)
-            subprocess.Popen([sys.executable, "-I", __file__, "worker", str(work), str(folder), basename],
-                             pass_fds=(lock, job.fileno()), stdin=subprocess.DEVNULL,
-                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+            subprocess.Popen(
+                [sys.executable, "-I", __file__, "worker", str(work), str(folder), basename],
+                pass_fds=(lock, job.fileno()), stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
+            )
         return state
     finally:
         os.close(lock)

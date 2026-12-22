@@ -17,11 +17,12 @@ try:
     share = shares[0]
     lines.append(("보존할 공유 폴더 · " if ko else "Retained shared folder · ") + str(share))
     instances = share / "instances"
-    entries = [("primary", share)]
+    entries = []
     if instances.is_dir() and not instances.is_symlink():
         entries.extend((p.name, p) for p in sorted(instances.iterdir())
                        if not p.is_symlink() and (p / ".registered").is_file())
-    names = [name for name, p in entries if (p / "data/PG_VERSION").is_file()
+    names = [name for name, p in entries if any((v / "data/PG_VERSION").is_file()
+             for v in p.iterdir() if v.is_dir() and v.name.isdecimal())
              or (p / "manager/migration/active").exists()]
     lines.append(("등록된 인스턴스 · " if ko else "Registered instances · ") +
                  (", ".join(names) or ("없음" if ko else "None")))

@@ -174,9 +174,9 @@ id = "scripton-postgresql"
 displayname = "Scripton PostgreSQL"
 version = "18.7"
 package_version = "0.1.0"
-revision = 2
+revision = 3
 # version selects the root runtime. package_version controls the DSM release line.
 track = "major"
-changelog = "DSM 패키지 센터와 관리자 메뉴에 Scripton PostgreSQL로 표시합니다. 패키지 ID와 데이터 경로는 그대로 유지합니다."
+changelog = "기본 및 추가 인스턴스의 데이터를 instances/<이름>/<메이저>/data에 저장합니다. 이전 루트 구조와 호환되지 않습니다."
 ports = { postgres = 5433 }
-vars = { PG_MAJOR = "18", PG_NEW_MAJOR = "19" }
+vars = { PG_NEW_MAJOR = "19" }

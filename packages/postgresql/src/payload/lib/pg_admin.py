@@ -96,9 +96,21 @@ def endpoint(request):
     work = Path(work)
     if ".." in work.parts or not work.is_dir():
         raise ManagementError("인스턴스 경로가 올바르지 않습니다.")
-    data = work / "data"
-    if data.is_symlink() or not data.is_dir():
+    runtime = work / ".runtime"
+    if runtime.is_symlink() or not runtime.is_file():
+        raise ManagementError("PostgreSQL 런타임 설정을 확인할 수 없습니다.")
+    parts = runtime.read_text(encoding="ascii").split()
+    if (len(parts) != 2 or parts[0] not in ("pin", "major")
+            or not re.fullmatch(r"1[5-9]\.[0-9]+", parts[1])):
+        raise ManagementError("PostgreSQL 런타임 설정이 올바르지 않습니다.")
+    major = work / parts[1].split(".")[0]
+    data = major / "data"
+    if major.is_symlink() or data.is_symlink() or not data.is_dir():
         raise ManagementError("PostgreSQL 데이터 디렉터리를 확인할 수 없습니다.")
+    marker = data / "PG_VERSION"
+    if (marker.is_symlink() or not marker.is_file()
+            or marker.read_text(encoding="ascii").strip() != major.name):
+        raise ManagementError("PostgreSQL 데이터 버전과 런타임 설정이 일치하지 않습니다.")
     return port, work, data
 
 

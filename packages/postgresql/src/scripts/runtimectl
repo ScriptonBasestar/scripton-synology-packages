@@ -47,7 +47,9 @@ try:
         for value in sys.argv[2:]:
             data = Path(value)
             cluster_major = (data / "PG_VERSION").read_text(encoding="ascii").strip()
-            selection = data.parent / ".runtime"
+            selection = data.parent.parent / ".runtime"
+            if data.parent.name != cluster_major:
+                raise ValueError("PG_VERSION does not match data path")
             if selection.is_symlink():
                 raise ValueError("runtime selection must not be a symlink: " + str(selection))
             if selection.exists():
@@ -56,9 +58,7 @@ try:
                     raise ValueError("invalid runtime selection: " + str(selection))
                 track, previous = pieces
             else:
-                track = "major"
-                root_file = root / "runtime-version"
-                previous = root_file.read_text(encoding="ascii").strip() if root_file.is_file() else "@UPSTREAM_VERSION@"
+                raise ValueError("missing runtime selection: " + str(selection))
             if previous.split(".")[0] != cluster_major:
                 raise ValueError("cluster major does not match its runtime: " + str(data))
             matching = [version for version in incoming if version.split(".")[0] == cluster_major]

@@ -5,7 +5,10 @@ root_version="@UPSTREAM_VERSION@"
 if [ -r "${TARGET_DIR}/runtime-version" ]; then
     root_version=$(cat "${TARGET_DIR}/runtime-version") || exit 2
 fi
-version="${SCRIPTON_PG_VERSION:-${root_version}}"
+version="${SCRIPTON_PG_VERSION:-}"
+if [ -z "$version" ]; then
+    version=$("/var/packages/@PKG_ID@/scripts/runtimectl" resolve major "@PG_NEW_MAJOR@") || exit 2
+fi
 case "${version}" in
     *[!0-9.]* | .* | *. | *.*.* | '') echo "error: invalid PostgreSQL runtime version" >&2; exit 2 ;;
     *.*) ;;

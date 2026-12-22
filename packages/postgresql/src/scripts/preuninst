@@ -30,15 +30,32 @@ for proc in pathlib.Path("/proc").iterdir():
     exit 0
 fi
 share=$(share_path) || exit 1
-for marker in "${share}/manager/migration/active" "${share}"/instances/*/manager/migration/active; do
+check_layout "${share}" || exit 1
+instances="${share}/instances"
+set --
+for work in "${instances}"/* "${instances}"/.*.new; do
+    [ ! -L "${work}" ] || { fail "instance path must not be a symlink"; exit 1; }
+    [ -e "${work}" ] || continue
+    case "${work##*/}" in
+        @eaDir) continue ;;
+        .*.new)
+            # An interrupted initdb may leave an empty staging directory.
+            if [ ! -e "${work}/.runtime" ] && [ ! -L "${work}/.runtime" ]; then
+                for unfinished in "${work}"/*/data; do
+                    [ ! -e "${unfinished}/PG_VERSION" ] && [ ! -e "${unfinished}/postmaster.pid" ] ||
+                        { fail "unidentified staged cluster: ${work}"; exit 1; }
+                done
+                continue
+            fi ;;
+        *) registered_instance "${work}" || exit 1 ;;
+    esac
+    marker="${work}/manager/migration/active"
     if [ -e "${marker}" ] || [ -L "${marker}" ]; then
         fail "an interrupted PostgreSQL migration must be recovered before this operation: ${marker}"
         exit 1
     fi
-done
-for data in "${share}/data" "${share}"/instances/*/data \
-    "${share}/.primary-install.new/data" "${share}"/instances/.*.new/data; do
-    [ -e "${data}" ] || continue
+    data=$(cluster_path "${work}") || exit 1
+    case "${work##*/}" in .*.new) [ -e "${data}" ] || continue ;; esac
     require_cluster_version "${data}" || exit 1
     server_status "${data}"
     state=$?

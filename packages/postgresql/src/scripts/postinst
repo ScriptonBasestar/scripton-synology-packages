@@ -10,30 +10,27 @@ if [ "${SYNOPKG_PKG_STATUS:-}" = INSTALL ]; then
         { fail "previous installation state needs inspection"; exit 1; }
     (umask 077; set -C; : >"${install_marker}") || { fail "cannot record installation state"; exit 1; }
 fi
-data=$(data_dir) || exit 1
+share=$(share_path) || exit 1
 if [ "${SYNOPKG_PKG_STATUS:-}" = INSTALL ]; then
     rm "${install_marker}" || { fail "cannot clear installation state"; exit 1; }
 fi
+check_layout "${share}" || exit 1
+primary="${share}/instances/primary"
 mode="${wizard_install_mode:-auto}"
 [ "${SYNOPKG_PKG_STATUS:-}" != UPGRADE ] || mode=reuse
 case "${mode}" in
-    auto | reuse)
-        if [ -f "${data}/PG_VERSION" ]; then
-            require_cluster_version "${data}" || exit 1
-            echo "keeping the existing cluster in ${data}; wizard account inputs are ignored"
-            exit 0
-        fi
-        if [ "${mode}" = reuse ]; then
-            fail "No initialized PostgreSQL data in ${data}. After a failed first installation, remove only the package in Package Center, keep the shared folder, then run a fresh installation. For existing data select its original shared folder."
-            exit 1
-        fi ;;
-    fresh)
-        [ ! -e "${data}" ] && [ ! -L "${data}" ] ||
-            { fail "new installation requires an unused data directory"; exit 1; } ;;
+    auto | fresh | reuse) ;;
     *) fail "invalid installation mode"; exit 1 ;;
 esac
-[ ! -e "${data}" ] && [ ! -L "${data}" ] ||
-    { fail "data directory exists without a readable cluster; inspect it before retrying"; exit 1; }
+if [ -e "${primary}" ] || [ -L "${primary}" ]; then
+    [ "${mode}" != fresh ] || { fail "primary instance already exists"; exit 1; }
+    registered_instance "${primary}" || exit 1
+    data=$(cluster_path "${primary}") || exit 1
+    require_cluster_version "${data}" || exit 1
+    echo "keeping the existing cluster in ${data}; wizard account inputs are ignored"
+    exit 0
+fi
+[ "${mode}" != reuse ] || { fail "registered primary instance is missing"; exit 1; }
 [ "${SYNOPKG_PKG_STATUS:-}" = INSTALL ] || { fail "cluster creation requires a fresh installation"; exit 1; }
 require_password || exit 1
 PG_ADMIN_PASSWORD="${wizard_pg_password}"

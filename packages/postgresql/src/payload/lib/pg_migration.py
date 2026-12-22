@@ -36,8 +36,6 @@ def resolve_work(request):
     if len(share.parts) != 3 or not re.fullmatch(r"volume[0-9]+", share.parent.name):
         raise MigrationError("공유 폴더 경로가 올바르지 않습니다.")
     instance = request.get("instance")
-    if instance == "primary":
-        return share, share
     if not isinstance(instance, str) or not INSTANCE.fullmatch(instance) or len(instance) > 40:
         raise MigrationError("인스턴스 이름이 올바르지 않습니다.")
     root = share / "instances"
@@ -52,6 +50,18 @@ def resolve_work(request):
     ):
         raise MigrationError("등록된 인스턴스를 찾을 수 없습니다.")
     return share, work
+
+
+def data_path(work, version):
+    if not isinstance(version, str) or not VERSIONS.fullmatch(version):
+        raise MigrationError("PostgreSQL 버전이 올바르지 않습니다.")
+    parent = work / version.split(".")[0]
+    if parent.is_symlink() or (parent.exists() and not parent.is_dir()):
+        raise MigrationError("버전 데이터 경로가 올바르지 않습니다.")
+    data = parent / "data"
+    if data.is_symlink():
+        raise MigrationError("데이터 경로가 심볼릭 링크입니다.")
+    return data
 
 
 def atomic_json(path, value):
@@ -113,7 +123,7 @@ def source_version(work):
         ):
             raise MigrationError("현재 런타임 설정을 읽을 수 없습니다.")
         return fields[1]
-    return DEFAULT_VERSION
+    raise MigrationError("런타임 설정이 없습니다.")
 
 
 def instance_info(instance, work):
@@ -437,10 +447,9 @@ def database_inventory(version, sock, port, secret):
 
 def worker(request, share, work, directory, state):
     global _JOB_LOCK
-    source = work / "data"
+    source = data_path(work, state["source_version"])
     job = directory / state["id"]
     target = job / "target-data"
-    saved = job / "source-data"
     source_runtime = state["source_version"]
     target_runtime = state["target_version"]
     secret = request["admin_password"]
@@ -460,8 +469,6 @@ def worker(request, share, work, directory, state):
     target_sock = socket_dir()
     source_controlled = False
     lock = None
-    swapped = False
-    target_exposed = False
     was_running = False
     try:
         lock = os.open(str(share / ".postgresql-instances.lock"), os.O_CREAT | os.O_RDWR, 0o600)
@@ -496,7 +503,7 @@ def worker(request, share, work, directory, state):
             state["was_running"] = was_running
             runtime_file = work / ".runtime"
             current_policy = (
-                runtime_file.read_text(encoding="ascii") if runtime_file.exists() else None
+                runtime_file.read_text(encoding="ascii")
             )
             if current_policy != state["original_runtime"]:
                 raise MigrationError("마이그레이션 요청 후 런타임 설정이 변경됐습니다.")
@@ -681,37 +688,19 @@ FROM pg_database WHERE datname='template0';
         state["message"] = (
             str(error) if isinstance(error, MigrationError) else "마이그레이션이 중단됐습니다."
         )
-        if target_exposed:
-            state["message"] += " 대상 서버가 시작됐을 수 있어 자동 롤백하지 않았습니다."
-        else:
-            try:
-                if target.is_dir():
-                    if (target / "PG_VERSION").is_file():
-                        stop(target_runtime, target)
-                    elif (target / "postmaster.pid").exists():
-                        raise MigrationError("대상 서버의 상태를 확인할 수 없습니다.")
-                if swapped and saved.is_dir():
-                    if source.exists():
-                        os.rename(str(source), str(job / "failed-target-data"))
-                    os.rename(str(saved), str(source))
-                    original_runtime = state.get("original_runtime")
-                    if original_runtime is None:
-                        runtime_file = work / ".runtime"
-                        if runtime_file.exists():
-                            runtime_file.unlink()
-                    else:
-                        parts = original_runtime.split()
-                        if len(parts) != 2 or parts[0] not in ("pin", "major"):
-                            raise MigrationError("기존 런타임 설정을 복원할 수 없습니다.")
-                        publish_runtime(work, parts[1], parts[0])
-                    sync_directory(work)
-                if source_controlled and source.is_dir():
-                    stop(source_runtime, source)
-                    if was_running:
-                        start_server(source_runtime, source, job / "source.log")
-                state["message"] += " 원본 데이터를 보존했습니다."
-            except (OSError, MigrationError, subprocess.SubprocessError):
-                state["message"] += " 자동 복원이 완료되지 않았습니다. 원본 데이터를 확인하세요."
+        try:
+            if target.is_dir():
+                if (target / "PG_VERSION").is_file():
+                    stop(target_runtime, target)
+                elif (target / "postmaster.pid").exists():
+                    raise MigrationError("대상 서버의 상태를 확인할 수 없습니다.")
+            if source_controlled and source.is_dir():
+                stop(source_runtime, source)
+                if was_running:
+                    start_server(source_runtime, source, job / "source.log")
+            state["message"] += " 원본 데이터를 보존했습니다."
+        except (OSError, MigrationError, subprocess.SubprocessError):
+            state["message"] += " 자동 복원이 완료되지 않았습니다. 원본 데이터를 확인하세요."
         atomic_json(job / "status.json", state)
     finally:
         if lock is not None:
@@ -757,11 +746,12 @@ def restore_original(work, job, state):
         return
     if state.get("phase") in ("target-starting", "completed"):
         raise MigrationError("대상 서버가 시작됐을 수 있어 자동으로 원본을 복원할 수 없습니다.")
-    source = work / "data"
-    saved = job / "source-data"
-    target = job / "target-data"
     old_version = state["source_version"]
     new_version = state["target_version"]
+    source = data_path(work, old_version)
+    published = data_path(work, new_version)
+    saved = job / "source-data"
+    target = job / "target-data"
     if target.is_dir():
         if (target / "PG_VERSION").is_file():
             if pg_status(new_version, target):
@@ -771,35 +761,31 @@ def restore_original(work, job, state):
     if saved.exists():
         if saved.is_symlink() or not (saved / "PG_VERSION").is_file():
             raise MigrationError("보관된 원본 데이터가 올바르지 않습니다.")
-        if source.exists():
+        if published.exists():
             failed = job / "failed-target-data"
             if failed.exists():
                 raise MigrationError("대상 데이터 보관 경로가 이미 있습니다.")
-            if pg_status(new_version, source):
+            if pg_status(new_version, published):
                 raise MigrationError("대상 서버가 실행 중입니다. 자동 복원을 중단했습니다.")
-            os.rename(str(source), str(failed))
-            sync_directory(work)
+            os.rename(str(published), str(failed))
+            sync_directory(published.parent)
             sync_directory(job)
+        if source.exists():
+            raise MigrationError("원본 경로가 이미 존재합니다.")
         os.rename(str(saved), str(source))
-        sync_directory(work)
+        sync_directory(source.parent)
         sync_directory(job)
     if source.is_symlink() or not (source / "PG_VERSION").is_file():
         raise MigrationError("원본 데이터 디렉터리를 찾을 수 없습니다.")
     if (source / "PG_VERSION").read_text(encoding="ascii").strip() != old_version.split(".")[0]:
         raise MigrationError("원본 데이터 버전이 일치하지 않습니다.")
     original = state.get("original_runtime")
-    runtime_file = work / ".runtime"
-    if original is None:
-        if runtime_file.is_symlink():
-            raise MigrationError("런타임 설정이 심볼릭 링크입니다.")
-        if runtime_file.exists():
-            runtime_file.unlink()
-            sync_directory(work)
-    else:
-        parts = original.split()
-        if len(parts) != 2 or parts[0] not in ("pin", "major") or not VERSIONS.fullmatch(parts[1]):
-            raise MigrationError("기존 런타임 설정을 복원할 수 없습니다.")
-        publish_runtime(work, parts[1], parts[0])
+    parts = original.split() if isinstance(original, str) else []
+    if (len(parts) != 2 or parts[0] not in ("pin", "major")
+            or not VERSIONS.fullmatch(parts[1])
+            or parts[1].split(".")[0] != old_version.split(".")[0]):
+        raise MigrationError("기존 런타임 설정을 복원할 수 없습니다.")
+    publish_runtime(work, parts[1], parts[0])
     if pg_status(old_version, source):
         stop(old_version, source)
     if state.get("was_running"):
@@ -828,9 +814,9 @@ def recover(share, work, identifier):
 
 
 def finalize_cutover(work, job, directory, state, secret):
-    source = work / "data"
-    saved = job / "source-data"
     version = state["target_version"]
+    source = data_path(work, version)
+    saved = job / "source-data"
     if (
         source.is_symlink()
         or saved.is_symlink()
@@ -913,17 +899,19 @@ def cutover(request, share, work):
         secret = request.get("admin_password")
         if not isinstance(secret, str) or not secret or "\x00" in secret:
             raise MigrationError("PostgreSQL 관리자 비밀번호를 확인하세요.")
-        source = work / "data"
-        saved = job / "source-data"
-        target = job / "target-data"
         old = state["source_version"]
         new = state["target_version"]
+        source = data_path(work, old)
+        published = data_path(work, new)
+        saved = job / "source-data"
+        target = job / "target-data"
         if state.get("phase") in ("target-starting", "completed"):
             finalize_cutover(work, job, directory, state, secret)
             return {"job": state}
         if state.get("phase") != "ready":
             raise MigrationError("검증이 완료된 작업만 전환할 수 있습니다.")
-        if not source.is_dir() or not target.is_dir() or saved.exists():
+        if (not source.is_dir() or not target.is_dir() or saved.exists()
+                or published.exists()):
             raise MigrationError("전환 대상 데이터 경로를 확인할 수 없습니다.")
         if pg_status(old, source) or pg_status(new, target):
             raise MigrationError("원본과 대상 인스턴스가 정지되어 있어야 합니다.")
@@ -950,13 +938,15 @@ def cutover(request, share, work):
         state["phase"] = "cutover-source"
         atomic_json(job / "status.json", state)
         mutating = True
-        os.rename(str(source), str(saved))
+        published.parent.mkdir(mode=0o700, exist_ok=True)
         sync_directory(work)
+        os.rename(str(source), str(saved))
+        sync_directory(source.parent)
         sync_directory(job)
         state["phase"] = "cutover-target"
         atomic_json(job / "status.json", state)
-        os.rename(str(target), str(source))
-        sync_directory(work)
+        os.rename(str(target), str(published))
+        sync_directory(published.parent)
         sync_directory(job)
         state["phase"] = "runtime-switch"
         atomic_json(job / "status.json", state)
@@ -965,7 +955,7 @@ def cutover(request, share, work):
             state["phase"] = "target-starting"
             atomic_json(job / "status.json", state)
             target_exposed = True
-            start_server(new, source, job / "target.log")
+            start_server(new, published, job / "target.log")
         state.update(
             state="completed",
             phase="completed",
@@ -1028,7 +1018,7 @@ def start(request, share, work):
     runtime_file = work / ".runtime"
     if runtime_file.is_symlink():
         raise MigrationError("런타임 설정이 심볼릭 링크입니다.")
-    original_runtime = runtime_file.read_text(encoding="ascii") if runtime_file.exists() else None
+    original_runtime = runtime_file.read_text(encoding="ascii")
     state = {
         "id": identifier,
         "state": "running",
