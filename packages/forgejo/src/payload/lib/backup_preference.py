@@ -21,7 +21,7 @@ def validate(share_name, backup_path, create=False):
 
 def store(share_name, backup_path):
     value = validate(share_name, backup_path, create=True)
-    folder = Path(share_name) / "custom" / "conf"
+    folder = resolve_share(share_name) / "instances" / "primary" / "custom" / "conf"
     target = folder / "backup-destination"
     if target.is_symlink():
         raise ValueError("backup preference must not be a symbolic link")

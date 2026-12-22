@@ -2,11 +2,17 @@
 # shellcheck source-path=SCRIPTDIR source=common
 . "$(dirname "$0")/common"
 old="${SYNOPKG_OLD_PKGVER:-}"
+folder=$(share_path current) || { fail "채널 전용 경로가 없는 설치는 직접 업데이트할 수 없습니다."; exit 1; }
+[ -f "${folder}/instances/primary/custom/conf/app.ini" ] || exit 1
+incoming="@UPSTREAM_VERSION@"
+if [ "${old%%.*}" != "${incoming%%.*}" ]; then
+    fail "Forgejo 메이저 버전이 다릅니다. 채널을 직접 변경할 수 없습니다."
+    exit 1
+fi
 if [ "${old%-*}" != "@UPSTREAM_VERSION@" ] && [ -z "${wizard_upgrade_backup:-}" ]; then
     fail "Forgejo 버전 변경 전 백업이 필요합니다. 업데이트 마법사에서 백업 위치를 지정하세요."
     exit 1
 fi
 if [ -n "${wizard_upgrade_backup:-}" ]; then
-    folder=$(share_path) || exit 1
     lifecycle_backup check-backup "${folder}" "${wizard_upgrade_backup}" || exit 1
 fi

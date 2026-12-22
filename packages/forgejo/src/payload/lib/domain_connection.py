@@ -238,11 +238,13 @@ def ensure_unique(share, target_work, public_host):
     """Check registered instances while the caller holds the package instance lock."""
     host = normalize_host(public_host)
     instance_root = os.path.join(share, "instances")
-    works = [share]
+    works = [os.path.join(instance_root, "primary")]
     if os.path.islink(instance_root):
         raise ValueError("인스턴스 폴더가 심볼릭 링크입니다.")
     if os.path.isdir(instance_root):
         for name in os.listdir(instance_root):
+            if name == "primary":
+                continue
             path = os.path.join(instance_root, name)
             marker = os.path.join(path, ".registered")
             if os.path.islink(path) or os.path.islink(marker):

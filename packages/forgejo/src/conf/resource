@@ -2,10 +2,7 @@
   "data-share": {
     "shares": [
       {
-        "name": "{{wizard_share_name}}",
-        "permission": {
-          "rw": ["@PKG_ID@"]
-        }
+        "name": "{{wizard_share_name}}"
       }
     ]
   },

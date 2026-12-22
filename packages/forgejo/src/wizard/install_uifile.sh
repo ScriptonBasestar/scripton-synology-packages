@@ -25,7 +25,7 @@ for page in pages:
                 field["displayField"] = "name"
                 field["valueField"] = "name" if field["key"] == "wizard_share_name" else "real_path"
                 field["autoSelect"] = False
-                field["forceSelection"] = False
+                field["forceSelection"] = field["key"] == "wizard_share_name"
                 if field["key"] == "wizard_default_backup":
                     field["emptyText"] = "/volume1/backups/forgejo"
 # Report listener collisions as a hint. Installation validates the selected
@@ -76,12 +76,6 @@ if builds and int(builds[-1]) >= 72806:
     pages[port_page] = {
         "custom_render_fn": port_source.replace("__PORT_OPTIONS__", json.dumps(port_options)),
         "custom_render_name": "forgejo_install_ports"
-    }
-    location_source = (Path(sys.argv[1]) / "install_location.js").read_text(encoding="utf-8")
-    location_options = {"defaultShare": "@PKG_ID@", "korean": ko}
-    pages[0] = {
-        "custom_render_fn": location_source.replace("__LOCATION_OPTIONS__", json.dumps(location_options)),
-        "custom_render_name": "forgejo_install_location"
     }
     source = (Path(sys.argv[1]) / "backup_browser.js").read_text(encoding="utf-8")
     options = {"key": "wizard_default_backup", "initial": "@data/backups", "korean": ko}

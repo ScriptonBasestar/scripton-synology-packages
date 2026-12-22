@@ -4,7 +4,7 @@
     "items": [
       {
         "type": "combobox",
-        "desc": "기본 선택은 선택한 폴더에 기존 설치가 있으면 재사용하고, 폴더가 비어 있으면 새로 설치합니다. 새로 설치하려면 빈 폴더가 필요합니다.",
+        "desc": "채널의 instances/primary만 확인합니다. 기존 공유 폴더 루트 데이터는 사용하지 않습니다.",
         "subitems": [
           {
             "key": "wizard_install_mode",
@@ -14,11 +14,15 @@
             "store": [
               [
                 "auto",
-                "기존 설치가 있으면 재사용"
+                "기존 기본 인스턴스 재사용 또는 새로 생성"
               ],
               [
                 "fresh",
-                "빈 공유 폴더에 새로 설치"
+                "빈 기본 경로에 새로 설치"
+              ],
+              [
+                "reuse",
+                "기존 기본 인스턴스 재사용"
               ]
             ],
             "validator": {
@@ -29,12 +33,12 @@
       },
       {
         "type": "combobox",
-        "desc": "@DISPLAYNAME@의 설정, 저장소, LFS 객체, 로그와 SQLite 데이터를 저장할 공유 폴더입니다. PostgreSQL DB는 별도로 저장됩니다. 폴더가 없으면 패키지 볼륨에 생성됩니다.",
+        "desc": "DSM 제어판에서 공유 폴더와 @CHANNEL_DIR@ 하위 폴더를 미리 만들고 @PKG_ID@ 계정에 해당 하위 폴더만 쓰기 권한을 부여하세요.",
         "subitems": [
           {
             "key": "wizard_share_name",
             "desc": "공유 폴더",
-            "defaultValue": "@PKG_ID@",
+            "defaultValue": "scripton-forgejo",
             "validator": {
               "allowBlank": false,
               "regex": {
@@ -42,25 +46,19 @@
                 "errorText": "최상위 공유 폴더 이름(영문, 숫자, 공백, _, -)을 입력하세요."
               }
             },
-            "editable": true,
+            "editable": false,
             "store": [
               [
-                "@PKG_ID@",
-                "@PKG_ID@"
+                "scripton-forgejo",
+                "scripton-forgejo"
               ]
             ]
           }
         ]
       },
       {
-        "desc": "전용 폴더를 사용하세요. 이 폴더에 쓰기 권한이 있는 사람은 설정과 저장소를 바꿔 패키지 권한으로 코드를 실행할 수 있습니다. 접근 권한은 관리자에게만 주세요."
-      },
-      {
-        "desc": "다른 볼륨에 두려면 먼저 제어판에서 공유 폴더를 만든 뒤 그 이름을 입력하세요. 패키지를 제거해도 이 폴더는 유지됩니다. 기존 설치를 재사용하려면 app.ini가 있는 폴더를 입력하세요."
-      },
-      {
         "type": "combobox",
-        "desc": "기본 백업 위치는 데이터 공유 폴더의 backups입니다. 하위 폴더는 @data/backups/daily, 다른 공유 폴더는 /volume1/backups/forgejo처럼 입력하세요.",
+        "desc": "기본 백업 위치는 채널의 @CHANNEL_DIR@/backups입니다. 하위 폴더는 @data/backups/daily, 다른 공유 폴더는 /volume1/backups/forgejo처럼 입력하세요.",
         "subitems": [
           {
             "key": "wizard_default_backup",

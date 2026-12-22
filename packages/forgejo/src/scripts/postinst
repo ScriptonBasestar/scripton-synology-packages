@@ -10,8 +10,20 @@ unset wizard_admin_password
 # shellcheck source-path=SCRIPTDIR source=common
 . "$(dirname "$0")/common"
 
-share=$(share_path) || exit 1
+if [ "${SYNOPKG_PKG_STATUS:-}" = INSTALL ] && [ -z "${INSTANCE_WORK_PATH:-}" ] &&
+    [ "${wizard_install_mode:-auto}" != reuse ]; then
+    channel=$(share_path prepare) || exit 1
+else
+    channel=$(share_path current) || exit 1
+fi
+share="${channel}/instances/primary"
 if [ -n "${INSTANCE_WORK_PATH:-}" ]; then
+    instance=${INSTANCE_WORK_PATH##*/}
+    case "${instance}" in '' | primary | *[!a-z0-9-]*) fail "invalid instance ID"; exit 1 ;; esac
+    if [ "${INSTANCE_WORK_PATH}" != "${channel}/instances/${instance}" ]; then
+        fail "instance outside channel"
+        exit 1
+    fi
     share="${INSTANCE_WORK_PATH}"
 fi
 app_ini=$(app_ini_path "${share}")
@@ -20,9 +32,9 @@ if [ ! -r "${share}" ] || [ ! -x "${share}" ]; then
     exit 1
 fi
 if [ "${SYNOPKG_PKG_STATUS:-}" = UPGRADE ] && [ -n "${wizard_upgrade_backup:-}" ]; then
-    lifecycle_backup backup "${share}" "${wizard_upgrade_backup}" || exit 1
+    lifecycle_backup backup "${channel}" "${wizard_upgrade_backup}" || exit 1
     /usr/bin/python3 -I "${TARGET_DIR}/lib/backup_preference.py" store \
-        "${share}" "${wizard_upgrade_backup}" || {
+        "${channel}" "${wizard_upgrade_backup}" || {
         fail "백업은 완료했지만 기본 백업 경로를 저장하지 못했습니다."
         exit 1
     }
@@ -33,7 +45,7 @@ if [ "${SYNOPKG_PKG_STATUS:-}" = "UPGRADE" ]; then
 fi
 reuse_configuration() {
     if [ -z "${INSTANCE_WORK_PATH:-}" ] && [ -n "${wizard_default_backup:-}" ]; then
-        /usr/bin/python3 -I "${TARGET_DIR}/lib/backup_preference.py" store "${share}" "${wizard_default_backup}" || return 1
+        /usr/bin/python3 -I "${TARGET_DIR}/lib/backup_preference.py" store "${channel}" "${wizard_default_backup}" || return 1
     fi
     echo "keeping existing ${app_ini} and database"
 }
@@ -64,15 +76,9 @@ case "${install_mode}" in
             [ -e "${entry}" ] || [ -L "${entry}" ] || continue
             case "${entry##*/}" in
                 '#recycle' | '@eaDir') continue ;;
-                backups)
-                    if [ -z "${INSTANCE_WORK_PATH:-}" ] && [ -d "${entry}" ] && [ ! -L "${entry}" ]; then
-                        continue
-                    fi ;;
-                '.forgejo-instances.lock')
-                    if [ -f "${entry}" ] && [ ! -L "${entry}" ]; then continue; fi ;;
                 '.disabled') [ -z "${INSTANCE_WORK_PATH:-}" ] || continue ;;
             esac
-            fail "new installation requires an empty dedicated shared folder; choose a different empty folder or reuse the original configuration"
+            fail "new installation requires an empty instance directory"
             exit 1
         done
         ;;
@@ -81,7 +87,7 @@ esac
 # Validate a selected destination before creating any instance data.
 if [ -z "${INSTANCE_WORK_PATH:-}" ] && [ -n "${wizard_default_backup:-}" ]; then
     if ! /usr/bin/python3 -I "${TARGET_DIR}/lib/backup_preference.py" validate \
-        "${share}" "${wizard_default_backup}"; then
+        "${channel}" "${wizard_default_backup}"; then
         fail "백업 폴더를 확인하세요. @data/backups 또는 다른 공유 폴더의 쓰기 가능한 경로가 필요합니다."
         exit 1
     fi
@@ -451,7 +457,7 @@ domain_published=""
 trap 'exit 1' HUP INT TERM
 if [ -z "${INSTANCE_WORK_PATH:-}" ] && [ -n "${wizard_default_backup:-}" ]; then
     if ! /usr/bin/python3 -I "${TARGET_DIR}/lib/backup_preference.py" store \
-        "${share}" "${wizard_default_backup}"; then
+        "${channel}" "${wizard_default_backup}"; then
         fail "Forgejo는 생성했지만 기본 백업 경로를 저장하지 못했습니다. 설치 복구 후 백업 경로를 다시 지정하세요."
         exit 1
     fi

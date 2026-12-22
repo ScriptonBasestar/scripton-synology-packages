@@ -8,20 +8,12 @@ fi
 . "$(dirname "$0")/common"
 [ "${SYNOPKG_PKG_STATUS:-}" != UPGRADE ] || exit 0
 name="${wizard_share_name:-}"
-if ! /usr/bin/python3 -I -c 'import re,sys; name=sys.argv[1]; sys.exit(0 if name.strip() and re.fullmatch(r"[\w -]+", name) else 1)' "${name}"; then
-    fail "데이터 공유 폴더 이름을 확인하세요. 경로 대신 문자, 숫자, 공백, _, -로 된 공유 폴더 이름이 필요합니다."
+if ! channel=$(share_path preflight "${name}" 2>&1); then
+    fail "${channel}. DSM에서 @PKG_ID@ 계정의 공유 폴더 통과와 @CHANNEL_DIR@ 전용 권한을 확인하세요."
     exit 1
 fi
 case "${wizard_install_mode:-auto}" in
     reuse) exit 0 ;;
-    auto)
-        for volume in /volume[0-9]*; do
-            # The original config may only be readable after DSM applies the share ACL.
-            custom="${volume}/${name}/custom"
-            [ ! -f "${custom}/conf/app.ini" ] || exit 0
-            for directory in "${custom}" "${custom}/conf"; do
-                if [ -d "${directory}" ] && [ ! -x "${directory}" ]; then exit 0; fi
-            done
-        done ;;
+    auto) [ ! -f "${channel}/instances/primary/custom/conf/app.ini" ] || exit 0 ;;
 esac
 check_install_ports "${wizard_http_port:-@PORT_HTTP@}" "${wizard_ssh_port:-@PORT_SSH@}"

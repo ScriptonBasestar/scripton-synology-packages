@@ -26,22 +26,9 @@ fail() {
     return 1
 }
 
-# Print the data share path. The resource worker links exactly one share
-# (conf/resource data-share) under ${SHARES_DIR}; using the link keeps
-# WORK_PATH stable even if the share later moves to another volume.
+# Keep the DSM symlink in WORK_PATH when the volume changes.
 share_path() {
-    count=0
-    found=""
-    for entry in "${SHARES_DIR}"/*; do
-        [ -e "${entry}" ] || continue
-        count=$((count + 1))
-        found="${entry}"
-    done
-    if [ "${count}" -ne 1 ]; then
-        fail "expected exactly one shared folder linked under ${SHARES_DIR}, found ${count}"
-        return 1
-    fi
-    printf '%s\n' "${found}"
+    /usr/bin/python3 -I "$(dirname "$0")/channel_layout.py" "$@"
 }
 
 app_ini_path() {
@@ -126,7 +113,7 @@ remove_forgejo_data() {
         purge | backup-purge) ;;
         *) fail "unknown removal mode"; return 1 ;;
     esac
-    folder=$(share_path) || return 1
+    folder=$(share_path current) || return 1
     if [ "${wizard_remove_mode}" = purge ]; then
         lifecycle_backup "${1}purge" "${folder}" "${wizard_confirm_share:-}"
     else

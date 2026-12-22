@@ -14,14 +14,16 @@ template = "upgrade_options_krn" if ko else "upgrade_options"
 with (Path(sys.argv[1]) / template).open(encoding="utf-8") as stream:
     pages = json.load(stream)
 try:
-    share, = Path("/var/packages/@PKG_ID@/shares").iterdir()
+    sys.path.insert(0, "/var/packages/@PKG_ID@/target/lib")
+    from channel_layout import channel_root
+    share = channel_root()
     instances = share / "instances"
     names = ["primary"]
     if instances.is_dir():
-        names.extend(sorted(entry.name for entry in instances.iterdir()
+        names.extend(sorted(entry.name for entry in instances.iterdir() if entry.name != "primary"
                             if not entry.is_symlink() and (entry / ".registered").is_file()))
     parser = configparser.RawConfigParser()
-    with (share / "custom/conf/app.ini").open(encoding="utf-8") as stream:
+    with (share / "instances/primary/custom/conf/app.ini").open(encoding="utf-8") as stream:
         parser.read_string("[DEFAULT]\n" + stream.read())
     host = html.escape(parser.get("server", "DOMAIN", fallback=""))
     port = parser.getint("server", "HTTP_PORT")
@@ -37,7 +39,7 @@ try:
                    "Primary instance HTTP port: {}, SSH port: {}.<br>"
                    "An update preserves the current data path and ports.")
     description = preview.format(inventory, share_path, host, port, ssh_port)
-except (OSError, ValueError, configparser.Error):
+except (OSError, ValueError, ImportError, configparser.Error):
     description = "현재 설정 정보를 읽을 수 없습니다." if ko else "Could not read the current configuration."
 # File Station lists shares through the logged-in DSM session.
 field = pages[0]["items"][0]["subitems"][0]
@@ -51,7 +53,7 @@ field["autoSelect"] = False
 field["forceSelection"] = False
 field["emptyText"] = "/volume1/backups/forgejo"
 try:
-    value = (share / "custom/conf/backup-destination").read_text(encoding="utf-8").strip()
+    value = (share / "instances/primary/custom/conf/backup-destination").read_text(encoding="utf-8").strip()
     if (value.startswith("/") or value == "@data/backups" or value.startswith("@data/backups/")) and "\n" not in value and "\r" not in value:
         field["defaultValue"] = value
 except (OSError, NameError):

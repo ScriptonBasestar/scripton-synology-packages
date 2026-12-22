@@ -195,7 +195,10 @@ def render_templates(pkg: Package, ch: Channel, arch: str) -> dict[str, tuple[by
             rendered[f"payload/{rel}"] = (data, mode)
 
             # postuninst can run after DSM removes the target directory.
-            if pkg.name == "forgejo" and rel == "lib/lifecycle_backup.py":
+            if pkg.name == "forgejo" and rel in (
+                "lib/lifecycle_backup.py",
+                "lib/channel_layout.py",
+            ):
                 rendered[f"scripts/{path.name}"] = (data, 0o644)
 
     _include_manager_ui(pkg, ch, rendered)
@@ -230,7 +233,7 @@ def icon_paths(pkg: Package) -> dict[int, Path]:
 def firewall_sc(ch: Channel) -> bytes:
     ports = ",".join(str(p) for p in ch.ports.values())
     title = f"{ch.displayname} ({', '.join(name.upper() for name in ch.ports)})"
-    if ch.id in ("scripton-forgejo", "scripton-forgejo-lts"):
+    if ch.id in ("scripton-forgejo", "scripton-forgejo-stable"):
         title += " - default ports"
     lines = [
         f"[{ch.id}]",

@@ -4,7 +4,7 @@
     "items": [
       {
         "type": "combobox",
-        "desc": "기본 백업 위치는 데이터 공유 폴더의 backups입니다. 하위 폴더는 @data/backups/daily, 다른 공유 폴더는 /volume1/backups/forgejo처럼 입력하세요. 업데이트 시 선택한 위치에 백업합니다.",
+        "desc": "기본 백업 위치는 채널의 @CHANNEL_DIR@/backups입니다. 하위 폴더는 @data/backups/daily, 다른 공유 폴더는 /volume1/backups/forgejo처럼 입력하세요. 업데이트 시 선택한 위치에 백업합니다.",
         "subitems": [
           {
             "key": "wizard_upgrade_backup",

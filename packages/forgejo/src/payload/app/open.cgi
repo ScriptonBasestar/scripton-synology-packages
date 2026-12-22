@@ -2,13 +2,15 @@
 """Open the primary Forgejo instance at its configured public/LAN address."""
 import configparser
 import sys
-from pathlib import Path
 from urllib.parse import urlsplit
 
+sys.path.insert(0, "/var/packages/@PKG_ID@/target/lib")
+import channel_layout
+
 try:
-    share, = Path("/var/packages/@PKG_ID@/shares").iterdir()
+    share = channel_layout.channel_root()
     config = configparser.RawConfigParser()
-    with (share / "custom/conf/app.ini").open(encoding="utf-8") as stream:
+    with (share / "instances/primary/custom/conf/app.ini").open(encoding="utf-8") as stream:
         config.read_string("[DEFAULT]\n" + stream.read())
     url = config.get("server", "ROOT_URL").strip()
     if not url.isascii() or any(ord(c) < 33 or ord(c) == 127 or c == "\\" for c in url):

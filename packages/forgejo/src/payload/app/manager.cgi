@@ -3,7 +3,6 @@
 
 import contextlib
 import fcntl
-import glob
 import grp
 import hashlib
 import hmac
@@ -60,6 +59,7 @@ def diagnostic(event):
 syslog.openlog(PACKAGE + "-manager", facility=syslog.LOG_USER)
 diagnostic("stage=entry euid=%d web=%d" % (os.geteuid(), "REQUEST_METHOD" in os.environ))
 sys.path.insert(0, ROOT + "/target/lib")
+import channel_layout  # noqa: E402
 import domain_connection  # noqa: E402
 import admin_accounts  # noqa: E402
 
@@ -71,10 +71,10 @@ class UserError(Exception):
 
 
 def shared_folder():
-    shares = [path for path in glob.glob(ROOT + "/shares/*") if os.path.exists(path)]
-    if len(shares) != 1:
-        raise UserError("공유 폴더를 확인할 수 없습니다.", "500 Internal Server Error")
-    return shares[0]
+    try:
+        return str(channel_layout.channel_root())
+    except (OSError, ValueError):
+        raise UserError("공유 폴더를 확인할 수 없습니다.", "500 Internal Server Error") from None
 
 
 def response(status, body, headers=()):
@@ -152,7 +152,7 @@ def session_value(cookies):
 
 
 def token_secret():
-    path = shared_folder() + "/custom/conf/manager-csrf-key"
+    path = shared_folder() + "/instances/primary/custom/conf/manager-csrf-key"
     try:
         with open(path, "rb") as stream:
             key = stream.read()
@@ -432,9 +432,7 @@ def config_path(name):
 def instance_config(share, name):
     if name != "primary" and not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", name):
         raise UserError("인스턴스 이름이 올바르지 않습니다.")
-    relative = (
-        "custom/conf/app.ini" if name == "primary" else "instances/" + name + "/custom/conf/app.ini"
-    )
+    relative = "instances/" + name + "/custom/conf/app.ini"
     return os.path.join(share, relative)
 
 
@@ -847,6 +845,8 @@ def reserve_port_check(share, name, ports):
         if not os.path.isdir(root):
             raise UserError("인스턴스 폴더를 확인할 수 없습니다.")
         for entry in os.scandir(root):
+            if entry.name == "primary":
+                continue
             marker = os.path.join(entry.path, ".registered")
             if entry.is_symlink() or not entry.is_dir(follow_symlinks=False):
                 continue

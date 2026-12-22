@@ -4,23 +4,24 @@
 
 | DSM 표시 이름 | 패키지 ID | SPK 버전 | HTTP | SSH | 기본 공유 폴더 |
 | --- | --- | --- | --- | --- | --- |
-| Scripton Forgejo | `scripton-forgejo` | 17.0.4-5 | 8630 | 8631 | `scripton-forgejo` |
-| Scripton Forgejo LTS | `scripton-forgejo-lts` | 15.0.14-5 | 8635 | 8636 | `scripton-forgejo-lts` |
+| Scripton Forgejo (LTS) | `scripton-forgejo` | 15.0.14-6 | 8630 | 8631 | `scripton-forgejo` |
+| Scripton Forgejo Stable | `scripton-forgejo-stable` | 17.0.4-6 | 8635 | 8636 | `scripton-forgejo` |
 
 두 패키지는 서로 독립이라 같은 NAS에 같이 설치할 수 있다. 한 패키지 안에서는 같은 메이저(채널)
 안의 업데이트만 일어난다. LTS에서 stable로 옮기려면 백업 뒤 stable 패키지를 새로 설치하고 데이터를 이전한다.
 
 ## 런타임 구성
 
-- 실행 사용자: 패키지 전용 사용자 `scripton-forgejo`, `scripton-forgejo-lts` (root 아님)
-- 실행: `forgejo web --config <share>/custom/conf/app.ini --work-path <share>`
+- 실행 사용자: 패키지 전용 사용자 `scripton-forgejo`, `scripton-forgejo-stable` (root 아님)
+- 실행 경로는 `<share>/<channel>/instances/<이름>`이며 설정 파일은 그 아래 `custom/conf/app.ini`에 있다.
 - git: Synology **Git Server** 패키지가 제공 (`/var/packages/Git/target/bin`을 PATH에 둔다)
 - SSH: DSM의 sshd가 22번을 쓰므로 Forgejo 내장 SSH 서버를 채널 SSH 포트에서 돌린다
-- DB: 기본 SQLite (`<share>/data/forgejo.db`), 최초 설치 마법사에서 PostgreSQL 선택 가능
+- DB: 기본 SQLite (`<share>/<channel>/instances/<이름>/data/forgejo.db`), 최초 설치 마법사에서 PostgreSQL 선택 가능
 - 새 설치에서 HTTP·SSH 포트를 각각 지정할 수 있다. 기존 설치를 재사용하면 기존 포트를 유지한다. DSM 방화벽의 패키지 항목은 채널 기본 포트용이므로 포트를 변경하고 방화벽을 사용한다면 실제 포트에 맞는 허용 규칙을 추가한다.
-- DSM 패키지 센터에서 선택한 볼륨에는 실행 파일을 설치한다. Forgejo 마법사의 설치 위치는 설정·저장소·SQLite를 담을 데이터 공유 폴더다. 새 설치에서는 기본 이름을 사용하거나 새 공유 폴더 이름을 지정하거나 기존 전용 공유 폴더를 선택할 수 있다. 업데이트는 설치된 공유 폴더와 포트를 유지한다.
-- 백업을 같은 데이터 공유 폴더에 보관하면 기본 위치는 `backups/`다. 그 아래에 `team/daily` 같은 경로를 지정할 수 있다. 패키지는 이 트리를 백업 대상에서 제외하고 데이터 삭제 후에도 보존한다. 다른 공유 폴더를 사용할 때는 기존 폴더를 선택하거나 NAS 절대 경로를 입력한다. 예를 들어 볼륨 2의 `nas-backups` 공유 폴더 안에 만든 `forgejo` 폴더는 `/volume2/nas-backups/forgejo`다. File Station의 **속성 → 위치**에서 경로를 확인하고 패키지 계정에 쓰기 권한을 준다.
-
+- 설치 전에 공유 폴더 `scripton-forgejo`와 채널 폴더 `lts`, `stable`을 DSM에서 준비한다. 각 패키지 전용 내부 계정에 공유 폴더 루트 통과 권한을 주고 루트 쓰기는 허용하지 않는다. 해당 채널 폴더에는 읽기·쓰기·실행을 허용하고 다른 채널 폴더의 접근은 거부한다. DSM ACL을 직접 확인한다.
+  LTS 계정은 `scripton-forgejo`, Stable 계정은 `scripton-forgejo-stable`이다. 상위 폴더의 권한 상속과 그룹 권한도 확인한다.
+  계정이 DSM의 시스템 내부 사용자 목록에 나타나지 않으면 설치를 진행하지 않는다. 전체 사용자에게 쓰기 권한을 열지 않는다.
+- 백업 기본 위치는 채널별 `lts/backups/` 또는 `stable/backups/`다. 채널 경로 밖의 다른 공유 폴더에 백업하려면 사전에 해당 디렉터리와 패키지 계정 권한을 준비한다.
 ## 용도별 인스턴스와 외부 주소
 
 DSM 관리자 계정으로 로그인한 뒤 메인 메뉴에서 **Scripton Forgejo Instance Manager**를 연다.
@@ -28,8 +29,7 @@ DSM 관리자 계정으로 로그인한 뒤 메인 메뉴에서 **Scripton Forge
 설치 후 수신 포트를 바꾸려면 해당 인스턴스의 포트 설정에서 HTTP와 SSH 값을 확인하고 변경 내용을 미리 본 뒤 적용한다. 실행 중인 인스턴스는 적용 중 잠시 중단되며, 중지된 인스턴스는 중지 상태를 유지한다. 프록시를 사용하는 경우 DSM 역방향 프록시의 대상 HTTP 포트도 맞춘다. 방화벽·공유기에서 개별 포트를 허용하거나 전달하는 구성이라면 해당 규칙도 확인한다.
 시작·중지 버튼은 현재 상태에서 가능한 작업만 활성화된다. 버튼을 누르면 처리 중 상태를 표시하고 작업이 끝나면 결과와 목록의 상태를 갱신한다.
 각 인스턴스에서 Forgejo 관리자 이름과 이메일을 확인하고 비밀번호를 재설정할 수 있다. 해당 관리자는 다음 로그인에서 새 비밀번호를 지정한다.
-LTS는 **Scripton Forgejo LTS Instance Manager**를 사용한다. 기존 설치는 `primary`로 표시되며
-설정이나 저장소를 이동할 필요가 없다. 처음 설치하면 내부 네트워크 주소로 접속하며, 외부 도메인은 설치 후 관리 화면에서 인스턴스별로 연결한다.
+Stable은 **Scripton Forgejo Stable Instance Manager**를 사용한다. 각 채널의 기본 인스턴스 이름은 `primary`다. 처음 설치하면 내부 네트워크 주소로 접속하며, 외부 도메인은 설치 후 관리 화면에서 인스턴스별로 연결한다.
 
 | 접속 방식 | 선택할 때 | 설치 후 접속 |
 |---|---|---|
@@ -47,7 +47,7 @@ LAN을 선택하면 DNS와 인증서 설정 없이 설치된다. 실제 접근 �
 2. SQLite를 선택하면 해당 인스턴스에 DB 파일을 만든다. PostgreSQL을 선택하면 해당
    인스턴스 전용 DB와 계정을 먼저 준비한다. [PostgreSQL 준비 절차](postgresql.md)
 3. 생성 완료 안내가 나타나면 목록에서 새 인스턴스의 **시작**을 누른다. 새 인스턴스는 중지 상태로 등록된다. 추가 인스턴스의 설정·저장소·LFS·SQLite DB는
-   `<share>/instances/<이름>/` 아래에 저장한다. 관리자와 사용자는 각 Forgejo에서 따로 관리한다.
+   `<share>/<channel>/instances/<이름>/` 아래에 저장한다. 관리자와 사용자는 각 Forgejo에서 따로 관리한다.
    한 패키지의 인스턴스들은 Forgejo 버전과 DSM 실행 계정을 공유하며 함께 업그레이드된다.
 4. 리버스 프록시가 같은 NAS에 있으면 HTTP 수신 주소로 `127.0.0.1`을 사용한다.
    예를 들어 DSM 리버스 프록시의 원본은 `https://git.example.net:443`,
@@ -89,14 +89,16 @@ LAN을 선택하면 DNS와 인증서 설정 없이 설치된다. 실제 접근 �
 
 ## 공유 폴더 구조
 
-```
-<share>/
-  custom/conf/app.ini    최초 설치 때 생성, 이후 관리자 소유 (재설치·업그레이드 시 덮어쓰지 않음)
-  custom/conf/db-password.*  PostgreSQL 비밀번호 (PostgreSQL 사용 시)
-  data/forgejo.db        SQLite DB (SQLite 사용 시)
-  data/lfs/              LFS 객체
-  repositories/          Git 저장소
-  log/                   Forgejo 로그
+```text
+scripton-forgejo/
+  lts/
+    instances/primary/   기본 인스턴스 설정, 저장소, LFS, 로그
+    instances/<이름>/   추가 인스턴스
+    backups/            LTS 백업
+  stable/
+    instances/primary/   기본 인스턴스
+    instances/<이름>/   추가 인스턴스
+    backups/            Stable 백업
 ```
 
 `/var/packages/<id>/var/forgejo-console.log`에는 표준 출력·오류가 쌓인다(패키지 센터 "로그" 버튼).
@@ -106,10 +108,9 @@ LAN을 선택하면 DNS와 인증서 설정 없이 설치된다. 실제 접근 �
 Forgejo 웹 설치 화면은 **열지 않는다**. `INSTALL_LOCK = false`인 채로 포트가 열려 있으면 먼저 접속한 사람이
 관리자를 차지할 수 있기 때문이다. 대신 최초 설치 때 `postinst`가 다음을 한 번에 처리한다.
 
-설치 마법사의 기본 선택은 기존 `app.ini`가 있는 공유 폴더의 DB와 관리자 계정을 재사용한다.
-공유 폴더가 비어 있으면 새로 설치한다. 「빈 공유 폴더에 새로 설치」를 선택하면 폴더가
-비어 있어야 한다. DSM이 만든 `#recycle`과 `@eaDir`는 빈 폴더 검사에서 제외한다.
-재사용할 때 관리자 및 DB 입력란은 비워 둘 수 있다.
+설치 전에 채널별 디렉터리와 계정 권한을 준비한다. 해당 채널의 `instances/primary/custom/conf/app.ini`가 있으면 설정을 재사용한다. 비어 있는 채널에는 새 인스턴스를 만든다. 다른 채널의 데이터는 초기화 대상이 아니다.
+
+이전 개별 공유 폴더 구조는 자동 이전하지 않는다. 기존 Stable ID의 설치본을 LTS로 다운그레이드하는 경로도 제공하지 않는다. 기존 데이터가 있다면 별도 백업과 이전 절차가 필요하다.
 
 새 설치에서는 SQLite 또는 PostgreSQL을 선택한다. PostgreSQL은 먼저 패키지를 설치하고 빈 전용 DB와
 사용자를 준비한 뒤 호스트, 포트, DB 이름, 사용자 이름과 비밀번호를 입력한다.
@@ -149,7 +150,7 @@ Stable과 LTS는 각각 별도의 DB를 사용한다. 준비 절차와 연결 �
 ## 보안 경계
 
 공유 폴더에 쓸 수 있는 사람은 `app.ini`나 저장소의 git hook을 바꿔 패키지 사용자 권한으로 코드를 실행할 수 있다.
-그래서 **전용 공유 폴더**를 쓰고, 접근 권한은 패키지 사용자와 관리자에게만 준다. `postinst`는 `custom/conf`와 `data`를 `chmod 700`으로 만든다.
+그래서 채널 디렉터리별로 패키지 사용자와 관리자만 접근하도록 ACL을 설정한다. `postinst`는 `custom/conf`와 `data`를 `chmod 700`으로 만든다.
 다만 DSM 공유 폴더 ACL은 POSIX 모드보다 우선할 수 있으므로 제어판에서 권한을 직접 확인해야 한다.
 방화벽 정의(`.sc`)는 `port_forward="no"`라서 라우터 포트 포워딩 마법사에 제안되지 않는다.
 
@@ -225,14 +226,14 @@ DSM에 로그인한 탭의 메뉴에서 Instance Manager를 열어 **목록 조�
 ## 백업
 
 새 백업에는 파일별 SHA-256과 PostgreSQL 덤프에 사용한 런타임 버전이 기록된다.
-NAS에서 `/usr/bin/python3 -I /var/packages/scripton-forgejo-lts/target/lib/lifecycle_backup.py verify-archive /절대경로/백업.tar` 명령은
+NAS에서 `/usr/bin/python3 -I /var/packages/scripton-forgejo/target/lib/lifecycle_backup.py verify-archive /절대경로/백업.tar` 명령은
 아카이브 구조와 파일 체크섬을 확인하고 PostgreSQL 덤프를 SQL로 디코딩한다.
 기존 백업에는 검증 목록이 없어 근거 부족으로 종료 코드 2를 반환한다.
 체크섬은 출처를 인증하지 않으며 실제 DB·저장소 복원과 서비스 기동 검증을 대신하지 않는다.
 
-한 인스턴스를 백업하려면 Manager에서 중지한 뒤 해당 인스턴스의 **백업 → 백업하기**를 누른다. 저장 위치는 설치 마법사에서 선택한 백업 폴더이며 기본값은 데이터 공유 폴더의 `backups/`다. 완료 경로와 실패 사유는 같은 항목에서 확인한다. PostgreSQL을 연결한 인스턴스는 구성된 계정으로 DB 덤프를 생성할 수 있어야 한다.
+한 인스턴스를 백업하려면 Manager에서 중지한 뒤 해당 인스턴스의 **백업 → 백업하기**를 누른다. 저장 위치는 설치 마법사에서 선택한 백업 폴더이며 기본값은 채널의 `backups/`다. 완료 경로와 실패 사유는 같은 항목에서 확인한다. PostgreSQL을 연결한 인스턴스는 구성된 계정으로 DB 덤프를 생성할 수 있어야 한다.
 
-중지된 추가 인스턴스는 **인스턴스 제거**에서 이름을 확인한 뒤 목록에서 제거할 수 있다. 원래 파일은 공유 폴더의 `backups/archived-instances/` 아래로 이동하며, 연결한 PostgreSQL DB는 그대로 유지된다. 기본 인스턴스 `primary`는 패키지 센터에서 관리한다.
+중지된 추가 인스턴스는 **인스턴스 제거**에서 이름을 확인한 뒤 목록에서 제거할 수 있다. 원래 파일은 채널의 `backups/archived-instances/` 아래로 이동하며, 연결한 PostgreSQL DB는 그대로 유지된다. 기본 인스턴스 `primary`는 패키지 센터에서 관리한다.
 
 SQLite를 사용하면 공유 폴더를 백업한다(Hyper Backup 등). PostgreSQL을 사용하면 공유 폴더와
 PostgreSQL DB를 모두 백업한다. 일관된 사본을 위해 Forgejo를 중지하고 DB 백업 절차를 따른다.
@@ -241,7 +242,7 @@ PostgreSQL의 백업 방법은 [PostgreSQL 문서](postgresql.md#백업과-복�
 ### 패키지 센터에서 업데이트하기
 
 동일한 채널의 새 SPK를 수동 설치하거나 패키지 센터에서 업데이트한다.
-업데이트 마법사는 저장된 백업 경로를 제안한다. 저장한 경로가 없으면 데이터 공유 폴더의
+업데이트 마법사는 저장된 백업 경로를 제안한다. 저장한 경로가 없으면 채널의
 `backups/`가 기본값이다. 그대로 진행하면 패키징 리비전만 바뀌는 업데이트에서도 그 위치에 백업한다.
 다른 공유 폴더를 사용할 때는 백업 디렉터리를 미리 만든다.
 예를 들어 `/volume1/nas-backups/forgejo`에 패키지 계정의 쓰기 권한을 부여한다.
@@ -256,12 +257,12 @@ DSM 메뉴의 Instance Manager에서 인스턴스별 도메인 연결을 진행�
 
 패키지 센터의 제거 마법사는 공유 폴더, 등록 인스턴스, 보관되는 PostgreSQL DB를 표시한다.
 기본 선택은 데이터 보관이다. **백업 후 삭제**를 선택하면 저장된 백업 위치를 확인하거나 변경한다.
-두 삭제 옵션 모두 표시된 공유 폴더명을 직접 입력해야 한다.
-백업은 선택한 디렉터리에 `forgejo-<공유폴더>-*.tar`로 저장된다. 파일별 내용을
+두 삭제 옵션 모두 `scripton-forgejo/lts` 또는 `scripton-forgejo/stable`처럼 공유 폴더명과 채널을 함께 입력해야 한다.
+백업은 선택한 디렉터리에 `forgejo-<채널>-*.tar`로 저장된다. 파일별 내용을
 다시 읽어 검증한 뒤에만 삭제를 시작한다. **백업 없이 삭제**는 복구 사본을 만들지 않는다.
 다른 용도의 파일이 최상위에 있거나 등록되지 않은 인스턴스 또는 외부 저장 경로를 발견하면 작업을 중단한다.
 
-백업 파일의 `data/`는 공유 폴더 내용이고 `postgres/`는 인스턴스별 PostgreSQL 덤프다.
+백업 파일의 `data/`는 해당 채널의 인스턴스 내용이고 `postgres/`는 인스턴스별 PostgreSQL 덤프다.
 복구 시에는 Forgejo를 중지하고 동일한 공유 폴더 구조와 패키지 계정의 권한을 복원한 뒤
 PostgreSQL을 쓰는 인스턴스의 DB를 같은 시점의 덤프로 복원한다. 마지막으로 같은 채널 패키지에서
 기존 설치 재사용을 선택한다. 공유 폴더 자체, 외부 PostgreSQL DB, DSM 프록시·인증서와 DNS 레코드는 제거 후 유지된다.
@@ -276,6 +277,8 @@ stable 채널에 새 메이저가 나오면 이슈만 열린다. 수동으로 �
 3. 메이저 업그레이드는 Forgejo 릴리스 노트의 마이그레이션 주의 사항을 확인한다
 
 ## 검증 상태
+
+아래 실기기 기록은 이전 구조에서 얻었다. 공유 폴더의 채널별 권한 설정, 동시 실행과 백업·복원·제거는 아직 DSM에서 검증하지 않았다.
 
 | 항목 | 상태 |
 | --- | --- |

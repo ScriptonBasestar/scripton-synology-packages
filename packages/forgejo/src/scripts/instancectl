@@ -2,10 +2,10 @@
 # shellcheck source-path=SCRIPTDIR source=common
 . "$(dirname "$0")/common"
 
-share=$(share_path) || exit 1
-[ -f "${share}/custom/conf/app.ini" ] || { fail "primary configuration is missing"; exit 1; }
+share=$(share_path current) || exit 1
+[ -f "${share}/instances/primary/custom/conf/app.ini" ] || { fail "primary configuration is missing"; exit 1; }
 instances="${share}/instances"
-package_state="${share}/.forgejo-package-state"
+package_state="${VAR_DIR}/.forgejo-package-state"
 command_name="${1:-}"
 instance="${2:-}"
 
@@ -16,11 +16,11 @@ valid_id() {
 
 select_instance() {
     if [ "$1" = primary ]; then
-        work="${share}"
+        work="${instances}/primary"
         PID_FILE="${VAR_DIR}/forgejo.pid"
         CONSOLE_LOG="${VAR_DIR}/forgejo-console.log"
         home="${VAR_DIR}"
-        disabled="${share}/.primary-disabled"
+        disabled="${work}/.disabled"
     else
         valid_id "$1" || { fail "invalid instance ID: $1"; return 1; }
         work="${instances}/$1"
@@ -44,6 +44,7 @@ list_instances() {
     printf '%s\n' primary
     for entry in "${instances}"/*; do
         [ ! -L "${instances}" ] || { fail "instance directory must not be a symlink"; return 1; }
+        [ "${entry##*/}" != primary ] || continue
         [ ! -L "${entry}" ] || continue
         [ -d "${entry}" ] || continue
         [ ! -L "${entry}/.registered" ] || continue
@@ -320,7 +321,7 @@ case "${command_name}" in
     backup-worker)
         job="${VAR_DIR}/backup-jobs/${instance}"
         destination="@data/backups"
-        preference="${share}/custom/conf/backup-destination"
+        preference="${instances}/primary/custom/conf/backup-destination"
         if [ -f "${preference}" ] && [ ! -L "${preference}" ]; then
             destination=$(cat "${preference}") || exit 1
         fi

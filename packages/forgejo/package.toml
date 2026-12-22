@@ -39,24 +39,24 @@ source_url = "https://codeberg.org/forgejo/forgejo/src/tag/v{version}"
 x86_64 = "forgejo-{version}-linux-amd64.xz"
 aarch64 = "forgejo-{version}-linux-arm64.xz"
 
-[channels.stable]
+[channels.lts]
 id = "scripton-forgejo"
 displayname = "Scripton Forgejo"
-version = "17.0.4"
-revision = 5
-track = "latest"
-changelog = "DSM 패키지 센터와 메인 메뉴에 Scripton Forgejo 이름을 표시합니다. 패키지 ID와 데이터 경로는 유지합니다."
+version = "15.0.14"
+revision = 6
+track = "major"
+changelog = "기본 LTS 채널입니다. 공유 폴더의 lts/ 아래에 인스턴스와 백업을 분리합니다. 기존 루트 설치와 직접 호환되지 않습니다."
 admin_port = "http"
 ports = { http = 8630, ssh = 8631 }
-vars = {}
+vars = { CHANNEL_DIR = "lts" }
 
-[channels.lts]
-id = "scripton-forgejo-lts"
-displayname = "Scripton Forgejo LTS"
-version = "15.0.14"
-revision = 5
-track = "major"
-changelog = "DSM 패키지 센터와 메인 메뉴에 Scripton Forgejo LTS 이름을 표시합니다. 패키지 ID와 데이터 경로는 유지합니다."
+[channels.stable]
+id = "scripton-forgejo-stable"
+displayname = "Scripton Forgejo Stable"
+version = "17.0.4"
+revision = 6
+track = "latest"
+changelog = "Stable 채널입니다. 공유 폴더의 stable/ 아래에 인스턴스와 백업을 분리합니다. 기존 루트 설치와 직접 호환되지 않습니다."
 admin_port = "http"
 ports = { http = 8635, ssh = 8636 }
-vars = {}
+vars = { CHANNEL_DIR = "stable" }

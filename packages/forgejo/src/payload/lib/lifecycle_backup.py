@@ -19,6 +19,9 @@ import tempfile
 import time
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from channel_layout import channel_root
+
 PG = "/var/packages/scripton-postgresql/target/bin/pg"
 OWNED_ROOTS = {
     "custom",
@@ -26,8 +29,6 @@ OWNED_ROOTS = {
     "log",
     "repositories",
     "instances",
-    ".primary-disabled",
-    ".forgejo-package-state",
 }
 DSM_ROOTS = {"#recycle", "@eaDir", ".forgejo-instances.lock"}
 BACKUP_ROOT = "backups"
@@ -39,19 +40,24 @@ def within(path, parent):
 
 def resolve_share(value):
     share = Path(value).resolve(strict=True)
-    if (len(share.parts) != 3 or not share.is_dir()
-            or not re.fullmatch(r"volume[0-9]+", share.parent.name)):
-        raise ValueError("the Forgejo share must be a top-level /volumeN shared folder")
+    trusted = channel_root().resolve(strict=True)
+    if share != trusted or not share.is_dir():
+        raise ValueError("path is not this package's channel directory")
     return share
 
 
 def get_instances(share):
-    works = [("primary", share)]
+    works = [("primary", share / "instances" / "primary")]
     root = share / "instances"
     if root.is_symlink():
         raise ValueError("the instances directory is a symlink")
+    primary = root / "primary"
+    if primary.is_symlink() or not primary.is_dir():
+        raise ValueError("primary instance is missing or is a symlink")
     if root.exists():
         for entry in sorted(root.iterdir()):
+            if entry.name == "primary":
+                continue
             marker = entry / ".registered"
             if (
                 entry.is_symlink()
@@ -166,7 +172,7 @@ def destination(value, share, create=False):
         return target
 
     target = target.resolve(strict=True)
-    if not target.is_dir() or within(target, share):
+    if not target.is_dir() or within(target, share.parent):
         raise ValueError("backup directory must be outside the Forgejo share or under backups")
     parts = target.parts
     if len(parts) < 3 or not re.fullmatch(r"volume[0-9]+", parts[1]):
@@ -180,15 +186,13 @@ def backup_free_space(target):
     return shutil.disk_usage(target).free
 
 
-def snapshot(share, instance=False, primary=False):
+def snapshot(share, instance=False):
     result = {}
     root_dev = share.stat().st_dev
     excluded = [share / BACKUP_ROOT, *(share / name for name in DSM_ROOTS)]
-    if primary:
-        excluded.append(share / "instances")
     for entry in sorted(share.iterdir()):
-        if primary and entry.name == "instances":
-            continue
+        if not instance and entry.name not in ("instances", BACKUP_ROOT, *DSM_ROOTS):
+            raise ValueError("unrecognized channel item: " + str(entry))
         if entry.name == BACKUP_ROOT:
             if entry.is_symlink() or not entry.is_dir():
                 raise ValueError("reserved backups must be a directory, not a symlink")
@@ -306,8 +310,8 @@ def dump_postgres(parser, output, share):
     return env["SCRIPTON_PG_VERSION"]
 
 
-def backup(share, target, configs, instance=False, primary=False):
-    before = snapshot(share, instance=instance, primary=primary)
+def backup(share, target, configs, instance=False):
+    before = snapshot(share, instance=instance)
     required = sum(item[2] for item in before.values() if item[0] == "file")
     if backup_free_space(target) < required:
         raise ValueError("insufficient free space for the backup")
@@ -366,7 +370,7 @@ def backup(share, target, configs, instance=False, primary=False):
         verify_archive(archive, expected=contents, scratch=temp)
         with archive.open("rb") as stream:
             os.fsync(stream.fileno())
-        if snapshot(share, instance=instance, primary=primary) != before:
+        if snapshot(share, instance=instance) != before:
             raise ValueError("Forgejo data changed during backup; no data was deleted")
         fd, final = tempfile.mkstemp(
             prefix="forgejo-" + share.name + "-" + stamp + "-", suffix=".tar", dir=str(target)
@@ -570,7 +574,9 @@ def main():
         share = resolve_share(sys.argv[2])
         name = sys.argv[3]
         if name == "primary":
-            work = share
+            work = share / "instances" / "primary"
+            if work.is_symlink() or work.parent.is_symlink() or not work.is_dir():
+                raise ValueError("primary instance is missing or is a symlink")
         elif re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", name) and len(name) <= 40:
             work = share / "instances" / name
             marker = work / ".registered"
@@ -580,11 +586,9 @@ def main():
         else:
             raise ValueError("invalid instance name")
         excluded = [work / BACKUP_ROOT, *(work / item for item in DSM_ROOTS)]
-        if name == "primary":
-            excluded.append(work / "instances")
         config = read_config(work, work, excluded)
         backup(work, destination(sys.argv[4], share, create=True),
-               [(name, *config)], instance=True, primary=name == "primary")
+               [(name, *config)], instance=True)
         return
     if len(sys.argv) < 3:
         raise ValueError(
@@ -600,8 +604,8 @@ def main():
     expected_args = 4 if mode in ("backup", "purge") else 5
     if len(sys.argv) != expected_args:
         raise ValueError("incorrect number of arguments")
-    if mode != "backup" and sys.argv[-1] != share.name:
-        raise ValueError("confirmation must match the Forgejo shared folder name")
+    if mode != "backup" and sys.argv[-1] != share.parent.name + "/" + share.name:
+        raise ValueError("confirmation must match the Forgejo shared folder and channel")
     configs = [(name, *read_config(work, share)) for name, work in get_instances(share)]
     if check_only:
         current = snapshot(share)
