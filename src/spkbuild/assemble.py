@@ -194,6 +194,11 @@ def render_templates(pkg: Package, ch: Channel, arch: str) -> dict[str, tuple[by
                     raise AssembleError(f"{path}: invalid desktop configuration: {exc}") from exc
             rendered[f"payload/{rel}"] = (data, mode)
 
+            if pkg.name == "forgejo" and rel == "lib/instance_settings.py":
+                # The incoming wizard runs before the new target is installed.
+                rendered[f"WIZARD_UIFILES/{path.name}"] = (data, 0o644)
+                rendered[f"scripts/{path.name}"] = (data, 0o644)
+
             # postuninst can run after DSM removes the target directory.
             if pkg.name == "forgejo" and rel in (
                 "lib/lifecycle_backup.py",

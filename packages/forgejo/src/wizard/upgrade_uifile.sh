@@ -9,6 +9,9 @@ import re
 import sys
 from pathlib import Path
 
+sys.path.insert(0, sys.argv[1])
+import instance_settings as policy
+
 ko = os.environ.get("SYNOPKG_DSM_LANGUAGE") == "krn"
 template = "upgrade_options_krn" if ko else "upgrade_options"
 with (Path(sys.argv[1]) / template).open(encoding="utf-8") as stream:
@@ -39,6 +42,14 @@ try:
                    "Primary instance HTTP port: {}, SSH port: {}.<br>"
                    "An update preserves the current data path and ports.")
     description = preview.format(inventory, share_path, host, port, ssh_port)
+    for name in names:
+        path = instances / name / "custom/conf/app.ini"
+        try:
+            values = policy.summary(path.read_text(encoding="utf-8"), ko)
+            detail = " / ".join(values)
+        except (OSError, ValueError):
+            detail = "설정 확인 불가" if ko else "Settings unavailable"
+        description += "<br>" + html.escape(name + " — " + detail)
 except (OSError, ValueError, ImportError, configparser.Error):
     description = "현재 설정 정보를 읽을 수 없습니다." if ko else "Could not read the current configuration."
 # File Station lists shares through the logged-in DSM session.

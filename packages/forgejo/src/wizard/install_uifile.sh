@@ -7,6 +7,9 @@ import re
 import sys
 from pathlib import Path
 
+sys.path.insert(0, sys.argv[1])
+import instance_settings as policy
+
 ko = os.environ.get("SYNOPKG_DSM_LANGUAGE") == "krn"
 source = "install_options_krn" if ko else "install_options"
 with (Path(sys.argv[1]) / source).open(encoding="utf-8") as stream:
@@ -59,6 +62,8 @@ if not version:
         version = match.group(1) if match else ""
     except OSError:
         pass
+fields = policy.schema(ko)
+existing = policy.existing_shares(ko)
 builds = re.findall(r"\d+", version)
 if builds and int(builds[-1]) >= 72806:
     for page in pages:
@@ -89,12 +94,28 @@ if builds and int(builds[-1]) >= 72806:
                              for field in item.get("subitems", [])))
     generator = (Path(sys.argv[1]) / "install_password.js").read_text(encoding="utf-8")
     location = (Path(sys.argv[1]) / "install_location.js").read_text(encoding="utf-8")
-    options = {"ko": ko, "page": pages.pop(admin_page), "defaultShare": "@PKG_ID@"}
+    options = {"ko": ko, "page": pages.pop(admin_page), "defaultShare": "@PKG_ID@",
+               "fields": fields, "existing": existing}
     # One form owns the install mode and its conditional account requirements.
     pages[0] = {
         "custom_render_fn": generator.replace("__LOCATION_MIXIN__", location).replace(
             "__ADMIN_OPTIONS__", json.dumps(options)),
         "custom_render_name": "forgejo_install_admin"
     }
+else:
+    import html
+    hint = "새 설치에만 적용합니다. 기존 설정은 유지됩니다." if ko else "New installations only. Existing settings are preserved."
+    items = [{"desc": hint}]
+    for field in fields:
+        option = {"key": policy.PREFIX + field["key"], "desc": field["label"],
+                  "defaultValue": field["initial"], "validator": {"allowBlank": False}}
+        choices = field["options"]
+        if choices:
+            option.update({"editable": False, "store": list(choices.items())})
+        items.append({"type": "combobox" if choices else "textfield", "subitems": [option]})
+    for name, summary in existing.items():
+        if summary:
+            items.append({"desc": html.escape(name + " — " + " / ".join(summary))})
+    pages.append({"step_title": "서비스와 접근 정책" if ko else "Service and access", "items": items})
 print(json.dumps(pages, ensure_ascii=True))
 PY

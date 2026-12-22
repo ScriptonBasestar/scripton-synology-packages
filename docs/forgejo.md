@@ -4,8 +4,8 @@
 
 | DSM 표시 이름 | 패키지 ID | SPK 버전 | HTTP | SSH | 기본 공유 폴더 |
 | --- | --- | --- | --- | --- | --- |
-| Scripton Forgejo LTS | `scripton-forgejo-lts` | 15.0.14-11 | 8630 | 8631 | `scripton-forgejo-lts` |
-| Scripton Forgejo Stable | `scripton-forgejo-stable` | 17.0.4-11 | 8635 | 8636 | `scripton-forgejo-stable` |
+| Scripton Forgejo LTS | `scripton-forgejo-lts` | 15.0.14-12 | 8630 | 8631 | `scripton-forgejo-lts` |
+| Scripton Forgejo Stable | `scripton-forgejo-stable` | 17.0.4-12 | 8635 | 8636 | `scripton-forgejo-stable` |
 
 신규 설치의 권장 채널은 LTS다. 패키지 ID와 파일명에는 두 채널 모두 채널명을 명시한다. 공유 폴더의 기본 이름은 각 패키지 ID와 같다.
 
@@ -22,6 +22,42 @@
 - 새 설치에서 HTTP·SSH 포트를 각각 지정할 수 있다. 기존 설치를 재사용하면 기존 포트를 유지한다. DSM 방화벽의 패키지 항목은 채널 기본 포트용이므로 포트를 변경하고 방화벽을 사용한다면 실제 포트에 맞는 허용 규칙을 추가한다.
 - DSM이 설치하는 채널의 전용 공유 폴더를 만들고 해당 패키지 계정에만 읽기·쓰기를 부여한다. 설치 스크립트가 그 안에 채널과 인스턴스 디렉터리를 만든다. 같은 이름의 기존 폴더에 관련 없는 데이터가 있으면 설치를 중단한다.
 - 백업 기본 위치는 채널별 `lts/backups/` 또는 `stable/backups/`다. 채널 경로 밖의 다른 공유 폴더에 백업하려면 사전에 해당 디렉터리와 패키지 계정 권한을 준비한다.
+## 서비스와 접근 정책
+
+DSM의 **Scripton Forgejo LTS Manager** 또는 **Scripton Forgejo Stable Manager**에서 인스턴스를 펼치고
+**서비스와 접근 정책**을 연다. 신규 설치와 추가 인스턴스는 다음 기본값을 사용한다.
+DSM 7.2.2 이상에서는 관리자 입력 화면의 **고급 설정**에 마지막 네 항목을 둔다.
+
+| 항목 | 신규 기본값 | 저장 위치 |
+| --- | --- | --- |
+| 서비스 이름 | Forgejo | 최상위 `APP_NAME` |
+| 회원가입 | 차단 | `[service] DISABLE_REGISTRATION`과 가입 버튼 |
+| 로그인 필수 | 사용 | `[service] REQUIRE_SIGNIN_VIEW` |
+| 새 저장소 기본 공개 범위 | 비공개 | `[repository] DEFAULT_PRIVATE` |
+| 신규 저장소 비공개 강제 | 사용 안 함 | `[repository] FORCE_PRIVATE` |
+| 내장 SSH | 사용 | `[server] START_SSH_SERVER`와 `DISABLE_SSH` |
+| Git LFS | 사용 | `[server] LFS_START_SERVER` |
+| Forgejo Actions | 사용 안 함 | `[actions] ENABLED` |
+
+- 가입을 차단하면 관리자가 사용자를 만든다. 로그인 필수는 익명 웹·API 접근에 영향을 준다.
+  비공개 강제는 새 저장소에 적용된다. 기존 저장소의 공개 상태는 그대로 유지된다.
+- 내장 SSH를 꺼도 포트 번호는 유지하고 다른 인스턴스에 배정하지 않는다.
+  LFS를 끄면 기존 LFS 객체의 전송도 중단된다. Actions 실행에는 별도 러너가 필요하다.
+- Manager는 화면을 열거나 새로고침할 때 해당 인스턴스의 `app.ini`를 읽는다.
+  설정이 생략된 경우 [LTS](https://forgejo.org/docs/v15.0/admin/config-cheat-sheet/)와
+  [Stable](https://forgejo.org/docs/v17.0/admin/config-cheat-sheet/)의 기본값을 표시한다.
+  외부에서 파일을 바꾸면 실제 반영에는 재시작이 필요하다. Forgejo 내부 DB에만 저장된 별도 옵션은 동기화하지 않는다.
+- **변경 미리보기**에서 현재 값과 변경값을 비교한 후 **미리본 변경 적용**을 누른다.
+  파일이 달라졌으면 새로고침하고 다시 검토한다. 실행 중인 인스턴스는 일시 중단 후 다시 시작한다.
+  중지된 인스턴스는 다음 시작 때 적용된다.
+- 직전 파일 한 개는 같은 디렉터리의 `app.ini.manager-previous`에 보관한다.
+  이 파일에도 비밀값이 있으므로 접근을 제한한다. 재시작 실패 시 원래 설정과 실행 상태 복구를 시도한다.
+  그 사이 외부 수정이 감지되면 자동 덮어쓰기를 중단한다. 복구 실패 시 인스턴스 상태와 로그를 확인한다.
+- 재설치 시 선택한 공유 폴더의 기본 인스턴스 설정을 읽을 수 있으면 기존값을 표시한다.
+  패키지 계정이 없거나 권한·경로 확인에 실패하면 설치 후 Manager에서 확인한다.
+  기존 설치 재사용 시 이후 단계의 신규 설치용 포트, DB, 백업 기본값은 무시한다.
+  업데이트 화면에서는 인스턴스별 설정을 요약한다. 기존 설치에 새 기본값을 일괄 적용하지 않는다.
+
 ## 용도별 인스턴스와 외부 주소
 
 DSM 관리자 계정으로 로그인한 뒤 메인 메뉴에서 **Scripton Forgejo LTS Manager**를 연다.

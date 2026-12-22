@@ -1,6 +1,6 @@
 (function () {
     "use strict";
-    const {ko, page, defaultShare} = __ADMIN_OPTIONS__;
+    const {ko, page, defaultShare, fields, existing} = __ADMIN_OPTIONS__;
     const reservedShares = ["scripton-forgejo", "scripton-forgejo-lts", "scripton-forgejo-stable",
         "scripton-postgresql", "home", "homes", "web", "web_packages", "docker", "photo",
         "music", "video", "public", "surveillance", "usbshare", "netbackup"];
@@ -23,12 +23,17 @@
             return {getNext, baseCheckState: checkState, headline: page.step_title};
         },
         data() {
-            return {name: username.defaultValue, email: "", secret: "", visible: false, message: ""};
+            const policy = Object.fromEntries(fields.map(field => [field.key, field.initial]));
+            return {policy, name: username.defaultValue, email: "", secret: "", visible: false, message: ""};
         },
         computed: {
             error() {
                 if (this.locationError) return this.locationError;
                 if (this.reuse) return "";
+                const title = this.policy.title;
+                if (title.trim() !== title || !/^[\p{L}\p{N}_ .:()&+\/-]{1,80}$/u.test(title)) {
+                    return ko ? "서비스 이름을 확인하세요 (1~80자)." : "Check the service name (1–80 characters).";
+                }
                 if (!validName.test(this.name)) return username.validator.regex.errorText;
                 if (!this.email.trim() || !validEmail.test(this.email)) return email.validator.regex.errorText;
                 if (this.secret.length < temporary.validator.minLength) {
@@ -53,6 +58,8 @@
             },
             getValues() {
                 return {
+                    ...this.reuse ? {} : Object.fromEntries(fields.map(field =>
+                        ["wizard_policy_" + field.key, this.policy[field.key]])),
                     wizard_share_name: this.shareName,
                     wizard_share_choice: this.reuse ? "select" : this.choice,
                     wizard_install_mode: this.reuse ? "reuse" : "fresh",
@@ -60,6 +67,38 @@
                     wizard_admin_email: this.reuse ? "" : this.email,
                     wizard_admin_password: this.reuse ? "" : this.secret
                 };
+            },
+            policyControls(h) {
+                if (this.reuse) {
+                    const items = Object.prototype.hasOwnProperty.call(existing, this.shareName)
+                        ? existing[this.shareName] : null;
+                    return h("div", [
+                        h("strong", ko ? "기존 설정 유지" : "Existing settings retained"),
+                        h("p", ko ? "이후 백업 위치, 포트, DB 입력값은 새 설치에만 적용됩니다."
+                            : "The following backup location, ports and DB inputs apply to new installations only."),
+                        items?.length ? h("ul", items.map(item => h("li", item))) : h("p", ko
+                            ? "저장된 설정을 읽지 못했습니다. 재사용 시 초기화하지 않으며 설치 후 Manager에서 확인하세요."
+                            : "Settings unavailable. They will not be reset. Check Manager after reuse.")
+                    ]);
+                }
+                const controls = fields.map(field => {
+                    const value = this.policy[field.key];
+                    const update = event => { this.policy[field.key] = event.target.value; };
+                    const options = Object.entries(field.options);
+                    const input = options.length ? h("select", {on: {change: update}},
+                        options.map(([id, label]) => h("option", {key: id, attrs: {value: id},
+                            domProps: {selected: id === value}}, label)))
+                        : h("input", {attrs: {maxlength: 80, required: true}, domProps: {value}, on: {input: update}});
+                    return h("label", {key: field.key, style: {display: "block", margin: "6px 0"}},
+                        [field.label + " ", input]);
+                });
+                return h("fieldset", [
+                    h("legend", ko ? "서비스와 접근 정책" : "Service and access"),
+                    ...controls.slice(0, 4),
+                    h("details", [h("summary", ko ? "고급 설정" : "Advanced settings"),
+                        ...controls.slice(4), h("p", ko ? "비공개 강제는 신규 저장소의 기본 공개 범위보다 우선합니다."
+                            : "Force private overrides default visibility for new repositories.")])
+                ]);
             },
             generate() {
                 try {
@@ -111,6 +150,7 @@
                         h("div", {attrs: {role: "status"}}, this.message),
                         h("details", [h("summary", ko ? "예약 이름" : "Reserved names"), reserved.desc])
                     ],
+                    this.policyControls(h),
                     h("p", help.desc)
                 ])
             ]);

@@ -62,6 +62,7 @@ sys.path.insert(0, ROOT + "/target/lib")
 import channel_layout  # noqa: E402
 import domain_connection  # noqa: E402
 import admin_accounts  # noqa: E402
+import instance_settings as policy  # noqa: E402
 
 
 class UserError(Exception):
@@ -881,7 +882,85 @@ def probe_ports(ports):
                 raise UserError("포트 " + str(port) + "를 사용할 수 없습니다. 다른 포트를 선택하세요.") from error
 
 
-def apply_ports(form):
+def policy_inputs(values):
+    fields = []
+    for field in policy.schema():
+        key = field["key"]
+        name = policy.PREFIX + key
+        value = values[key]
+        if field["options"]:
+            choices = "".join(
+                '<option value="' + option + '"' + (" selected" if option == value else "")
+                + ">" + label + "</option>" for option, label in field["options"].items()
+            )
+            control = '<select name="' + name + '">' + choices + '</select>'
+        else:
+            control = ('<input required maxlength="80" name="' + name
+                       + '" value="' + html.escape(value, quote=True) + '">')
+        fields.append("<label>" + field["label"] + " " + control + "</label>")
+    return ('<div class="fields">' + "".join(fields) + '</div>'
+            '<p>회원가입을 차단하면 관리자가 계정을 만듭니다. 비공개 강제는 신규 저장소에만 적용되며 기본 공개 범위보다 우선합니다.</p>')
+
+
+def policy_request(form):
+    try:
+        return policy.submitted(form)
+    except ValueError as error:
+        raise UserError(str(error)) from error
+
+
+def policy_plan(name, original, form):
+    if hashlib.sha256(original.encode()).hexdigest() != form.get("config_hash"):
+        raise UserError("외부에서 설정이 변경됐습니다. 화면을 새로고침한 뒤 다시 검토하세요.", "409 Conflict")
+    values = policy_request(form)
+    try:
+        updated = policy.update(original, values)
+    except ValueError as error:
+        raise UserError(str(error)) from error
+    if original == updated:
+        raise UserError("변경할 설정이 없습니다.")
+    data = ("policy\0" + name + "\0" + form["config_hash"] + "\0" + updated).encode()
+    proof = hmac.new(token_secret(), data, hashlib.sha256).hexdigest()
+    return updated, values, proof
+
+
+def policy_controls(name, token, config, preview):
+    active = preview and preview[0] == name
+    section = ('<details class="instance-policy"' + (" open" if active else "")
+               + '><summary>서비스와 접근 정책</summary>')
+    try:
+        current = policy.read(config)
+    except ValueError:
+        return section + "<p>지원하지 않는 app.ini 형식입니다. 설정 파일을 확인하세요.</p></details>"
+    digest = hashlib.sha256(config.encode()).hexdigest()
+    if active and preview[1] != digest:
+        raise UserError("미리보기 중 설정이 변경됐습니다. 새로고침하세요.", "409 Conflict")
+    def hidden(key, value):
+        return '<input type="hidden" name="' + key + '" value="' + html.escape(value, quote=True) + '">'
+    header = ('<form method="post">' + hidden("token", token) + hidden("instance", name)
+              + hidden("config_hash", digest))
+    section += ('<p>현재 app.ini에 저장된 값입니다. 외부 변경은 새로고침으로 확인하고, 실행 중인 서비스에는 재시작 후 반영됩니다.</p>'
+                + header + hidden("action", "policy-preview") + policy_inputs(current)
+                + '<button>변경 미리보기</button></form>')
+    if active:
+        _, _, desired, proof = preview
+        section += header + hidden("action", "policy-apply") + hidden("proof", proof)
+        changes = []
+        for field in policy.schema():
+            key, options = field["key"], field["options"]
+            section += hidden(policy.PREFIX + key, desired[key])
+            if current[key] != desired[key]:
+                before = options.get(current[key], current[key])
+                after = options.get(desired[key], desired[key])
+                changes.append("<li>" + field["label"] + " · " + html.escape(before)
+                               + " → " + html.escape(after) + "</li>")
+        section += ('<h3>적용할 변경</h3><ul>' + "".join(changes) + '</ul>'
+                    '<p>직전 설정 한 개를 보관합니다. 실행 중이면 잠시 중단 후 재시작합니다. 중지 상태는 유지합니다.</p>'
+                    '<button>미리본 변경 적용</button></form>')
+    return section + "</details>"
+
+
+def apply_instance_change(form, *, service=False):
     name = form.get("instance", "")
     share, path = config_path(name)
     lock_fd = os.open(os.path.join(share, ".forgejo-instances.lock"), os.O_CREAT | os.O_RDWR, 0o600)
@@ -897,17 +976,31 @@ def apply_ports(form):
                 raise UserError("인스턴스를 찾을 수 없습니다.")
         with open(path, encoding="utf-8", newline="") as stream:
             original = stream.read()
-        if not hmac.compare_digest(hashlib.sha256(original.encode()).hexdigest(),
-                                   form.get("config_hash", "")):
-            raise UserError("설정이 변경됐습니다. 포트 변경을 다시 검토하세요.")
-        changes, old_http, old_ssh = port_change_plan(original, form)
-        ports = [int(changes["HTTP_PORT"]), int(changes["SSH_LISTEN_PORT"])]
-        if ports == [old_http, old_ssh]:
-            return
-        reserve_port_check(share, name, ports)
-        updated = update_server(original, changes)
-        if updated == original:
-            return
+        retained_ports = set()
+        if service:
+            updated, desired, proof = policy_plan(name, original, form)
+            if not hmac.compare_digest(proof.encode(), form.get("proof", "").encode()):
+                raise UserError("설정 미리보기를 다시 확인하세요.")
+            ports = []
+            if desired["ssh"] == "true" and policy.read(original)["ssh"] == "false":
+                ssh = server_values(original).get("SSH_LISTEN_PORT", "")
+                if not ssh.isdecimal() or not 1 <= int(ssh) <= 65535:
+                    raise UserError("SSH 수신 포트를 확인하세요.")
+                ports = [int(ssh)]
+                reserve_port_check(share, name, ports)
+        else:
+            if not hmac.compare_digest(hashlib.sha256(original.encode()).hexdigest(),
+                                       form.get("config_hash", "")):
+                raise UserError("설정이 변경됐습니다. 포트 변경을 다시 검토하세요.")
+            changes, old_http, old_ssh = port_change_plan(original, form)
+            ports = [int(changes["HTTP_PORT"]), int(changes["SSH_LISTEN_PORT"])]
+            if ports == [old_http, old_ssh]:
+                return
+            retained_ports = {old_http, old_ssh}
+            reserve_port_check(share, name, ports)
+            updated = update_server(original, changes)
+            if updated == original:
+                return
         env = {"INSTANCE_LOCK_HELD": "1"}
         status = subprocess.run(
             [CONTROL, "status", name],
@@ -918,25 +1011,38 @@ def apply_ports(form):
         if status.returncode not in (0, 3):
             raise UserError("인스턴스 상태를 확인할 수 없습니다.", "500 Internal Server Error")
         running = status.returncode == 0
-        probe_ports([port for port in ports if not running or port not in (old_http, old_ssh)])
+        probe_ports([port for port in ports if not running or port not in retained_ports])
+        if service:
+            atomic_config(path + ".manager-previous", original)
+        written = False
         if running:
             run_control(["volatile-stop", name], env, (lock_fd,))
         try:
             probe_ports(ports)
+            with open(path, encoding="utf-8", newline="") as stream:
+                if stream.read() != original:
+                    raise UserError("외부에서 설정이 변경되어 저장하지 않았습니다.")
             atomic_config(path, updated)
+            written = True
             if running:
                 run_control(["volatile-start", name], env, (lock_fd,))
         except (OSError, UserError, subprocess.SubprocessError) as error:
             try:
                 if running:
                     run_control(["volatile-stop", name], env, (lock_fd,))
-                atomic_config(path, original)
+                if written:
+                    with open(path, encoding="utf-8", newline="") as stream:
+                        if stream.read() != updated:
+                            raise UserError("외부 변경이 있어 자동 복원을 중단했습니다.")
+                    atomic_config(path, original)
                 if running:
                     run_control(["volatile-start", name], env, (lock_fd,))
             except (OSError, UserError, subprocess.SubprocessError) as rollback_error:
                 raise UserError("설정 또는 이전 인스턴스 실행 상태를 복원하지 못했습니다.",
                                 "500 Internal Server Error") from rollback_error
-            raise UserError("포트 변경에 실패해 기존 설정을 복원했습니다. " + str(error),
+            if not written and isinstance(error, UserError):
+                raise error
+            raise UserError("변경에 실패해 기존 설정을 복원했습니다. " + str(error),
                             "500 Internal Server Error") from error
     finally:
         os.close(lock_fd)
@@ -1031,7 +1137,7 @@ def port_inventory(reservations):
     )
 
 
-def page(token, message="", preview=None, focus=None, lifecycle_result=None, port_preview=None):
+def page(token, message="", preview=None, focus=None, lifecycle_result=None, port_preview=None, policy_preview=None):
     safe = html.escape
     # Sample before listing so a just-completed job cannot leave a stale list.
     creation = creation_notice()
@@ -1265,6 +1371,7 @@ def page(token, message="", preview=None, focus=None, lifecycle_result=None, por
                 + ("" if status_code == 3 else " disabled")
                 + '>인스턴스 제거</button></form></fieldset></details>'
             )
+        row += policy_controls(name, token, config_text, policy_preview)
         row += '<details class="instance-admin"><summary>관리자 계정</summary>'
         row += admin_controls(name, token, config, work_path(config))
         row += '</details>'
@@ -1309,7 +1416,7 @@ def page(token, message="", preview=None, focus=None, lifecycle_result=None, por
 <label>PostgreSQL DB 이름 <input name="db_name"></label>
 <label>PostgreSQL 사용자 <input name="db_user"></label>
 <label>PostgreSQL 비밀번호 <input name="db_password" type="password"></label>
-</div><h2>관리자 계정</h2><div class="fields"><label>관리자 이름 <input name="admin_user" required placeholder="siteadmin"
+</div><h2>서비스와 접근 정책</h2>""" + policy_inputs(policy.DEFAULTS) + """<h2>관리자 계정</h2><div class="fields"><label>관리자 이름 <input name="admin_user" required placeholder="siteadmin"
  aria-describedby="admin-name-help" pattern='""" + safe(ADMIN_NAME_PATTERN, quote=True) + """'></label>
 
 <label>관리자 이메일 <input name="admin_email" type="email" required></label>
@@ -1355,6 +1462,7 @@ def main():
     lifecycle_result = None
     preview = None
     port_preview = None
+    policy_preview = None
     focus = None
     origin = request_origin()
     if method == "GET" and os.environ.get("HTTP_X_FORGEJO_CREATE_STATUS") == "1":
@@ -1460,6 +1568,7 @@ def main():
                 "wizard_admin_password": "admin_password",
             }
             environment = {key: form.get(value, "") for key, value in fields.items()}
+            environment.update({policy.PREFIX + k: v for k, v in policy_request(form).items()})
             environment["wizard_access_mode"] = mode
             environment["INSTANCE_BIND"] = "127.0.0.1" if mode == "ddns" else "0.0.0.0"
             start_creation(name, environment)
@@ -1495,6 +1604,15 @@ def main():
             if not port.isdecimal() or not 1 <= int(port) <= 65535:
                 raise UserError("인스턴스 HTTP 포트를 확인할 수 없습니다.")
             preview = (name, changes, hashlib.sha256(current.encode()).hexdigest(), port, previous)
+        elif action == "policy-preview":
+            _, path = config_path(name)
+            with open(path, encoding="utf-8", newline="") as stream:
+                current = stream.read()
+            _, desired, proof = policy_plan(name, current, form)
+            policy_preview = (name, form["config_hash"], desired, proof)
+        elif action == "policy-apply":
+            apply_instance_change(form, service=True)
+            message = name + " 인스턴스의 서비스 설정을 적용했습니다."
         elif action == "port-preview":
             _, path = config_path(name)
             with open(path, encoding="utf-8", newline="") as stream:
@@ -1505,7 +1623,7 @@ def main():
             previous = server_values(current)
             port_preview = (name, changes, hashlib.sha256(current.encode()).hexdigest(), previous)
         elif action == "port-apply":
-            apply_ports(form)
+            apply_instance_change(form)
             message = "포트를 변경했습니다. 방화벽과 프록시 설정을 확인하세요."
         elif action == "apply":
             apply_settings(form)
@@ -1526,7 +1644,8 @@ def main():
     if origin.startswith("https://"):
         cookie += "; Secure"
     response("200 OK", page(token, message, preview, focus,
-                            lifecycle_result=lifecycle_result, port_preview=port_preview),
+                            lifecycle_result=lifecycle_result, port_preview=port_preview,
+                            policy_preview=policy_preview),
              ["Set-Cookie: " + cookie])
 
 

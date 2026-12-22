@@ -47,9 +47,7 @@ if [ "${SYNOPKG_PKG_STATUS:-}" = "UPGRADE" ]; then
     install_mode="reuse"
 fi
 reuse_configuration() {
-    if [ -z "${INSTANCE_WORK_PATH:-}" ] && [ -n "${wizard_default_backup:-}" ]; then
-        /usr/bin/python3 -I "${TARGET_DIR}/lib/backup_preference.py" store "${channel}" "${wizard_default_backup}" || return 1
-    fi
+    # Fresh-install defaults must not reset the saved backup destination.
     echo "keeping existing ${app_ini} and database"
 }
 
@@ -136,6 +134,7 @@ cleanup_password() {
 trap cleanup_password EXIT
 trap 'exit 1' HUP INT TERM
 
+/usr/bin/python3 -I "${TARGET_DIR}/lib/instance_settings.py" validate || exit 1
 # DSM exports install wizard fields to the scripts as environment variables.
 admin_user="${wizard_admin_username:-}"
 admin_email="${wizard_admin_email:-}"
@@ -441,6 +440,11 @@ if grep -q '%%[A-Z_]*%%' "${staged}"; then
     exit 1
 fi
 
+if ! /usr/bin/python3 -I "${TARGET_DIR}/lib/instance_settings.py" initialize "${staged}"; then
+    cleanup_staged
+    fail "cannot initialize Forgejo service settings"
+    exit 1
+fi
 if ! "${FORGEJO_BIN}" migrate --config "${staged}" --work-path "${share}"; then
     cleanup_staged
     fail "database migration failed; the database may contain partial changes and must be recovered before retrying"
