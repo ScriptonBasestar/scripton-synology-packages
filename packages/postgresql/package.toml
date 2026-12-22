@@ -10,7 +10,7 @@ description_krn = "NAS 안의 다른 패키지와 도구가 쓰는 PostgreSQL �
 maintainer = "ScriptonBasestar"
 maintainer_url = "https://github.com/ScriptonBasestar"
 support_url = "https://github.com/ScriptonBasestar/scripton-synology-packages"
-helpurl = "https://www.postgresql.org/docs/18/"
+helpurl = "https://www.postgresql.org/docs/19/"
 license = "PostgreSQL"
 os_min_ver = "7.2-64570"
 arches = ["x86_64", "aarch64"]
@@ -174,9 +174,9 @@ id = "scripton-postgresql"
 displayname = "Scripton PostgreSQL"
 version = "18.7"
 package_version = "0.1.0"
-revision = 3
+revision = 4
 # version selects the root runtime. package_version controls the DSM release line.
 track = "major"
-changelog = "기본 및 추가 인스턴스의 데이터를 instances/<이름>/<메이저>/data에 저장합니다. 이전 루트 구조와 호환되지 않습니다."
+changelog = "앱 DB 접근 권한을 제한하고 UUID별 백업과 설치·이관 중단 복구를 지원합니다. 신규 구조 전용입니다."
 ports = { postgres = 5433 }
 vars = { PG_NEW_MAJOR = "19" }

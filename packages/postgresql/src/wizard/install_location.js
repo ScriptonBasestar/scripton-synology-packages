@@ -12,10 +12,10 @@
         missing: "공유 폴더 이름에는 문자, 숫자, 공백, 밑줄과 하이픈을 사용할 수 있습니다.",
         freshHint: "새 공유 폴더에 새로 설치합니다.",
         mode: "설치 방식",
-        auto: "기존 서버 데이터가 있으면 재사용, 없으면 새 설치",
-        fresh: "빈 공유 폴더에 새 설치",
+        auto: "등록된 instances/primary 재사용, 없으면 새 설치",
+        fresh: "새 primary 생성 (기존 primary가 있으면 중단)",
         folder: "공유 폴더 이름",
-        note: "전용 폴더를 사용하고 접근 권한을 관리자에게만 주세요. 다른 볼륨은 DSM에서 공유 폴더를 먼저 생성한 뒤 선택하세요.",
+        note: "이전 루트 구조는 지원하지 않습니다. 전용 폴더를 사용하고 접근 권한을 관리자에게만 주세요. 다른 볼륨은 DSM에서 공유 폴더를 먼저 생성한 뒤 선택하세요.",
         error: "공유 폴더 목록을 불러오지 못했습니다. File Station 권한을 확인한 뒤 다시 불러오세요.",
         empty: "표시할 공유 폴더가 없습니다."
     } : {
@@ -28,10 +28,10 @@
         missing: "Use letters, digits, spaces, underscores and hyphens in the share name.",
         freshHint: "A new installation will be created in the new share.",
         mode: "Installation mode",
-        auto: "Reuse existing configuration or install if empty",
-        fresh: "Install into an empty share",
+        auto: "Reuse registered instances/primary or create it if absent",
+        fresh: "Create primary only if absent",
         folder: "Shared folder name",
-        note: "Use a dedicated share and restrict access to administrators. To use another volume, create the share there first.",
+        note: "Legacy root layouts are unsupported. Use a dedicated share and restrict access to administrators. To use another volume, create the share there first.",
         error: "Could not load shares. Check File Station access and retry.",
         empty: "No shared folders are available."
     };
@@ -178,7 +178,7 @@
                         on: { change: function (event) { self.mode = event.target.value; } }
                     }, [
                         h("option", { attrs: { value: "auto" } }, text.auto),
-                        h("option", { attrs: { value: "reuse" } }, ko ? "기존 서버 데이터만 사용" : "Require existing server data"),
+                        h("option", { attrs: { value: "reuse" } }, ko ? "등록된 instances/primary만 사용" : "Require registered instances/primary"),
                         h("option", { attrs: { value: "fresh" } }, text.fresh)
                     ]) : null,
                     self.choice === "create" && self.shares.some(item => item.name === self.name) ? h("p", ko ? "이미 있는 이름입니다. 기존 공유 폴더 선택을 사용하세요." : "Name already exists. Choose an existing share.") : null,

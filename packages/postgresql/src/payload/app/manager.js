@@ -195,10 +195,10 @@ function migrationPanel(card, item) {
     function buttons() {
         run.disabled=locked || active || !target.input.value;
         const exposed=job && ["target-starting","completed"].includes(job.phase);
-        const available=active && job && !["running","cutover-running","recover-running"].includes(job.state);
+        const actions=active && Array.isArray(job?.actions) ? job.actions : [];
         commit.textContent=exposed ? "대상 확인 및 전환 완료" : "검증한 대상으로 전환";
-        commit.disabled=locked || !available || (job.state!=="ready" && !exposed);
-        recover.disabled=locked || !available || exposed;
+        commit.disabled=locked || !actions.includes("cutover");
+        recover.disabled=locked || !actions.includes("recover");
     }
     function paint(data) {
         active=data.active;
@@ -264,7 +264,7 @@ function backupPanel(article, item) {
         try {
             const result=await request({action:start ? "backup-start" : "backup-status",instance:item.name});
             const running=result?.state==="running";
-            status.textContent=running ? "백업 중입니다." : result?.path ? "백업 완료 · " + result.path :
+            status.textContent=running ? "백업 중입니다." : result?.path ? "백업 완료 · " + result.path + " · SHA256 " + result.sha256 :
                 result?.message || "백업 기록이 없습니다.";
             if (running && panel.isConnected && panel.open) timer=setTimeout(()=>update(false),3000);
             button.disabled=running || item.running || item.unavailable;
@@ -304,7 +304,7 @@ async function refresh() {
         }
         status.textContent=item.running ? "실행 중" : "중지됨";
         status.className=item.running ? "badge bg-green-lt" : "badge bg-secondary-lt";
-        meta.textContent="PostgreSQL " + item.runtime_version + " · " +
+        meta.textContent=(item.running ? "실행 중 PostgreSQL " : "선택 PostgreSQL ") + item.runtime_version + " · " +
             (item.runtime_track === "pin" ? "마이너 고정" : item.runtime_major + ".x 최신 추적") +
             " · 127.0.0.1:" + item.port;
         const endpoint="127.0.0.1:" + item.port;
@@ -334,7 +334,10 @@ async function refresh() {
             };
             actions.append(remove);
         }
-        if (item.runtime_planned && item.runtime_planned!==item.runtime_version) {
+        if (!item.running) {
+            meta.append(" · 마지막 기동 " + (item.last_started || "기록 없음"));
+        }
+        if (item.runtime_planned && (!item.running || item.runtime_planned!==item.runtime_version)) {
             meta.append(" · 다음 시작 예정 " + item.runtime_planned);
         }
         migrationPanel(sections,item);

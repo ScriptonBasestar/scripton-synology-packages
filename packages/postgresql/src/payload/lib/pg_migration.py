@@ -213,11 +213,19 @@ def stop(version, data):
         )
 
 
+def record_start(work, version):
+    if not VERSIONS.fullmatch(version):
+        raise MigrationError("기동한 버전을 확인하세요.")
+    atomic_json(work / ".last-start.json", {"version": version})
+
+
 def start_server(version, data, log, options=None):
     args = ["start", "-D", data, "-l", log, "-w", "-t", "90"]
     if options:
         args.extend(["-o", options])
     command(version, "pg_ctl", args, timeout=110)
+    if options is None:
+        record_start(data.parent.parent, version)
 
 
 def socket_options(directory, port, data):
@@ -741,8 +749,48 @@ def lock_package(share):
     return descriptor
 
 
+def stop_migration(work):
+    # Called only by package-stop, with the instance lock held by the parent.
+    job, state = active_job(migration_root(work))
+    old, new = state["source_version"], state["target_version"]
+    source, saved = data_path(work, old), job / "source-data"
+    if source.exists() == saved.exists():
+        raise MigrationError("이관 원본 위치를 확인할 수 없습니다.")
+    paths = [(old, source if source.exists() else saved), (new, job / "target-data")]
+    if saved.exists() or state.get("phase") in ("target-starting", "completed"):
+        paths.append((new, data_path(work, new)))
+    for version, path in paths:
+        if path.is_symlink():
+            raise MigrationError("이관 데이터 링크를 확인하세요.")
+        if not path.exists():
+            continue
+        marker = path / "PG_VERSION"
+        pid = path / "postmaster.pid"
+        if marker.is_symlink() or pid.is_symlink() or not path.is_dir():
+            raise MigrationError("잘못된 이관 데이터 경로입니다.")
+        if not marker.is_file() and path == job / "target-data" and not pid.exists():
+            continue
+        if marker.read_text(encoding="ascii").strip() != version.split(".")[0]:
+            raise MigrationError("이관 데이터 버전이 일치하지 않습니다.")
+        if pg_status(version, path):
+            lines = pid.read_text().splitlines()
+            if len(lines) < 2 or Path(lines[1]).resolve() != path.resolve():
+                raise MigrationError("실행 중인 서버 경로가 일치하지 않습니다.")
+            stop(version, path)
+
+
 def restore_original(work, job, state):
     if state.get("phase") in ("queued", "validating", "authenticate-source"):
+        old = state["source_version"]
+        source = data_path(work, old)
+        marker = source / "PG_VERSION"
+        if (marker.is_symlink() or marker.read_text(encoding="ascii").strip() != old.split(".")[0]
+                or source_version(work) != old):
+            raise MigrationError("복구할 원본의 버전을 확인하세요.")
+        if state["was_running"] and not pg_status(old, source):
+            start_server(old, source, job / "source.log")
+        if pg_status(old, source) != state["was_running"]:
+            raise MigrationError("원본 서버 실행 상태를 확인하세요.")
         return
     if state.get("phase") in ("target-starting", "completed"):
         raise MigrationError("대상 서버가 시작됐을 수 있어 자동으로 원본을 복원할 수 없습니다.")
@@ -872,6 +920,7 @@ def finalize_cutover(work, job, directory, state, secret):
             identity["version"]
         ) // 10000 != int(version.split(".")[0]):
             raise MigrationError("실행 중인 대상 서버가 일치하지 않습니다.")
+        record_start(work, version)
     state.update(
         state="completed",
         phase="completed",
@@ -913,10 +962,22 @@ def cutover(request, share, work):
         if (not source.is_dir() or not target.is_dir() or saved.exists()
                 or published.exists()):
             raise MigrationError("전환 대상 데이터 경로를 확인할 수 없습니다.")
+        if pg_status(old, source) and state.get("verification_socket"):
+            # A killed preflight may leave its private server behind. Never
+            # stop a server accepting client connections during a retry.
+            pid = source / "postmaster.pid"
+            if pid.is_symlink():
+                raise MigrationError("전환 검증 서버를 확인하세요.")
+            lines = pid.read_text().splitlines()
+            if (len(lines) >= 6 and Path(lines[1]).resolve() == source.resolve()
+                    and lines[4] == state["verification_socket"] and not lines[5]):
+                stop(old, source)
         if pg_status(old, source) or pg_status(new, target):
             raise MigrationError("원본과 대상 인스턴스가 정지되어 있어야 합니다.")
         source_sock = Path(tempfile.mkdtemp(prefix="pgmig-", dir="/tmp"))
         os.chmod(str(source_sock), 0o700)
+        state["verification_socket"] = str(source_sock)
+        atomic_json(job / "status.json", state)
         try:
             start_server(
                 old, source, job / "source.log", socket_options(source_sock, state["port"], source)
@@ -1084,6 +1145,18 @@ def worker_alive(state):
         return False
 
 
+def allowed_actions(state):
+    if (state.get("state") in ("running", "cutover-running", "recover-running")
+            and worker_alive(state)):
+        return []
+    phase = state.get("phase")
+    if phase in ("target-starting", "completed"):
+        return ["cutover"]
+    if phase == "ready":
+        return ["cutover", "recover"]
+    return ["recover"]
+
+
 def status(work):
     try:
         directory = migration_root(work)
@@ -1113,6 +1186,7 @@ def status(work):
         if not alive:
             state["state"] = "interrupted"
             state["message"] = "작업이 중단됐습니다. 상태를 확인하고 복구하세요."
+    state["actions"] = allowed_actions(state) if is_active else []
     return {"job": state, "active": is_active}
 
 
@@ -1124,16 +1198,9 @@ def launch_operation(request, share, work):
     lock = lock_package(share)
     try:
         job, state = active_job(directory, identifier)
-        if (state.get("state") in ("running", "cutover-running", "recover-running")
-                and worker_alive(state)):
-            raise MigrationError("마이그레이션 작업이 진행 중입니다.")
         action = request["action"]
-        if action == "cutover" and state.get("phase") not in (
-            "ready",
-            "target-starting",
-            "completed",
-        ):
-            raise MigrationError("검증이 완료된 작업만 전환할 수 있습니다.")
+        if action not in allowed_actions(state):
+            raise MigrationError("현재 이관 상태에서는 요청한 작업을 실행할 수 없습니다.")
         mode = action + "-worker"
         payload = dict(request)
         payload["share"] = str(share)
@@ -1181,6 +1248,12 @@ def main(request):
 
 if __name__ == "__main__":
     try:
+        if len(sys.argv) == 4 and sys.argv[1] == "record-start":
+            record_start(Path(sys.argv[2]), sys.argv[3])
+            raise SystemExit(0)
+        if len(sys.argv) == 3 and sys.argv[1] == "package-stop":
+            stop_migration(Path(sys.argv[2]))
+            raise SystemExit(0)
         payload = json.load(sys.stdin)
         if len(sys.argv) == 2 and sys.argv[1] == "worker":
             share, work = resolve_work(payload)

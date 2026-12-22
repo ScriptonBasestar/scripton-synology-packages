@@ -282,12 +282,51 @@ def create_role(port, data, admin_secret, role, secret):
     return {"role": role}
 
 
+def private_database_sql(database, owner, activate=False):
+    db, role = identifier(database), identifier(owner)
+    login = f"ALTER ROLE {role} LOGIN;" if activate else ""
+    return f"""
+CREATE DATABASE {db} OWNER {role} ENCODING 'UTF8' TEMPLATE template0 ALLOW_CONNECTIONS false;
+BEGIN;
+REVOKE ALL ON DATABASE {db} FROM PUBLIC;
+ALTER DATABASE {db} ALLOW_CONNECTIONS true;
+{login}
+COMMIT;
+"""
+
+
+def app_sql(database, role, verifier=None):
+    db, user = name(database), name(role)
+    quoted = identifier(user)
+    credential = (f"ALTER ROLE {quoted} PASSWORD {literal(verifier)};"
+                  if verifier is not None else f"\\password {quoted}")
+    return f"""
+SET search_path = pg_catalog;
+SET password_encryption = 'scram-sha-256';
+BEGIN;
+DO $$ BEGIN
+    IF EXISTS (SELECT FROM pg_database WHERE datname = {literal(db)}) THEN
+        RAISE EXCEPTION 'Database already exists';
+    END IF;
+END $$;
+CREATE ROLE {quoted} NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
+{credential}
+DO $$ BEGIN
+    IF NOT EXISTS (SELECT FROM pg_authid
+                   WHERE rolname = {literal(user)} AND rolpassword IS NOT NULL) THEN
+        RAISE EXCEPTION 'No application password was set';
+    END IF;
+END $$;
+COMMIT;
+""" + private_database_sql(db, user, activate=True)
+
+
 def create_database(port, data, admin_secret, database, owner):
     database = name(database)
     if owner != "postgres":
         owner = name(owner)
     psql(port, data, "postgres", admin_secret,
-         "CREATE DATABASE " + identifier(database) + " OWNER " + identifier(owner) + ";",
+         private_database_sql(database, owner),
          admin=True)
     return {"database": database, "owner": owner}
 
@@ -304,12 +343,13 @@ def create_app(port, data, admin_secret, app):
         + literal(database) + "));", admin=True)
     if existing["role"] or existing["database"]:
         raise ManagementError("같은 이름의 역할 또는 데이터베이스가 이미 있습니다.")
-    create_role(port, data, admin_secret, role, secret)
     try:
-        create_database(port, data, admin_secret, database, role)
+        psql(port, data, "postgres", admin_secret,
+             app_sql(database, role, scram_verifier(secret)), admin=True)
     except ManagementError as error:
-        raise ManagementError("역할은 생성됐지만 DB 생성이 실패했습니다. 기존 역할을 확인하세요.",
-                              ["role:" + role]) from error
+        raise ManagementError(
+            "앱 생성 결과를 확인할 수 없습니다. 재시도 전에 역할과 DB 상태를 확인하세요."
+        ) from error
     return {"role": role, "database": database}
 
 
@@ -359,6 +399,12 @@ def main(request):
 
 
 if __name__ == "__main__":
+    if len(sys.argv) == 3 and sys.argv[1] == "--app-sql":
+        try:
+            print(app_sql(sys.argv[2], sys.argv[2]))
+        except ManagementError as error:
+            sys.exit(str(error))
+        raise SystemExit(0)
     try:
         raw = sys.stdin.buffer.read(_MAX_REQUEST + 1)
         if len(raw) > _MAX_REQUEST:

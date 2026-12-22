@@ -136,6 +136,12 @@ start_instance() {
         fail "instance $1 did not start; see ${console}"
         return 1
     fi
+    if ! /usr/bin/python3 -I "${TARGET_DIR}/lib/pg_migration.py" record-start "${work}" "${runtime_version}"; then
+        "${PG}" pg_ctl stop -D "${data}" -m fast -w -t 90 9>&- ||
+            fail "cannot stop server after failed start record"
+        fail "cannot record started PostgreSQL version"
+        return 1
+    fi
     if [ "${runtime_track}" = major ] && [ "${runtime_selected}" != "${runtime_version}" ]; then
         if ! write_runtime_selection "${work}" major "${runtime_version}"; then
             "${PG}" pg_ctl stop -D "${data}" -m fast -w -t 90 9>&- ||
@@ -163,6 +169,10 @@ stop_staged_clusters() {
         if [ -L "${staged}" ] || [ ! -d "${staged}" ]; then
             fail "invalid staged cluster directory: ${staged}"
             staged_result=1
+            continue
+        fi
+        if [ ! -e "${staged}/.bootstrap" ]; then
+            inspect_stage "${staged}" check || staged_result=1
             continue
         fi
         data=$(cluster_path "${staged}") || { staged_result=1; continue; }
@@ -233,8 +243,9 @@ PYCHECK
     stage="${instances}/.${name}.new"
     stage_major="${stage}/${selected_runtime%%.*}"
     stage_data="${stage_major}/data"
-    [ ! -e "${stage}" ] && [ ! -L "${stage}" ] ||
-        { fail "incomplete staged cluster retained at ${stage}; inspect before retrying"; return 1; }
+    if [ -e "${stage}" ] || [ -L "${stage}" ]; then
+        inspect_stage "${stage}" archive || { fail "cannot safely retain ${stage}"; return 1; }
+    fi
     umask 077
     for private in "${stage}" "${stage_major}" "${stage_data}"; do
         if ! reason=$(/usr/bin/python3 -I "${TARGET_DIR}/lib/private_dir.py" "${private}" 2>&1); then
@@ -268,6 +279,20 @@ PYCHECK
     sed "s/^port = .*/port = ${port}/" "${TARGET_DIR}/share/scripton.conf" >"${stage_data}/conf.d/00-scripton.conf" || return 1
     printf "\ninclude_dir = 'conf.d'\n" >>"${stage_data}/postgresql.conf" || return 1
     mkdir -p "${VAR_DIR}/instances" || return 1
+    /usr/bin/python3 -I - "${stage}" <<'PYMARK' || return 1
+import os
+import sys
+import uuid
+from pathlib import Path
+stage = Path(sys.argv[1])
+with (stage / ".bootstrap").open("x") as marker:
+    marker.write(uuid.uuid4().hex + "\n")
+    marker.flush()
+    os.fsync(marker.fileno())
+fd = os.open(stage, os.O_RDONLY | os.O_DIRECTORY)
+os.fsync(fd)
+os.close(fd)
+PYMARK
     if ! (
         unset PG_ADMIN_PASSWORD PG_APP_PASSWORD wizard_pg_password wizard_pg_password_confirm wizard_pg_app_password
         exec "${PG}" pg_ctl start -D "${stage_data}" -l "${VAR_DIR}/instances/bootstrap-${name}.log" -w -t 60 9>&-
@@ -306,16 +331,20 @@ PY
         return 1
     fi
     trap - EXIT HUP INT TERM
+    /usr/bin/python3 -I "${TARGET_DIR}/lib/pg_migration.py" record-start "${stage}" "${selected_runtime}" || return 1
     if [ "${kind}" != primary ]; then
         : >"${stage}/.disabled" || return 1
     fi
-    : >"${stage}/.registered" || return 1
     /usr/bin/python3 -I - "${stage}" "${instances}/${name}" <<'PYPUBLISH' || return 1
 import os
 import sys
 source, destination = sys.argv[1:]
 if os.path.lexists(destination):
     sys.exit("instance already exists")
+os.rename(os.path.join(source, ".bootstrap"), os.path.join(source, ".registered"))
+stage_fd = os.open(source, os.O_RDONLY | os.O_DIRECTORY)
+os.fsync(stage_fd)
+os.close(stage_fd)
 os.rename(source, destination)
 fd = os.open(os.path.dirname(destination), os.O_RDONLY | os.O_DIRECTORY)
 try:
@@ -390,6 +419,7 @@ case "${command_name}" in
         info_status=$?
         case "${info_status}" in 0 | 3) ;; *) fail "cannot determine instance state"; exit 1 ;; esac
         planned_runtime="${runtime_version}"
+        runtime_version="${runtime_selected}"
         if [ "${info_status}" -eq 0 ]; then
             runtime_version=$("$(dirname "$0")/runtimectl" active "${data}") ||
                 { fail "cannot identify active PostgreSQL runtime"; exit 1; }
@@ -398,7 +428,15 @@ case "${command_name}" in
             "${runtime_version}" "${runtime_track}" "${runtime_selected}" "${planned_runtime}" <<'PYJSON'
 import json
 import sys
-json.dump({"port": int(sys.argv[1]), "work_dir": sys.argv[2], "running": sys.argv[3] == "0",
+import re
+from pathlib import Path
+history = Path(sys.argv[2]) / ".last-start.json"
+if history.is_symlink():
+    sys.exit("invalid startup history")
+last = json.loads(history.read_text())["version"] if history.exists() else None
+if last is not None and not re.fullmatch(r"[0-9]+\.[0-9]+", last):
+    sys.exit("invalid startup version")
+json.dump({"last_started": last, "port": int(sys.argv[1]), "work_dir": sys.argv[2], "running": sys.argv[3] == "0",
            "runtime_version": sys.argv[4], "runtime_major": int(sys.argv[4].split(".")[0]),
            "runtime_track": sys.argv[5], "runtime_selected": sys.argv[6],
            "runtime_planned": sys.argv[7], "migration_active": False}, sys.stdout)
@@ -518,7 +556,15 @@ PYCOMPARE
             exit 1
         fi
         result=0
-        for name in ${names}; do stop_instance "${name}" || result=1; done
+        for name in ${names}; do
+            select_instance "${name}" || { result=1; continue; }
+            if [ -e "${work}/manager/migration/active" ] || [ -L "${work}/manager/migration/active" ]; then
+                /usr/bin/python3 -I "${TARGET_DIR}/lib/pg_migration.py" package-stop "${work}" ||
+                    { fail "cannot stop migration servers for ${name}"; result=1; }
+            else
+                stop_instance "${name}" || result=1
+            fi
+        done
         stop_staged_clusters || result=1
         [ "${result}" -eq 0 ] || exit 1
         rm -f "${state_file}" ;;

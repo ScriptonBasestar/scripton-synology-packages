@@ -5,6 +5,9 @@
 share=$(share_path) || exit 1
 check_layout "${share}" || exit 1
 instances="${share}/instances"
+[ ! -L "${share}/.postgresql-instances.lock" ] || exit 1
+exec 9>>"${share}/.postgresql-instances.lock" || exit 1
+flock -x -w 5 9 || { fail "instance operation is busy"; exit 1; }
 registered_instance "${instances}/primary" || exit 1
 set --
 for work in "${instances}"/* "${instances}"/.*.new; do
@@ -13,14 +16,8 @@ for work in "${instances}"/* "${instances}"/.*.new; do
     case "${work##*/}" in
         @eaDir) continue ;;
         .*.new)
-            # An interrupted initdb may leave an empty staging directory.
-            if [ ! -e "${work}/.runtime" ] && [ ! -L "${work}/.runtime" ]; then
-                for unfinished in "${work}"/*/data; do
-                    [ ! -e "${unfinished}/PG_VERSION" ] && [ ! -e "${unfinished}/postmaster.pid" ] ||
-                        { fail "unidentified staged cluster: ${work}"; exit 1; }
-                done
-                continue
-            fi ;;
+            inspect_stage "${work}" check || exit 1
+            continue ;;
         *) registered_instance "${work}" || exit 1 ;;
     esac
     marker="${work}/manager/migration/active"
@@ -29,7 +26,6 @@ for work in "${instances}"/* "${instances}"/.*.new; do
         exit 1
     fi
     data=$(cluster_path "${work}") || exit 1
-    case "${work##*/}" in .*.new) [ -e "${data}" ] || continue ;; esac
     require_cluster_version "${data}" || exit 1
     server_status "${data}"
     state=$?

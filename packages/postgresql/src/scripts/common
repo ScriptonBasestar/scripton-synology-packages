@@ -58,9 +58,67 @@ check_layout() {
     fi
 }
 
+# A stage is never started before the durable bootstrap marker. initdb inherits
+# the package lock. Require an idle stage even when initdb left partial files.
+inspect_stage() {
+    /usr/bin/python3 -I - "$1" "$2" <<'PYSTAGE'
+import os
+import re
+import sys
+import tempfile
+from pathlib import Path
+
+stage = Path(sys.argv[1])
+if stage.is_symlink() or not stage.is_dir() or not re.fullmatch(r"\.[a-z0-9-]+\.new", stage.name):
+    sys.exit("invalid PostgreSQL staging path")
+for entry in stage.iterdir():
+    if entry.is_symlink():
+        sys.exit("unexpected link in staging area")
+    if entry.is_dir() and entry.name.isdigit():
+        data = entry / "data"
+        if data.is_symlink() or os.path.lexists(data / "postmaster.pid"):
+            sys.exit("inspect staged server before retrying: " + str(data))
+# Check both cwd (postgres) and arguments (initdb and pg_ctl) under DSM's package UID.
+base = str(stage.resolve(strict=True))
+for proc in Path("/proc").iterdir():
+    if not proc.name.isdigit():
+        continue
+    try:
+        if proc.stat().st_uid != os.geteuid():
+            continue
+        if (proc / "comm").read_text().strip() not in ("initdb", "pg_ctl", "postgres", "postmaster"):
+            continue
+        cwd = os.readlink(proc / "cwd")
+        args = (proc / "cmdline").read_bytes().split(b"\0")
+        if cwd == base or cwd.startswith(base + "/") or any(
+            os.fsencode(base + "/") in arg for arg in args
+        ):
+            sys.exit("PostgreSQL staging directory is in use")
+    except FileNotFoundError:
+        if proc.exists():
+            raise
+if sys.argv[2] == "archive":
+    parent = stage.parent.parent / "archived"
+    for folder in (parent, parent / "failed-install"):
+        if folder.is_symlink():
+            sys.exit("invalid archive folder")
+        folder.mkdir(mode=0o700, exist_ok=True)
+    slot = Path(tempfile.mkdtemp(dir=str(folder), prefix=stage.name[1:] + "."))
+    os.rename(stage, slot / "instance")
+    for path in (slot, folder, parent, parent.parent, stage.parent):
+        fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+    print("Retained previous installation in " + str(slot), file=sys.stderr)
+PYSTAGE
+}
+
 registered_instance() {
     [ -d "$1" ] && [ ! -L "$1" ] && [ -f "$1/.registered" ] &&
-        [ ! -L "$1/.registered" ] && [ ! -L "$1/manager" ] &&
+        [ ! -L "$1/.registered" ] && grep -Eq '^[0-9a-f]{32}$' "$1/.registered" &&
+        [ ! -L "$1/manager" ] &&
         [ ! -L "$1/manager/migration" ] ||
         { fail "missing or invalid registered instance: $1"; return 1; }
 }

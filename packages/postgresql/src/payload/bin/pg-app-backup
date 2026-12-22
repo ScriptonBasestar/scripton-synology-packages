@@ -8,9 +8,13 @@ LC_ALL=C
 export PATH LC_ALL
 pg=/var/packages/@PKG_ID@/target/bin/pg
 
+port="${SCRIPTON_PG_PORT-@PORT_POSTGRES@}"
+case "$port" in '' | 0* | *[!0-9]* | ??????*) echo "invalid PostgreSQL port" >&2; exit 2 ;; esac
+[ "$port" -ge 1024 ] && [ "$port" -le 65535 ] || { echo "invalid PostgreSQL port" >&2; exit 2; }
+
 client() {
     env -i PATH="$PATH" LC_ALL=C SCRIPTON_PG_VERSION="${SCRIPTON_PG_VERSION:-}" \
-        PGCONNECT_TIMEOUT=10 "$@"
+        SCRIPTON_PG_PORT="$port" PGCONNECT_TIMEOUT=10 "$@"
 }
 
 die() {
@@ -76,7 +80,7 @@ if [ "$1" = save ]; then
         [ "$(stat -c %u:%a "$passfile")" = "$(id -u):600" ] ||
         die "PGPASSFILE must be owned by the current user with mode 0600"
     server=$(client PGPASSFILE="$passfile" "$pg" psql -X -w -At -h 127.0.0.1 \
-        -p @PORT_POSTGRES@ -U "$name" -d "$name" -c 'SHOW server_version_num')
+        -p "${port}" -U "$name" -d "$name" -c 'SHOW server_version_num')
     case "$server" in '' | *[!0-9]*) die "invalid server version" ;; esac
     dump_version=$(client "$pg" pg_dump --version)
     case "$dump_version" in
@@ -87,7 +91,7 @@ if [ "$1" = save ]; then
     private_dir "$PWD/${snapshot#./}"
     echo "Writing database backup in $PWD" >&2
     client PGPASSFILE="$passfile" \
-        "$pg" pg_dump -w -h 127.0.0.1 -p @PORT_POSTGRES@ -U "$name" -d "$name" \
+        "$pg" pg_dump -w -h 127.0.0.1 -p "${port}" -U "$name" -d "$name" \
         --format=custom --lock-wait-timeout=30s --file=database.dump
     client "$pg" pg_restore --format=custom --exit-on-error --file=/dev/null database.dump
     sha256sum database.dump >SHA256.tmp
@@ -108,7 +112,7 @@ else
     client "$pg" create-app "$name"
     echo "Enter the password of the newly created application role." >&2
     client \
-        "$pg" pg_restore -W -h 127.0.0.1 -p @PORT_POSTGRES@ -U "$name" -d "$name" \
+        "$pg" pg_restore -W -h 127.0.0.1 -p "${port}" -U "$name" -d "$name" \
         --format=custom --single-transaction --no-owner --no-privileges database.dump ||
         die "restore failed; inspect the newly created role and database before retrying"
     echo "Restored to $name. Check application data before using it."

@@ -1,8 +1,10 @@
 """Offline, instance-scoped physical backups of package-managed PostgreSQL clusters."""
 import contextlib
 import fcntl
+import hashlib
 import json
 import os
+import re
 import secrets
 import subprocess
 import sys
@@ -26,19 +28,50 @@ def directory(path, create=False):
     return path
 
 
+def identity(work):
+    value = (work / ".registered").read_text(encoding="ascii").strip()
+    if not re.fullmatch("[0-9a-f]{32}", value):
+        raise ValueError("인스턴스 식별자를 확인할 수 없습니다.")
+    return value
+
+
+def published(folder, basename):
+    if not re.fullmatch(r"[0-9]{8}-[0-9]{6}-[0-9a-f]{10}[.]tar[.]gz", basename):
+        raise ValueError("백업 파일 이름을 확인하세요.")
+    archive = folder / basename
+    manifest = folder / (basename + ".json")
+    if (archive.is_symlink() or manifest.is_symlink()
+            or not archive.is_file() or not manifest.is_file()):
+        return None
+    record = json.loads(manifest.read_text())
+    stat = archive.stat()
+    if (record["id"] != folder.name or record["instance"] != folder.parent.name
+            or record["archive"] != basename or record["size"] != stat.st_size
+            or record["mtime_ns"] != stat.st_mtime_ns
+            or not re.fullmatch("[0-9a-f]{64}", record["sha256"])):
+        raise ValueError("백업 파일과 매니페스트가 일치하지 않습니다.")
+    return dict(record, state="complete", path=str(archive))
+
+
 def job_status(folder):
     state = folder / "latest.json"
     if not state.exists():
         return None
-    result = json.loads(state.read_text())
-    if result["state"] == "running":
-        with (folder / ".job.lock").open("rb") as lock:
-            try:
-                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError:
-                return result
-        result.update(state="failed", message="백업이 중단됐습니다. 새 백업을 시작하세요.")
-    return result
+    with (folder / ".job.lock").open("rb") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return {"state": "running"}
+        result = json.loads(state.read_text())
+        if result["state"] in ("running", "complete"):
+            # Only the atomic rename after the durable manifest publishes a backup.
+            current = published(folder, result["archive"]) or {
+                "state": "failed", "message": "백업 파일이나 완료 기록이 없습니다."
+            }
+            if result != current:
+                pg.atomic_json(state, current)
+            return current
+        return result
 
 
 def local_file(member):
@@ -68,14 +101,28 @@ def write_archive(work, folder, basename):
         with partial.open("xb") as stream:
             with tarfile.open(fileobj=stream, mode="w:gz", compresslevel=1) as output:
                 output.add(data, arcname=version.split(".")[0] + "/data", filter=local_file)
-                for name in (".runtime", ".registered", ".disabled", "manager/monitor.json"):
+                for name in (".runtime", ".registered", ".disabled", ".last-start.json",
+                             "manager/monitor.json"):
                     if os.path.lexists(work / name):
                         output.add(work / name, arcname=name, filter=local_file)
             stream.flush()
             os.fsync(stream.fileno())
+        digest = hashlib.sha256()
+        with partial.open("rb") as stream:
+            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                digest.update(chunk)
+        stat = partial.stat()
+        record = {
+            "id": identity(work), "instance": work.name, "archive": basename,
+            "version": version, "arch": os.uname().machine, "created": int(time.time()),
+            "sha256": digest.hexdigest(), "size": stat.st_size, "mtime_ns": stat.st_mtime_ns,
+        }
+        if record["id"] != folder.name or os.path.lexists(archive):
+            raise ValueError("백업 대상이 변경되었습니다.")
+        pg.atomic_json(folder / (basename + ".json"), record)
         partial.rename(archive)
         pg.sync_directory(folder)
-        state = {"state": "complete", "path": str(archive)}
+        state = dict(record, state="complete", path=str(archive))
     except Exception as error:
         state = {"state": "failed", "message": str(error)}
     finally:
@@ -88,10 +135,7 @@ def handle(action, share, instance):
     request = {"share": share, "instance": instance}
     share, work = pg.resolve_work(request)
     base = share / "backups"
-    if action == "status":
-        if not base.exists() or not (directory(base) / instance).exists():
-            return None
-        return job_status(directory(base / instance))
+    identifier = identity(work)
     lock = os.open(
         share / ".postgresql-instances.lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600
     )
@@ -101,19 +145,29 @@ def handle(action, share, instance):
         except BlockingIOError as error:
             raise ValueError("다른 인스턴스 관리 작업이 진행 중입니다.") from error
         _, work = pg.resolve_work(request)
+        if identity(work) != identifier:
+            raise ValueError("인스턴스가 변경되었습니다. 목록을 새로 고치세요.")
+        if action == "status":
+            folder = base
+            for part in (base, base / instance, base / instance / identifier):
+                if not part.exists():
+                    return None
+                folder = directory(part)
+            return job_status(folder)
         if (work / "manager").is_symlink():
             raise ValueError("관리자 설정 폴더가 심볼릭 링크입니다.")
         version, data = backup_source(work)
         if os.path.lexists(work / "manager/migration/active") or pg.pg_status(version, data):
             raise ValueError("이관을 완료하고 인스턴스를 중지한 뒤 백업하세요.")
-        folder = directory(directory(base, True) / instance, True)
+        parent = directory(directory(base, True) / instance, True)
+        folder = directory(parent / identifier, True)
         with (folder / ".job.lock").open("ab") as job:
             try:
                 fcntl.flock(job, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
                 return {"state": "running"}
             basename = time.strftime("%Y%m%d-%H%M%S-") + secrets.token_hex(5) + ".tar.gz"
-            state = {"state": "running"}
+            state = {"state": "running", "archive": basename}
             pg.atomic_json(folder / "latest.json", state)
             subprocess.Popen(
                 [sys.executable, "-I", __file__, "worker", str(work), str(folder), basename],
@@ -132,5 +186,5 @@ if __name__ == "__main__":
     else:
         try:
             print(json.dumps({"result": handle(*sys.argv[1:])}))
-        except (OSError, ValueError, pg.MigrationError) as error:
+        except (OSError, ValueError, KeyError, TypeError, pg.MigrationError) as error:
             print(json.dumps({"error": str(error)}))

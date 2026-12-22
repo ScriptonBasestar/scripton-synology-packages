@@ -62,8 +62,8 @@ try:
             if previous.split(".")[0] != cluster_major:
                 raise ValueError("cluster major does not match its runtime: " + str(data))
             matching = [version for version in incoming if version.split(".")[0] == cluster_major]
-            if track == "pin" and previous not in matching:
-                raise ValueError("incoming package does not include pinned runtime " + previous)
+            if previous not in matching:
+                raise ValueError("incoming package does not include recorded runtime " + previous)
             if track == "major" and (not matching or tuple(map(int, matching[-1].split("."))) < tuple(map(int, previous.split(".")))):
                 raise ValueError("incoming package would remove or downgrade runtime " + previous)
         print("all installed cluster runtimes are available in the incoming package")
