@@ -10,6 +10,9 @@ reuse = true
 [upgrade]
 previous_revision = true
 
+[upgrade.from]
+stable = "2.39.0-1"
+
 [recovery]
 backup = true
 restore = true

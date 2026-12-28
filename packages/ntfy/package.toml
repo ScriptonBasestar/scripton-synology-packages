@@ -46,8 +46,8 @@ packages = ["ntfy"]
 id = "scripton-ntfy"
 displayname = "ntfy"
 version = "2.39.0"
-revision = 1
+revision = 2
 track = "latest"
-changelog = "Provide a private notification server with a wizard-created administrator and persistent message cache."
+changelog = "공통 기동 잠금과 프로세스 소유자·실행 파일·설정 경로 검사를 적용했습니다."
 ports = { http = 8650 }
 vars = {}

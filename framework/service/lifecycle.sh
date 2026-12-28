@@ -16,6 +16,7 @@ check_process() {
         return 1
     }
     [ "$actual" = "$expected" ] || return 3
+    # spkbuild: identity
 }
 
 status() {

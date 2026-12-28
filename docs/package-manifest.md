@@ -298,7 +298,7 @@ backup = ["configuration", "data", "repositories", "lfs", "attachments", "databa
 
 ## 서비스와 마법사
 
-Gatus의 `src/scripts/start-stop-status`를 참고한다. 공통 서비스는 빌드 중 `framework/service/lifecycle.sh`에 준비, 실행, 기동 확인, 시간 초과 처리 코드를 삽입한다. NAS에는 각 SPK가 독립적으로 실행 가능한 스크립트를 포함한다.
+Gatus의 `src/scripts/start-stop-status`를 참고한다. 공통 서비스는 빌드 중 `framework/service/lifecycle.sh`에 준비, 실행, 기동 확인, 시간 초과 처리 코드를 삽입한다. NAS에는 각 SPK가 독립적으로 실행 가능한 스크립트를 포함한다. ntfy처럼 실행 인자를 확인해야 하는 서비스는 준비 단계 앞에 선택 항목 `# spkbuild: identity`를 둔다. 이 코드는 소유자와 실행 파일을 확인한 직후 `check_process` 안에서 실행한다. 다른 프로세스는 3, 검사 오류는 1을 반환한다.
 
 Gatus, ntfy, VictoriaMetrics의 `src/wizard/install.toml`은 한영 문구, 입력 키와 제약을 함께 정의한다. 빌더가 설치용 JSON 두 개를 생성하므로 기존 설치 마법사 파일과 동시에 둘 수 없다. 동적 마법사를 사용하는 패키지는 기존 스크립트를 유지한다.
 

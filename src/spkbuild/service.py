@@ -1,8 +1,9 @@
 """Inline the common DSM lifecycle while retaining each application's startup checks.
 
-An opted-in start-stop-status supplies four shell fragments inside start(). They run
-in the same shell as the lifecycle, so the launcher can pass its background PID via
-$! and the readiness probe can call check_process and stop. No shared runtime is
+The optional identity fragment runs in check_process after UID and executable checks.
+The four required shell fragments run in the same shell as the lifecycle, so the
+launcher can pass its background PID via $! and the readiness probe can call
+check_process and stop. No shared runtime is
 required on the NAS.
 """
 
@@ -28,7 +29,12 @@ def expand_script(path: Path, text: str) -> str:
         raise ValueError(f"{path}: incomplete start function")
 
     parts = _SLOT.split(body[len("start() {\n") : -2])
-    if parts[0] or tuple(parts[1::2]) != _SLOTS or any(not part.strip() for part in parts[2::2]):
+    slots = tuple(parts[1::2])
+    if (
+        parts[0]
+        or slots not in (_SLOTS, ("identity", *_SLOTS))
+        or any(not part.strip() for part in parts[2::2])
+    ):
         raise ValueError(
             f"{path}: expected nonempty service fragments in order: {', '.join(_SLOTS)}"
         )
@@ -38,11 +44,11 @@ def expand_script(path: Path, text: str) -> str:
         lifecycle = template.read_text(encoding="utf-8")
     except OSError as exc:
         raise ValueError(f"{template}: cannot read lifecycle template") from exc
-    if tuple(_SLOT.findall(lifecycle)) != _SLOTS:
+    if tuple(_SLOT.findall(lifecycle)) != ("identity", *_SLOTS):
         raise ValueError(f"{template}: missing or repeated lifecycle slots")
     name, seconds = match.groups()
     lifecycle = lifecycle.replace("@SERVICE_NAME@", name).replace("@STARTUP_SECONDS@", seconds)
-    fragments = dict(zip(_SLOTS, parts[2::2], strict=True))
+    fragments = {"identity": "", **dict(zip(slots, parts[2::2], strict=True))}
     lifecycle = _SLOT.sub(lambda slot: fragments[slot.group(1)], lifecycle)
     if "# spkbuild:" in lifecycle:
         raise ValueError(f"{path}: unrecognized service marker")
