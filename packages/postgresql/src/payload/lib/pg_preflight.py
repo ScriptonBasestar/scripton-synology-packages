@@ -8,6 +8,9 @@ import time
 from pathlib import Path
 
 LIVE = """
+WITH file_errors AS MATERIALIZED (
+ SELECT name, setting, error FROM pg_file_settings WHERE error IS NOT NULL
+)
 SELECT json_build_object(
  'data',current_setting('data_directory'),
  'version',current_setting('server_version_num')::int,
@@ -17,10 +20,10 @@ SELECT json_build_object(
  'slots',(SELECT count(*) FROM pg_replication_slots),
  'subscriptions',(SELECT count(*) FROM pg_subscription),
  'overrides',(SELECT COALESCE(json_agg(json_build_array(f.name,f.setting,s.setting)), '[]'::json)
-    FROM pg_file_settings f JOIN pg_settings s ON s.name=f.name
+    FROM file_errors f JOIN pg_settings s ON s.name=f.name
     WHERE f.error='setting could not be applied' AND s.source='command line'
     AND f.name IN ('listen_addresses','unix_socket_directories')),
- 'settings_errors',(SELECT count(*) FROM pg_file_settings WHERE error IS NOT NULL)
+ 'settings_errors',(SELECT count(*) FROM file_errors)
     + (SELECT count(*) FROM pg_hba_file_rules WHERE error IS NOT NULL)
     + (SELECT count(*) FROM pg_ident_file_mappings WHERE error IS NOT NULL),
  'pending_restart',(SELECT count(*) FROM pg_settings WHERE pending_restart),
