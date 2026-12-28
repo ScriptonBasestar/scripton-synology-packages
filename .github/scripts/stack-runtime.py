@@ -557,17 +557,25 @@ def fixture(share, version, channel, target):
         boot_orders(command, work, item, verify_cache, expected)
 
         # Compare the actual repository row in the issued database across the restore.
-        def repository_row():
+        def fixture_sql(statement):
             return PG["sql"](
                 version,
-                "SELECT id, owner_id FROM repository WHERE name = 'fixture';",
+                statement,
                 user="postgres",
                 database=db["name"],
                 port=db["port"],
             )
 
+        def repository_row():
+            return fixture_sql("SELECT id, owner_id FROM repository WHERE name = 'fixture';")
+
         expected_row = repository_row()
         require(expected_row, "missing Forgejo repository row before backup")
+        recovery_id = secrets.token_hex(32)
+        fixture_sql(
+            "CREATE TABLE ci_recovery_point (value text);"
+            f"INSERT INTO ci_recovery_point VALUES ('{recovery_id}');"
+        )
         # Stop writers, then capture files and a matching physical DB archive.
         run(CONTROL, "stop", "primary")
         files = {
@@ -576,7 +584,7 @@ def fixture(share, version, channel, target):
         }
         marker = files["data"][0]
         marker.parent.mkdir(parents=True, exist_ok=True)
-        marker.write_bytes(secrets.token_bytes(32))
+        marker.write_text(recovery_id)
         before = {
             path: hashlib.sha256(path.read_bytes()).digest()
             for group in files.values()
@@ -587,6 +595,11 @@ def fixture(share, version, channel, target):
         record = PG["wait_for"](lambda: PG["backup"](share, "status"), "complete")
         PG["backup"](share, "verify", record["archive"])
         PG["wait_for"](lambda: PG["backup"](share, "verification"), "complete")
+        # Distinguish the snapshot from successfully reopening the original.
+        marker.write_text("after-backup")
+        run(CONTROL, "start", "primary")
+        fixture_sql("UPDATE ci_recovery_point SET value = 'after-backup';")
+        run(CONTROL, "stop", "primary")
         scratch = share / "restore"
         scratch.mkdir()
         with Path(record["path"]).open("rb") as stream:
@@ -617,6 +630,12 @@ def fixture(share, version, channel, target):
         require(not item.status(), "dedicated Valkey still running")
         run(CONTROL, "start", "primary")
         require(repository_row() == expected_row, "restored Forgejo repository row changed")
+        require(
+            fixture_sql("SELECT value FROM ci_recovery_point;").strip()
+            == marker.read_text()
+            == recovery_id,
+            "Forgejo files and database do not share the recovery point",
+        )
         verified.add("database")
         with web(command, work):
             git(share, "clone", "--branch", "main", URL + REPO, "recovered")

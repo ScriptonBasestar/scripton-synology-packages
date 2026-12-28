@@ -29,8 +29,8 @@ DSM 7.2 이상에서 Synology **Git Server**를 준비하고 NAS의 CPU에 맞�
 
 | DSM 표시 이름 | 패키지 ID | SPK 버전 | HTTP | SSH | 기본 공유 폴더 |
 | --- | --- | --- | --- | --- | --- |
-| Scripton Forgejo LTS | `scripton-forgejo-lts` | 15.0.14-16 | 8630 | 8631 | `scripton-forgejo-lts` |
-| Scripton Forgejo Stable | `scripton-forgejo-stable` | 17.0.4-16 | 8635 | 8636 | `scripton-forgejo-stable` |
+| Scripton Forgejo LTS | `scripton-forgejo-lts` | 15.0.14-18 | 8630 | 8631 | `scripton-forgejo-lts` |
+| Scripton Forgejo Stable | `scripton-forgejo-stable` | 17.0.4-18 | 8635 | 8636 | `scripton-forgejo-stable` |
 
 신규 설치의 권장 채널은 LTS다. 패키지 ID와 파일명에는 두 채널 모두 채널명을 명시한다. 공유 폴더의 기본 이름은 각 패키지 ID와 같다.
 
@@ -383,6 +383,8 @@ PostgreSQL을 연결한 인스턴스는 구성된 계정으로 DB 덤프를 생�
 DSM이 기존 서비스를 중지하면 먼저 백업 조건을 확인한다. 새 패키지는 설정 변경 및 서비스 시작 전에
 파일과 PostgreSQL 덤프를 보관한다. 이 단계가 실패하면 원본 데이터를 유지하지만 DSM에서 패키지 복구가 필요할 수 있다.
 
+사전 검사에서는 덤프 크기를 아직 알 수 없다. 덤프가 생성되면 원본 파일과 덤프를 담을 공간, 가장 큰 덤프를 한 번 더 읽어 검증할 임시 공간을 확인한다. 아카이브 작성 뒤 검증 공간도 다시 확인한다. 다른 작업이 공간을 사용하거나 파일 헤더 등으로 쓰기에 실패할 수 있다. 실패하면 기존 백업과 원본을 보존하고 공간과 DB 연결을 확인한 뒤 패키지 센터에서 다시 진행한다. 중단된 임시 파일을 완료된 백업으로 사용하지 않는다.
+
 업데이트는 모든 인스턴스의 접속 설정을 보존한다. DDNS로 전환하려면 업데이트 후
 DSM 메뉴의 채널별 Manager에서 인스턴스별 도메인 연결을 진행한다.
 현재 구현에서 패키지 센터의 **열기**는 `open.cgi`를 통해 기본 인스턴스의 활성 `app.ini`에 있는 `[server] ROOT_URL`로 이동한다. 예상과 다른 주소가 열리면 먼저 그 값을 확인한다. 인스턴스 관리는 DSM 메뉴의 **Scripton Forgejo LTS Manager** 또는 **Scripton Forgejo Stable Manager**에서 연다. 패키지 센터 버튼을 통한 이동은 변경 후 실기기 확인이 남아 있다.
@@ -409,7 +411,7 @@ PostgreSQL을 쓰는 인스턴스의 DB를 같은 시점의 덤프로 복원한�
 
 ## 검증 상태
 
-현재 LTS `15.0.14-16`과 Stable `17.0.4-16`은 x86_64·aarch64 빌드와 정적 검사를 통과했다.
+이전 LTS `15.0.14-16`과 Stable `17.0.4-16`은 x86_64·aarch64 빌드와 정적 검사를 통과했다.
 현재 구성의 DSM 설치, 로그인, 연동과 데이터 복원은 미검증이다. 아래 표에는 이전 버전에서
 관찰한 동작과 확인이 필요한 항목을 함께 표시한다.
 

@@ -132,4 +132,4 @@ def backup_status(state, lines):
         return "최근 백업 파일을 읽을 수 없습니다. 저장 위치와 권한을 확인하세요."
     if not size:
         return "최근 백업 파일이 비어 있습니다. 다시 백업하세요."
-    return f"백업 완료 · {path} · {size:,} 바이트"
+    return f"백업 완료 · {path} · {size:,} 바이트 · 실제 복원은 별도 확인이 필요합니다."

@@ -43,9 +43,9 @@ aarch64 = "forgejo-{version}-linux-arm64.xz"
 id = "scripton-forgejo-lts"
 displayname = "Scripton Forgejo LTS"
 version = "15.0.14"
-revision = 17
+revision = 18
 track = "major"
-changelog = "Git 설치 의존성을 명시하고 설정 필드와 버전 변경 전 백업 검사를 통합했습니다."
+changelog = "업데이트 전 설정 접근을 확인하고 PostgreSQL 덤프 보관 및 검증 공간을 점검합니다."
 admin_port = "http"
 ports = { http = 8630, ssh = 8631 }
 vars = { CHANNEL_DIR = "lts" }
@@ -54,9 +54,9 @@ vars = { CHANNEL_DIR = "lts" }
 id = "scripton-forgejo-stable"
 displayname = "Scripton Forgejo Stable"
 version = "17.0.4"
-revision = 17
+revision = 18
 track = "latest"
-changelog = "Git 설치 의존성을 명시하고 설정 필드와 버전 변경 전 백업 검사를 통합했습니다."
+changelog = "업데이트 전 설정 접근을 확인하고 PostgreSQL 덤프 보관 및 검증 공간을 점검합니다."
 admin_port = "http"
 ports = { http = 8635, ssh = 8636 }
 vars = { CHANNEL_DIR = "stable" }

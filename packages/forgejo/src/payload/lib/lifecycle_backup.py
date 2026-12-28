@@ -329,6 +329,11 @@ def backup(share, target, configs, instance=False):
                 dump = temp / ("postgres-" + name + ".dump")
                 versions["postgres/" + dump.name] = dump_postgres(parser, dump, share)
                 dumps.append(dump)
+        # The staged dumps already occupy disk space. The tar needs a second
+        # copy and verify_archive decodes one additional dump at a time.
+        sizes = [dump.stat().st_size for dump in dumps]
+        if backup_free_space(temp) < required + sum(sizes) + max(sizes, default=0):
+            raise ValueError("insufficient space for the archive and dump verification")
         archive = temp / "backup.tar"
         fd = os.open(str(archive), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
         with os.fdopen(fd, "wb") as output, \
@@ -371,6 +376,8 @@ def backup(share, target, configs, instance=False):
             tf.addfile(info, io.BytesIO(contents))
         # Compare the stored manifest with the source snapshot, then use the
         # same acceptance path as offline verification before publishing.
+        if sizes and backup_free_space(temp) < max(sizes):
+            raise ValueError("insufficient space to verify the stored PostgreSQL dump")
         verify_archive(archive, expected=contents, scratch=temp)
         with archive.open("rb") as stream:
             os.fsync(stream.fileno())
