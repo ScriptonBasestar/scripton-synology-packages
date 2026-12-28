@@ -77,6 +77,8 @@ packages:
     category: monitoring
     purpose: 모니터링 대시보드
   - name: VictoriaLogs
+    path: packages/victorialogs
+    blocker: 두 아키텍처에서 검증 가능한 GPG 서명 배포물 미확보
     status: planned
     category: monitoring
     purpose: 로그 저장 및 검색
