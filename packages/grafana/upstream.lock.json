@@ -1,0 +1,35 @@
+{
+  "schema": 2,
+  "artifacts": {
+    "13.4.1": {
+      "aarch64": [
+        {
+          "asset": "grafana_13.4.1_50820429376_linux_arm64.deb",
+          "url": "https://apt.grafana.com/pool/main/g/grafana/grafana_13.4.1_50820429376_linux_arm64.deb",
+          "sha256": "245e57997a37839d6ce1f7ee2ffe992021d642025cfef657cb4c28a4337f0376",
+          "signed_by": "B53AE77BADB630A683046005963FA27710458545",
+          "repository": "grafana",
+          "package": "grafana",
+          "deb_version": "13.4.1",
+          "source": "grafana",
+          "source_version": "13.4.1",
+          "archive_url": "https://apt.grafana.com/pool/main/g/grafana/grafana_13.4.1_50820429376_linux_arm64.deb"
+        }
+      ],
+      "x86_64": [
+        {
+          "asset": "grafana_13.4.1_50820429376_linux_amd64.deb",
+          "url": "https://apt.grafana.com/pool/main/g/grafana/grafana_13.4.1_50820429376_linux_amd64.deb",
+          "sha256": "df7525dc6bb7b971cc2fda58c25b9ad1823daf71954e8c2f2a57f1b2c1529850",
+          "signed_by": "B53AE77BADB630A683046005963FA27710458545",
+          "repository": "grafana",
+          "package": "grafana",
+          "deb_version": "13.4.1",
+          "source": "grafana",
+          "source_version": "13.4.1",
+          "archive_url": "https://apt.grafana.com/pool/main/g/grafana/grafana_13.4.1_50820429376_linux_amd64.deb"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,59 @@
+#!/bin/sh
+# shellcheck disable=SC2034 # Shared by the lifecycle scripts.
+PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
+LC_ALL=C
+export PATH LC_ALL
+umask 077
+
+root="/var/packages/@PKG_ID@"
+home="$root/target/usr/share/grafana"
+binary="$home/bin/grafana"
+template="$root/target/share/grafana.ini"
+pid_file="$root/var/grafana.pid"
+console="$root/var/grafana-console.log"
+
+fail() {
+    printf 'error: %s\n' "$*" >&2
+    if [ -n "${SYNOPKG_TEMP_LOGFILE:-}" ]; then
+        printf '%s\n' "$*" >>"$SYNOPKG_TEMP_LOGFILE"
+    fi
+    return 1
+}
+
+require_share() {
+    set -- "$root/shares/"*
+    if [ "$#" -ne 1 ] || [ ! -d "$1" ] || [ ! -r "$1" ] || [ ! -w "$1" ]; then
+        fail "expected one writable Grafana shared folder under $root/shares"
+        return 1
+    fi
+    share=$1
+    data="$share/grafana"
+    config="$data/grafana.ini"
+    key="$data/secret.key"
+    bootstrap="$data/initial-password"
+    database="$data/grafana.db"
+    for path in "$data" "$config" "$key" "$bootstrap" "$database" "$data/.initialized" "$data/plugins"; do
+        if [ -L "$path" ]; then fail "unexpected symbolic link at $path"; return 1; fi
+    done
+}
+
+require_state() {
+    if [ ! -d "$data/plugins" ] || [ ! -f "$data/.initialized" ] ||
+        [ ! -f "$key" ] || [ ! -s "$key" ] || [ ! -f "$config" ]; then
+        fail "incomplete Grafana setup in $data. Check the original share and backup."
+        return 1
+    fi
+    if ! cmp -s "$config" "$template"; then
+        fail "Grafana configuration differs from the package defaults. Check $config."
+        return 1
+    fi
+    if [ -e "$bootstrap" ]; then
+        [ -f "$bootstrap" ] && [ -s "$bootstrap" ] || {
+            fail "missing or empty Grafana administrator password"
+            return 1
+        }
+    elif [ ! -f "$database" ] || [ ! -s "$database" ]; then
+        fail "missing Grafana database. Restore the database and secret key together."
+        return 1
+    fi
+}

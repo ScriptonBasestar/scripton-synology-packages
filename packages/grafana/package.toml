@@ -1,0 +1,59 @@
+schema = 1
+
+[package]
+name = "grafana"
+description = "Grafana OSS dashboards and data sources for NAS monitoring."
+description_krn = "NAS 모니터링용 데이터 소스와 대시보드를 관리하는 Grafana OSS입니다."
+maintainer = "ScriptonBasestar"
+maintainer_url = "https://github.com/ScriptonBasestar"
+support_url = "https://github.com/ScriptonBasestar/scripton-synology-packages"
+helpurl = "https://grafana.com/docs/grafana/latest/"
+license = "AGPL-3.0-only"
+os_min_ver = "7.2-64570"
+arches = ["x86_64", "aarch64"]
+unverified_arches = ["x86_64", "aarch64"]
+install_dep_packages = []
+
+[upstream]
+kind = "apt"
+host_glibc = "2.36"
+host_libs = []
+license_from_package = "grafana"
+payload = [
+    "usr/share/grafana/bin/grafana",
+    "usr/share/grafana/conf/**",
+    "usr/share/grafana/public/**",
+    "usr/share/grafana/data/plugins-bundled/**",
+    "usr/share/grafana/LICENSE",
+    "usr/share/grafana/NOTICE.md",
+]
+source_url = "https://github.com/grafana/grafana/tree/v{version}"
+
+[upstream.arch_map]
+x86_64 = "amd64"
+aarch64 = "arm64"
+
+[upstream.sources.grafana]
+url = "https://apt.grafana.com"
+suites = ["stable"]
+component = "main"
+archive_url = "https://apt.grafana.com/{filename}"
+source_page = "https://github.com/grafana/grafana/tree/v{source_version}"
+# Grafana Labs primary key published at https://apt.grafana.com/
+signing_keys = [
+    { fpr = "B53AE77BADB630A683046005963FA27710458545", url = "https://apt.grafana.com/gpg.key" },
+]
+
+[upstream.select.versioned]
+source = "grafana"
+packages = ["grafana"]
+
+[channels.stable]
+id = "scripton-grafana"
+displayname = "Grafana OSS"
+version = "13.4.1"
+revision = 1
+track = "latest"
+changelog = "Provide a loopback Grafana dashboard with a wizard-created administrator and persistent SQLite storage."
+ports = { http = 8659 }
+vars = {}

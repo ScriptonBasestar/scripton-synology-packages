@@ -1,0 +1,47 @@
+#!/bin/sh
+# shellcheck source-path=SCRIPTDIR source=common
+. "$(dirname "$0")/common"
+require_share || exit 1
+mode=${wizard_install_mode:-fresh}
+if [ "${SYNOPKG_PKG_STATUS:-}" = UPGRADE ]; then mode=reuse; fi
+case "$mode" in
+    reuse) require_state || exit 1; exit 0 ;;
+    fresh) ;;
+    *) fail "choose a new installation or reuse existing data"; exit 1 ;;
+esac
+
+password=${wizard_admin_password:-}
+unset wizard_admin_password
+case "$password" in
+    *[![:graph:]]*) fail "use printable ASCII without spaces for the Grafana password"; exit 1 ;;
+esac
+if [ "${#password}" -lt 12 ] || [ "${#password}" -gt 64 ]; then
+    fail "the Grafana password must contain 12 to 64 characters"
+    exit 1
+fi
+
+for entry in "$share"/* "$share"/.[!.]* "$share"/..?*; do
+    [ -e "$entry" ] || [ -L "$entry" ] || continue
+    case "$entry" in
+        "$share/@eaDir" | "$share/#recycle")
+            if [ -d "$entry" ] && [ ! -L "$entry" ]; then continue; fi ;;
+    esac
+    fail "a new Grafana installation requires an empty dedicated shared folder"
+    exit 1
+done
+
+mkdir "$data" "$data/plugins" || { fail "cannot prepare $data"; exit 1; }
+set -C
+secret=$(od -An -N32 -tx1 /dev/urandom | tr -d '[:space:]')
+if [ "${#secret}" -ne 64 ]; then
+    fail "cannot generate the Grafana encryption key"
+    exit 1
+fi
+if ! cat "$template" >"$config" || ! printf '%s\n' "$secret" >"$key" ||
+    ! printf '%s\n' "$password" >"$bootstrap"; then
+    fail "cannot prepare Grafana configuration and credentials in $data"
+    exit 1
+fi
+unset secret password
+: >"$data/.initialized" || { fail "cannot mark Grafana setup complete in $data"; exit 1; }
+require_state || exit 1
