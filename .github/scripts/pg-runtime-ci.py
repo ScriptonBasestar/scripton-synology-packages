@@ -539,12 +539,17 @@ def minor_and_backup(share, older, newer):
     run(ROOT / "scripts/postupgrade")
     require(settings.snapshot(data) == before, "upgrade changed configuration")
     run(CONTROL, "start", "primary")
-    verify(older)
+    require(
+        sql(older, "SELECT id, value FROM project.child;") == "1|한글 🐘", "primary row changed"
+    )
+    require(json.loads(run(CONTROL, "info", "primary"))["runtime_version"] == older, "pin changed")
     broken = share / "instances/sibling" / newer.split(".")[0] / "data/conf.d/99-fault.conf"
     broken.write_text("invalid_ci_setting = 1\n")
     try:
         run(CONTROL, "start", "sibling", fail="instance sibling did not start")
-        verify(older)
+        require(
+            sql(older, "SELECT id, value FROM project.child;") == "1|한글 🐘", "primary row changed"
+        )
     finally:
         broken.unlink()
     run(CONTROL, "start", "sibling")
