@@ -1,0 +1,54 @@
+[[steps]]
+title = { en = "ntfy data folder", ko = "ntfy 데이터 폴더" }
+
+[[steps.items]]
+type = "combobox"
+key = "wizard_install_mode"
+label = { en = "Installation mode", ko = "설치 방식" }
+description = { en = "Use an empty dedicated share for a new installation. To reinstall, choose reuse and select the original share.", ko = "새 설치는 빈 전용 공유 폴더를 사용합니다. 재설치 시 기존 데이터 사용을 선택하고 원래 폴더를 지정하세요." }
+required = true
+default = "fresh"
+choices = [
+  { value = "fresh", label = { en = "New installation", ko = "새 설치" } },
+  { value = "reuse", label = { en = "Reuse existing data", ko = "기존 데이터 사용" } },
+]
+
+[[steps.items]]
+type = "textfield"
+key = "wizard_share_name"
+label = { en = "Shared folder", ko = "공유 폴더" }
+required = true
+default = "@PKG_ID@"
+pattern = '/^[\w _-]+$/'
+error = { en = "Use letters, digits, spaces, underscores or hyphens.", ko = "공유 폴더 이름에 영문, 숫자, 공백, 밑줄, 하이픈만 사용하세요." }
+
+[[steps.items]]
+type = "notice"
+description = { en = "Limit data access to administrators and the package. Uninstalling keeps the shared folder.", ko = "관리자와 패키지만 데이터에 접근하도록 권한을 설정하세요. 패키지를 제거해도 공유 폴더는 유지됩니다." }
+
+[[steps]]
+title = { en = "ntfy administrator", ko = "ntfy 관리자 계정" }
+
+[[steps.items]]
+type = "notice"
+description = { en = "Enter an administrator name and password for a new installation. Leave both fields blank to reuse existing data.", ko = "새 설치 시 관리자 이름과 비밀번호를 입력하세요. 기존 데이터를 사용할 때는 두 칸을 비워 두세요." }
+
+[[steps.items]]
+type = "textfield"
+key = "wizard_admin_username"
+label = { en = "Administrator name", ko = "관리자 이름" }
+required = false
+pattern = '/^(?!everyone$)[a-zA-Z0-9_][a-zA-Z0-9_-]*$/'
+error = { en = "Use letters, digits, underscores and hyphens. Do not start with a hyphen or use the reserved name everyone.", ko = "영문, 숫자, 밑줄, 하이픈을 사용하세요. 하이픈으로 시작하거나 예약어 everyone을 쓸 수 없습니다." }
+
+[[steps.items]]
+type = "password"
+key = "wizard_admin_password"
+label = { en = "Password", ko = "비밀번호" }
+required = false
+min_length = 12
+max_length = 72
+
+[[steps.items]]
+type = "notice"
+description = { en = "Use 12 to 72 printable ASCII characters without spaces. The server listens only on 127.0.0.1:@PORT_HTTP@ inside the NAS.", ko = "비밀번호는 공백을 제외한 인쇄 가능한 ASCII 문자 12~72자로 설정하세요. 서버는 NAS 내부의 127.0.0.1:@PORT_HTTP@에서만 수신합니다." }
