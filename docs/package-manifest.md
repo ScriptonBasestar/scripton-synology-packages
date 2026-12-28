@@ -109,6 +109,9 @@ libpq5 = ["pgdg"]
 - `archive_url`은 저장소가 파일을 지운 뒤의 대체 다운로드 위치다. `{sha1}`은 snapshot.debian.org의 `/file/<sha1>` 형식에 쓴다.
   릴리스 경로에는 소스 버전 `{source_version}`과 디렉터리를 제외한 파일명 `{asset}`을 쓸 수 있다.
 - `source_page`는 릴리스 노트의 대응 소스 링크다. `{pool_dir}`은 `.deb`가 있던 pool 디렉터리다.
+- 단일 `.deb`에 자체 저작권 파일이 없는 경우에만 `[upstream]`의 `license_from_package`에
+  해당 Debian 패키지 이름을 지정할 수 있다. 배포 버전의 원본 라이선스를 패키지 루트 `LICENSE`에 두면
+  빌드 시 `usr/share/doc/<패키지>/copyright`에도 넣는다. 기존 저작권 파일이나 문서 링크가 있으면 실패한다.
 - payload에는 Debian 상대 경로를 그대로 둔다. 심볼릭 링크는 payload 안을 가리키는 상대 링크만 허용하고,
   절대·바깥 링크, 하드 링크, 장치 파일은 거부한다.
 

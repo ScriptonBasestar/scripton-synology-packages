@@ -307,7 +307,10 @@ def _apt_payload(pkg: Package, up: AptUpstream, arch: str, debs: list[Path]) -> 
     # The package scripts put exactly these directories on LD_LIBRARY_PATH.
     library_dirs = {f"usr/lib/{MULTIARCH[arch]}", f"lib/{MULTIARCH[arch]}"}
     try:
-        members = read_debs(debs, up.payload)
+        license_file = (
+            (up.license_from_package, pkg.license_path) if up.license_from_package else None
+        )
+        members = read_debs(debs, up.payload, license_file=license_file)
         bundled = {
             PurePosixPath(path).name
             for path in members

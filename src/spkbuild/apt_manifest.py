@@ -59,6 +59,7 @@ class AptUpstream:
     # Glob patterns (``*`` stays within one path segment, ``**`` does not).
     payload: tuple[str, ...]
     source_url: str
+    license_from_package: str | None = None
 
     @property
     def package_names(self) -> tuple[str, ...]:
@@ -155,7 +156,13 @@ def parse_apt_upstream(t: Table, arches: tuple[str, ...]) -> AptUpstream:
     source_url = t.get_str("source_url", HTTPS_RE)
     if "{version}" not in source_url:
         raise ManifestError(f"{t.ctx}.source_url: must contain {{version}}")
+    license_package = None
+    if t.has("license_from_package"):
+        license_package = t.get_str("license_from_package", _DEB_NAME_RE)
+        if versioned != (license_package,) or libraries:
+            raise ManifestError(f"{t.ctx}.license_from_package: expected the sole selected package")
     upstream = AptUpstream(
+        license_from_package=license_package,
         sources=sources,
         versioned_source=versioned_source,
         versioned_packages=versioned,

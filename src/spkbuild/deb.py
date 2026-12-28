@@ -127,14 +127,32 @@ def resolve(members: dict[str, Member], directories: set[str], path: str) -> str
     return path if path in members or path in directories else None
 
 
-def read_debs(debs: list[Path], patterns: tuple[str, ...]) -> dict[str, Member]:
+def read_debs(
+    debs: list[Path], patterns: tuple[str, ...], *, license_file: tuple[str, Path] | None = None
+) -> dict[str, Member]:
     """Merge the selected members of every .deb; reject anything unsafe to ship."""
     members: dict[str, Member] = {}
+    if license_file:
+        package, license_path = license_file
+        if len(debs) != 1 or debs[0].name.split("_", 1)[0] != package:
+            raise DebError(f"{package}: local license requires one matching .deb")
+        doc = f"usr/share/doc/{package}"
+        # Inspect even unselected upstream notices and Debian doc-directory links.
+        patterns = (*patterns, doc, f"{doc}/copyright")
     for deb in debs:
         for path, member in _read_data(deb, patterns):
             if path in members:
                 raise DebError(f"{path}: shipped by {members[path].package} and {member.package}")
             members[path] = member
+
+    if license_file:
+        notice = f"{doc}/copyright"
+        if doc in members or notice in members:
+            raise DebError(f"{package}: use the .deb copyright instead of license_from_package")
+        text = license_path.read_bytes()
+        if not text.strip():
+            raise DebError(f"{package}: empty package license")
+        members[notice] = Member(text, 0o644, package)
 
     directories = _directories(set(members))
     problems: list[str] = []
