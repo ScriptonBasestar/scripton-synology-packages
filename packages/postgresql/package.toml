@@ -174,9 +174,9 @@ id = "scripton-postgresql"
 displayname = "Scripton PostgreSQL"
 version = "18.7"
 package_version = "0.1.0"
-revision = 11
+revision = 12
 # version selects the root runtime. package_version controls the DSM release line.
 track = "major"
-changelog = "앱 DB별 예약 백업과 재시도, Miniflux 발급, 메이저 이관 중단 복구를 개선했습니다."
+changelog = "이관 사전 검사에서 패키지가 지정한 로컬 소켓과 임시 서버의 수신 설정을 구분합니다."
 ports = { postgres = 5433 }
 vars = { PG_NEW_MAJOR = "19" }

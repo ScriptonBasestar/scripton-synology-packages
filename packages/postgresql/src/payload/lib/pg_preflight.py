@@ -16,6 +16,10 @@ SELECT json_build_object(
  'disabled',(SELECT count(*) FROM pg_database WHERE NOT datallowconn AND datname <> 'template0'),
  'slots',(SELECT count(*) FROM pg_replication_slots),
  'subscriptions',(SELECT count(*) FROM pg_subscription),
+ 'overrides',(SELECT COALESCE(json_agg(json_build_array(f.name,f.setting,s.setting)), '[]'::json)
+    FROM pg_file_settings f JOIN pg_settings s ON s.name=f.name
+    WHERE f.error='setting could not be applied' AND s.source='command line'
+    AND f.name IN ('listen_addresses','unix_socket_directories')),
  'settings_errors',(SELECT count(*) FROM pg_file_settings WHERE error IS NOT NULL)
     + (SELECT count(*) FROM pg_hba_file_rules WHERE error IS NOT NULL)
     + (SELECT count(*) FROM pg_ident_file_mappings WHERE error IS NOT NULL),
@@ -37,6 +41,19 @@ def inspect_live(pg, version, host, port, secret, source):
         raise pg.MigrationError("관리자 권한과 대상 인스턴스의 데이터 경로를 확인하세요.")
     if live["version"] // 10000 != int(source.parent.name):
         raise pg.MigrationError("실행 중인 서버의 메이저 버전이 일치하지 않습니다.")
+    # PostgreSQL reports file settings shadowed by startup flags as errors.
+    # Match both the packaged defaults and the exact socket of this instance.
+    private = isinstance(host, Path)
+    expected = []
+    if private:
+        expected.append(["listen_addresses", "127.0.0.1, ::1", ""])
+        expected.append(["unix_socket_directories", "", str(host)])
+    elif live["version"] >= 160000:
+        expected.append(["unix_socket_directories", "", str(source.parent.parent / ".issuer")])
+    for item in live.pop("overrides"):
+        if item in expected:
+            expected.remove(item)
+            live["settings_errors"] -= 1
     return live
 
 
