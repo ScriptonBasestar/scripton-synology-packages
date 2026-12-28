@@ -2,7 +2,7 @@
 
 import html
 
-from settings_store import EDITABLE, SERVICE
+from settings_store import EDITABLE, SERVICE, restore_values
 
 FIELDS = {
     "ROOT_URL": ("외부 URL", "http 또는 https로 시작하는 외부 접속 주소입니다."),
@@ -135,7 +135,7 @@ def render(token, name, digest, values, history, changes=None):
 </form></div>"""
     records = []
     for record_id, timestamp, snapshot in history:
-        snapshot = dict(snapshot, HTTP_PORT=values["HTTP_PORT"])
+        snapshot = restore_values(snapshot, values)
         records.append(f"""
 <details><summary>{html.escape(timestamp)} · 현재 설정과 비교</summary>
 {compare(values, snapshot)}

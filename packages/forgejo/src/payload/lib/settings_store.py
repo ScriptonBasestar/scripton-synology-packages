@@ -100,12 +100,43 @@ def current(text):
     return validate(values)
 
 
+def direct_url(values, old_http, new_http):
+    root_url = values.get("ROOT_URL", "")
+    try:
+        parsed = urllib.parse.urlsplit(root_url)
+        host = parsed.hostname or ""
+        try:
+            address = ipaddress.ip_address(host)
+            local = address.is_private or address.is_loopback or address.is_link_local
+        except ValueError:
+            local = host.lower().endswith((".local", ".internal", ".localhost", ".home.arpa"))
+            local = local or host.lower() == "localhost"
+        if (
+            local
+            and parsed.scheme == "http"
+            and parsed.port == old_http
+            and values.get("HTTP_ADDR") == "0.0.0.0"
+            and parsed.username is None
+            and parsed.password is None
+        ):
+            netloc = ("[" + host + "]" if ":" in host else host) + ":" + str(new_http)
+            return urllib.parse.urlunsplit(parsed._replace(netloc=netloc))
+    except ValueError as error:
+        raise SettingsError("현재 ROOT_URL의 포트를 확인할 수 없습니다.") from error
+    return None
+
+
+def restore_values(snapshot, old):
+    direct = direct_url(snapshot, int(snapshot["HTTP_PORT"]), old["HTTP_PORT"])
+    return dict(snapshot, HTTP_PORT=old["HTTP_PORT"], ROOT_URL=direct or snapshot["ROOT_URL"])
+
+
 def propose(form, old, history):
     mode = form["mode"]
     if mode == "restore":
         for identifier, _, snapshot in history:
             if identifier == form["restore_id"]:
-                return dict(snapshot, HTTP_PORT=old["HTTP_PORT"])
+                return restore_values(snapshot, old)
         raise SettingsError("백업을 찾을 수 없습니다.")
     if mode == "advanced":
         data = parse(form["ini"])

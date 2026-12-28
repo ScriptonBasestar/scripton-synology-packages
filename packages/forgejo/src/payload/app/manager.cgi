@@ -922,23 +922,12 @@ def port_change_plan(original, form):
     changes = {"HTTP_PORT": str(ports[0]), "SSH_LISTEN_PORT": str(ports[1])}
     if values.get("SSH_PORT", "").isdigit() and int(values["SSH_PORT"]) == old_ssh:
         changes["SSH_PORT"] = str(ports[1])
-    root_url = values.get("ROOT_URL", "")
     try:
-        parsed = urllib.parse.urlsplit(root_url)
-        host = parsed.hostname or ""
-        try:
-            address = ipaddress.ip_address(host)
-            local = address.is_private or address.is_loopback or address.is_link_local
-        except ValueError:
-            local = host.lower().endswith((".local", ".internal", ".localhost", ".home.arpa"))
-            local = local or host.lower() == "localhost"
-        if (local and parsed.scheme == "http" and parsed.port == old_http
-                and values.get("HTTP_ADDR") == "0.0.0.0"
-                and parsed.username is None and parsed.password is None):
-            netloc = ("[" + host + "]" if ":" in host else host) + ":" + str(ports[0])
-            changes["ROOT_URL"] = urllib.parse.urlunsplit(parsed._replace(netloc=netloc))
-    except ValueError as error:
-        raise UserError("현재 ROOT_URL의 포트를 확인할 수 없습니다.") from error
+        direct = store.direct_url(values, old_http, ports[0])
+    except store.SettingsError as error:
+        raise UserError(str(error)) from error
+    if direct is not None:
+        changes["ROOT_URL"] = direct
     return changes, old_http, old_ssh
 
 

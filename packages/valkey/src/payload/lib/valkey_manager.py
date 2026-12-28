@@ -328,7 +328,8 @@ class Instance:
             "maxmemory " + str(state["maxmemory_mb"]) + "mb",
             "maxmemory-policy " + state["policy"],
             "user default off resetpass",
-            "user manager on #" + manager_hash + " -@all +ping +info +save +shutdown +config|set",
+            "user manager on #" + manager_hash + " -@all +ping +info +save +shutdown +config|set"
+            + " +client|pause +client|unpause",
         ]
         if not bootstrap:
             lines.append(
@@ -411,6 +412,31 @@ class Instance:
     def stop(self):
         if not self.status():
             return
+        if read_json(self.pid).get("bootstrap"):
+            self.shutdown()
+            return
+        # A background save can replace dump.rdb even if SHUTDOWN crashes. Require
+        # an acknowledged foreground snapshot with writes fenced through exit.
+        deadline = time.monotonic() + 150
+        try:
+            if self.query("CLIENT", "PAUSE", "180000", "WRITE") != b"OK":
+                raise Error("종료 전 쓰기를 일시 중지하지 못했습니다.")
+            if self.query("SAVE", timeout=90) != b"OK":
+                raise Error("종료 전 RDB 저장을 확인하지 못했습니다.")
+            self.shutdown()
+        except Exception:
+            with contextlib.suppress(Error, OSError):
+                self.query("CLIENT", "UNPAUSE")
+            raise
+        if time.monotonic() >= deadline:
+            raise Error("저장 확인 시간이 초과되었습니다. 다시 시작해 백업하세요.")
+        if not private_file(self.data / "dump.rdb").stat().st_size:
+            raise Error("종료 시 저장한 RDB가 비어 있습니다.")
+        sync(self.data)
+        (self.data / ".active").unlink()
+        sync(self.data)
+
+    def shutdown(self):
         with self.connection(90) as (conn, stream):
             command(conn, "SHUTDOWN", "SAVE")
             if stream.readline(1024):
@@ -418,9 +444,6 @@ class Instance:
         deadline = time.monotonic() + 30
         while time.monotonic() < deadline:
             if not self.status():
-                if not read_json(self.pid).get("bootstrap"):
-                    (self.data / ".active").unlink()
-                    sync(self.data)
                 return
             time.sleep(0.1)
         raise Error("Valkey 종료를 확인하지 못했습니다.")
@@ -491,6 +514,8 @@ class Instance:
 
     def backup(self):
         if self.status():
+            if read_json(self.pid).get("bootstrap"):
+                raise Error("복원용 임시 서버를 중지한 뒤 다시 시작하고 백업하세요.")
             if self.query("SAVE", timeout=90) != b"OK":
                 raise Error("RDB 스냅샷을 저장할 수 없습니다.")
         elif os.path.lexists(self.data / ".active"):
@@ -737,13 +762,17 @@ def lifecycle(share, action):
     return 0
 
 
-def run(action):
-    if os.geteuid() != pwd.getpwnam(PACKAGE).pw_uid:
-        raise Error("패키지 실행 계정을 확인하세요.")
+def package_share():
     shares = [path.resolve(strict=True) for path in (ROOT / "shares").iterdir() if path.is_dir()]
     if len(shares) != 1 or not re.fullmatch(r"/volume[0-9]+/[^/]+", str(shares[0])):
         raise Error("전용 공유 폴더 연결을 확인하세요.")
-    share = shares[0]
+    return shares[0]
+
+
+def run(action):
+    if os.geteuid() != pwd.getpwnam(PACKAGE).pw_uid:
+        raise Error("패키지 실행 계정을 확인하세요.")
+    share = package_share()
     fd = os.open(share / ".valkey.lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
     try:
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)

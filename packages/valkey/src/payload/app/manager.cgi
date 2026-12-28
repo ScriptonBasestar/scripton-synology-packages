@@ -1,7 +1,6 @@
 #!/usr/bin/python3 -I
 """DSM administrator interface for Valkey instance management."""
 
-import contextlib
 import grp
 import hashlib
 import hmac
@@ -93,32 +92,13 @@ def session_value(cookies):
 
 
 def token_secret():
-    path = ROOT + "/var/manager-csrf-key"
-    try:
-        with open(path, "rb") as stream:
-            key = stream.read()
-    except FileNotFoundError:
-        key = None
-    if key is not None:
-        if len(key) != 32:
-            raise UserError("관리 도구 인증 키를 읽을 수 없습니다.", "500 Internal Server Error")
-        return key
-    temporary = path + "." + secrets.token_hex(16)
-    fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    try:
-        with os.fdopen(fd, "wb") as stream:
-            stream.write(secrets.token_bytes(32))
-            stream.flush()
-            os.fsync(stream.fileno())
-        with contextlib.suppress(FileExistsError):
-            os.link(temporary, path)
-    finally:
-        os.unlink(temporary)
-    with open(path, "rb") as stream:
-        key = stream.read()
-    if len(key) != 32:
-        raise UserError("관리 도구 인증 키를 읽을 수 없습니다.", "500 Internal Server Error")
-    return key
+    sys.path.insert(0, ROOT + "/target/lib")
+    import valkey_manager as manager
+
+    share = manager.package_share()
+    manager.directory(share / "instances")
+    primary = manager.Instance(share, "primary")
+    return hmac.digest(primary.state["manager_secret"].encode(), b"valkey-manager/csrf/v1", "sha256")
 
 
 def make_token(user, session, origin):
@@ -250,7 +230,7 @@ def execute(form):
         input=json.dumps(payload).encode(),
         capture_output=True,
         env={"PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "HOME": ROOT + "/var"},
-        timeout=180,
+        timeout=360,
         check=False,
     )
     if not result.stdout:
