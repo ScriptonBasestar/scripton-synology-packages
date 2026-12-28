@@ -10,6 +10,7 @@ import sys
 import tarfile
 import tempfile
 import time
+from contextvars import ContextVar
 from pathlib import Path
 from unittest.mock import patch
 
@@ -19,7 +20,10 @@ CONTROL = ROOT / "scripts/instancectl"
 LIB = TARGET / "lib"
 ADMIN = secrets.token_hex(24)
 APP = secrets.token_hex(24)
-PORT = 15433
+# Each Podman network namespace runs one sequential matrix. Never recycle a
+# listener within it, even after stop: old TCP connections may still be closing.
+PORT_PAIRS = iter(range(15433, 16370 - 1, 2))  # stay below the Valkey fixture
+PRIMARY_PORT = ContextVar("primary_port")
 ROUTES = [(15, 16), (16, 17), (17, 18), (18, 19), (15, 19), (16, 19), (17, 19)]
 
 
@@ -57,7 +61,9 @@ def install():
     return json.loads(run(ROOT / "scripts/runtimectl", "catalog"))
 
 
-def sql(version, statement, *, user="ci_app", database="ci_app", port=PORT, fail=None):
+def sql(version, statement, *, user="ci_app", database="ci_app", port=None, fail=None):
+    if port is None:
+        port = PRIMARY_PORT.get()
     return run(
         TARGET / "bin/pg",
         "psql",
@@ -80,7 +86,9 @@ def sql(version, statement, *, user="ci_app", database="ci_app", port=PORT, fail
     )
 
 
-def create(version, instance="primary", port=PORT):
+def create(version, instance="primary", port=None):
+    if port is None:
+        port = PRIMARY_PORT.get()
     env = {
         "PG_RUNTIME_TRACK": "pin",
         "PG_RUNTIME_VERSION": version,
@@ -226,7 +234,7 @@ def migration_case(share, source, target, method, *, recover=False, checkpoint=N
     fields = dict(
         source_version=source,
         target_version=target,
-        port=PORT,
+        port=PRIMARY_PORT.get(),
         method=method,
         admin_password=ADMIN,
         target_policy="pin",
@@ -334,7 +342,7 @@ def online_snapshot(share, version):
             "-h",
             "127.0.0.1",
             "-p",
-            str(PORT),
+            str(PRIMARY_PORT.get()),
             "-U",
             "forgejo_lts",
             "-d",
@@ -416,7 +424,7 @@ def restore_drill(version, record, dump):
                     "SCRIPTON_PG_VERSION": version,
                     "PGPASSWORD": ADMIN,
                     "PGHOST": tmp,
-                    "PGPORT": str(PORT),
+                    "PGPORT": str(PRIMARY_PORT.get()),
                     "PGUSER": "postgres",
                 },
             )
@@ -431,7 +439,7 @@ def restore_drill(version, record, dump):
             "-l",
             root / "server.log",
             "-o",
-            f"-c listen_addresses='' -k {tmp} -p {PORT}",
+            f"-c listen_addresses='' -k {tmp} -p {PRIMARY_PORT.get()}",
             "-w",
             "start",
         )
@@ -532,8 +540,9 @@ def settings_fault(work, version):
 def minor_and_backup(share, older, newer):
     create(older)
     seed(older)
-    create(newer, "sibling", PORT + 1)
-    require(sql(newer, "SELECT 1;", port=PORT + 1) == "1", "sibling unavailable")
+    sibling_port = PRIMARY_PORT.get() + 1
+    create(newer, "sibling", sibling_port)
+    require(sql(newer, "SELECT 1;", port=sibling_port) == "1", "sibling unavailable")
     run(CONTROL, "stop", "primary")
     run(CONTROL, "stop", "sibling")
     import pg_settings as settings
@@ -561,7 +570,7 @@ def minor_and_backup(share, older, newer):
     finally:
         broken.unlink()
     run(CONTROL, "start", "sibling")
-    require(sql(newer, "SELECT 1;", port=PORT + 1) == "1", "sibling recovery")
+    require(sql(newer, "SELECT 1;", port=sibling_port) == "1", "sibling recovery")
     run(CONTROL, "stop", "sibling")
     print("Upgrade preserved configuration and data, sibling failure isolated", flush=True)
     settings_fault(primary, older)
@@ -606,6 +615,17 @@ def minor_and_backup(share, older, newer):
 
 
 def isolated(case, *args, **kwargs):
+    port = next(PORT_PAIRS, None)
+    require(port is not None, "PostgreSQL scenario port range exhausted")
+    print(f"{case.__name__}: PostgreSQL ports {port}/{port + 1}", flush=True)
+    token = PRIMARY_PORT.set(port)
+    try:
+        run_case(case, *args, **kwargs)
+    finally:
+        PRIMARY_PORT.reset(token)
+
+
+def run_case(case, *args, **kwargs):
     with tempfile.TemporaryDirectory(dir="/volume1", prefix="ci-") as folder:
         share = Path(folder)
         link = ROOT / "shares/ci"
