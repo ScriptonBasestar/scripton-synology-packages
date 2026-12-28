@@ -551,6 +551,25 @@ def update_server(config, changes):
     return "".join(output)
 
 
+def private_proxy_host(parsed):
+    try:
+        host = domain_connection.normalize_host(parsed.hostname)
+        if parsed.scheme != "https" or host != parsed.hostname:
+            raise ValueError
+        addresses = {
+            ipaddress.ip_address(info[4][0])
+            for info in socket.getaddrinfo(host + ".", None, type=socket.SOCK_STREAM)
+        }
+    except (ValueError, OSError) as error:
+        raise UserError("HTTPS 도메인과 NAS의 사설 DNS 응답을 확인하세요.") from error
+    networks = tuple(ipaddress.ip_network(cidr) for cidr in (
+        "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7"
+    ))
+    if not addresses or not all(any(ip in net for net in networks) for ip in addresses):
+        raise UserError("프록시 도메인의 모든 주소가 사설망 주소여야 합니다.")
+    return host
+
+
 def validated_settings(form):
     url = form.get("root_url", "")
     parsed = urllib.parse.urlsplit(url)
@@ -573,11 +592,18 @@ def validated_settings(form):
         raise UserError("유효한 외부 URL을 입력하세요.")
     if form.get("bind") not in ("127.0.0.1", "0.0.0.0"):
         raise UserError("접속 방식을 확인하세요.")
-    return {
+    changes = {
         "ROOT_URL": url if url.endswith("/") else url + "/",
         "DOMAIN": parsed.hostname,
         "HTTP_ADDR": form["bind"],
     }
+    if form.get("private_proxy") == "1":
+        if form["bind"] != "0.0.0.0":
+            raise UserError("사설 DNS 연결에는 다른 장비의 프록시를 선택하세요.")
+        changes["DOMAIN"] = private_proxy_host(parsed)
+    if form.get("sync_ssh") == "1":
+        changes["SSH_DOMAIN"] = parsed.hostname
+    return changes
 
 
 def atomic_config(path, data):
@@ -627,6 +653,7 @@ def apply_settings(form):
                 )
                 if (
                     domain.get("mode") != "ddns"
+                    and form.get("private_proxy") != "1"
                     and not local_suffix
                     and hostname.lower() != old_host.lower()
                 ):
@@ -725,7 +752,7 @@ def admin_controls(name, token, config, work):
 def render_preview(preview, token):
     safe = html.escape
     body = ""
-    name, changes, config_hash, port, previous = preview
+    name, changes, config_hash, port, previous, private_proxy = preview
     body += "<fieldset><legend>변경 내용 확인</legend><p>인스턴스 " + safe(name) + "</p><ul>"
     body += "".join(
         "<li>"
@@ -753,6 +780,10 @@ def render_preview(preview, token):
         + safe(changes["HTTP_ADDR"], quote=True)
         + '">'
     )
+    if private_proxy:
+        body += '<input type="hidden" name="private_proxy" value="1">'
+    if "SSH_DOMAIN" in changes:
+        body += '<input type="hidden" name="sync_ssh" value="1">'
     body += '<input type="hidden" name="config_hash" value="' + safe(config_hash) + '">'
     body += '<button name="action" value="apply">설정 적용</button></form></fieldset>'
     target = "127.0.0.1" if changes["HTTP_ADDR"] == "127.0.0.1" else "<NAS 주소>"
@@ -1330,6 +1361,16 @@ def page(token, message="", preview=None, focus=None, lifecycle_result=None, por
         loopback_selected = " selected" if bind == "127.0.0.1" else ""
         external_selected = " selected" if bind == "0.0.0.0" else ""
         opened = " open" if active_preview else ""
+        private_checked = " checked" if active_preview and active_preview[5] else ""
+        ssh_checked = " checked" if active_preview and "SSH_DOMAIN" in active_preview[1] else ""
+        private_option = ""
+        if domain.get("mode") != "ddns":
+            private_option = (
+                '<label><input type="checkbox" name="private_proxy" value="1"' + private_checked
+                + '> 사설 DNS 및 다른 장비의 HTTPS 프록시로 연결</label>'
+                '<p>NAS에서 도메인이 사설 IP로만 조회되어야 합니다. NAS 방화벽에서 '
+                'HTTP 포트 접근을 프록시로 제한하세요. 공개 DDNS 확인은 사용하지 않습니다.</p>'
+            )
         row += (
             '<details class="instance-proxy"' + opened + '><summary>외부 주소와 프록시</summary>'
             '<fieldset><form method="post"><input type="hidden" name="token" value="'
@@ -1340,7 +1381,11 @@ def page(token, message="", preview=None, focus=None, lifecycle_result=None, por
             '<label>접속 방식 <select name="bind" required>' + unknown_bind +
             '<option value="127.0.0.1"' + loopback_selected + '>같은 NAS의 프록시</option>'
             '<option value="0.0.0.0"' + external_selected + '>외부 프록시 또는 직접 접속</option>'
-            '</select></label><p>프록시 대상은 이 인스턴스의 HTTP 포트 '
+            '</select></label>' + private_option
+            + '<label><input type="checkbox" name="sync_ssh" value="1"' + ssh_checked
+            + '> SSH 복제 주소도 같은 도메인으로 변경</label><p>현재 SSH 도메인 '
+            + safe(server.get("SSH_DOMAIN") or server.get("DOMAIN", "")) + '</p>'
+            '<p>프록시 대상은 이 인스턴스의 HTTP 포트 '
             + safe(port) + '입니다. 새 공개 도메인은 먼저 도메인 연결에서 확인하세요.</p>'
             '<button>변경 내용 확인</button></form></fieldset>'
         )
@@ -1603,7 +1648,8 @@ def main():
             port = previous.get("HTTP_PORT", "")
             if not port.isdecimal() or not 1 <= int(port) <= 65535:
                 raise UserError("인스턴스 HTTP 포트를 확인할 수 없습니다.")
-            preview = (name, changes, hashlib.sha256(current.encode()).hexdigest(), port, previous)
+            preview = (name, changes, hashlib.sha256(current.encode()).hexdigest(), port, previous,
+                       form.get("private_proxy") == "1")
         elif action == "policy-preview":
             _, path = config_path(name)
             with open(path, encoding="utf-8", newline="") as stream:
