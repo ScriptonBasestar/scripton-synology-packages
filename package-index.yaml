@@ -69,7 +69,8 @@ packages:
 
   # 모니터링 인프라
   - name: VictoriaMetrics
-    status: planned
+    status: implemented
+    path: packages/victoriametrics
     category: monitoring
     purpose: 시계열 지표 저장 및 조회
   - name: Grafana
