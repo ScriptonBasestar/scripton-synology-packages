@@ -18,6 +18,15 @@ verified under the [manifest contract](../../docs/package-manifest.md).
   set `compression = "tar.gz"` and name the exact top-level executable in
   `archive_member`. Never trust a checksum alone.
 
+## Source build assessment
+
+On 2026-12-28 the [26.11.3 ref](https://api.github.com/repos/usememos/memos/git/ref/tags/26.11.3)
+pointed directly to an [unsigned commit](https://github.com/usememos/memos/commit/09a874553a767d0b627c430b896809cf4cf8c3e6).
+Require authenticated source before building. Preserve Go 1.27.4 inputs and
+the [web setup](https://github.com/usememos/memos/blob/26.11.3/.github/actions/setup-web/action.yml)
+with Node 24, pnpm 11.0.1 and `web/pnpm-lock.yaml`. Pin the generated
+`server/frontend/dist`, CGO-disabled build flags and version/commit metadata.
+
 ## Installation and lifecycle
 
 - Complete the credential wizard and lifecycle scripts together. For fresh setup,

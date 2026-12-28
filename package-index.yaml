@@ -121,7 +121,7 @@
     {
       "name": "VictoriaLogs",
       "path": "packages/victorialogs",
-      "blocker": "양쪽 Linux 커뮤니티 빌드와 체크섬은 있으나 서명 또는 GitHub 릴리스 증명 미확인",
+      "blocker": "Linux 압축 파일의 배포자 증명 미확인. 소스 태그·커밋 서명은 확인했으나 키 권한과 빌드 재현성 검증 필요",
       "status": "planned",
       "category": "monitoring",
       "purpose": "로그 저장 및 검색",

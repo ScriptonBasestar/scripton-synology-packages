@@ -19,6 +19,15 @@ adding a build target.
   DSM runtime compatibility. Termux 1.35.1 uses Android's /system/bin/linker64
   on both architectures. Its packages cannot run on DSM.
 
+## Source build assessment
+
+On 2026-12-28 GitHub reported the [v1.35.1 annotated tag](https://api.github.com/repos/axllent/mailpit/git/tags/d654e7e4e5ab201d86a4615e6f0f90c61749cb4c)
+and [target commit](https://github.com/axllent/mailpit/commit/e7518f1b9476a67ba824c65bb651438497a02ac1)
+as unsigned. Do not treat the commit ID as proof of release authority.
+The release workflow uses Go stable with CGO disabled and Node 22. Pin exact
+tools, Go and npm inputs, the generated `server/ui/dist` and license generation
+before attempting a reproducible build.
+
 ## Package boundaries
 
 - The wizard selects a dedicated share and explicit fresh or reuse mode. On fresh

@@ -23,6 +23,28 @@ a build target.
   `make validate` and `make build PKG=victorialogs` for both architectures.
   Keep both architectures unverified until installed on real devices.
 
+## Source build assessment
+
+On 2026-12-28 a shallow fetch of the official v1.57.0 tag passed Git object
+integrity checks. Local OpenPGP verification of both objects reported the same
+primary fingerprint, `7958688EAD03F2C42E2AD67B746D8D0E266CD0E5`.
+
+- Tag object: `cfe6a654cf6bde3f63537f186c2ca770c20d8c6e`
+- [Commit](https://github.com/VictoriaMetrics/VictoriaLogs/commit/0df6f2010a95c35d879a5d4a0854dd808a5f6010): `0df6f2010a95c35d879a5d4a0854dd808a5f6010`
+- Tree: `88920e618048354762a1aaacb4ea641cc582e093`
+
+The [public key](https://github.com/func25.gpg) came from the committer's
+GitHub account. This is observed evidence only. Confirm release signing
+authority independently before pinning. These signatures do not cover the
+published Linux archives.
+
+For the community server use `app/victoria-logs`, Go 1.27.5, the signed vendor
+tree and the embedded `app/vlselect/vmui` assets. The [production recipes](https://github.com/VictoriaMetrics/VictoriaLogs/blob/v1.57.0/deployment/docker/Makefile)
+use CGO on both targets, `x86_64-linux-gnu-gcc` or `aarch64-linux-gnu-gcc`,
+`-trimpath`, `-buildvcs=false`, static external linking and `netgo osusergo`.
+Pin `DATEINFO_TAG` and `BUILDINFO_TAG` from the [root Makefile](https://github.com/VictoriaMetrics/VictoriaLogs/blob/v1.57.0/Makefile)
+instead of deriving them from wall time and local Git state. No build was run.
+
 ## Setup and lifecycle
 
 - For fresh installs require an empty dedicated share, create `victorialogs/data`
