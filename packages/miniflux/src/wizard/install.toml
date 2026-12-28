@@ -1,0 +1,111 @@
+[[steps]]
+title = { en = "Miniflux data folder", ko = "Miniflux 데이터 폴더" }
+
+[[steps.items]]
+type = "combobox"
+key = "wizard_install_mode"
+label = { en = "Installation mode", ko = "설치 방식" }
+required = true
+default = "fresh"
+choices = [
+  { value = "fresh", label = { en = "New installation", ko = "새 설치" } },
+  { value = "reuse", label = { en = "Reuse existing data", ko = "기존 데이터 사용" } },
+]
+
+[[steps.items]]
+type = "textfield"
+key = "wizard_share_name"
+label = { en = "Shared folder", ko = "공유 폴더" }
+description = { en = "Choose a new, empty share or reuse the original Miniflux share.", ko = "새 설치에는 빈 전용 공유 폴더를 선택하고 재설치에는 원래 Miniflux 공유 폴더를 사용하세요." }
+required = true
+default = "@PKG_ID@"
+pattern = "/^[\\w _-]+$/"
+error = { en = "Enter a top-level shared folder name.", ko = "최상위 공유 폴더 이름을 입력하세요." }
+
+[[steps.items]]
+type = "notice"
+description = { en = "Restrict access to administrators and the package account. The database password is stored in plaintext. Miniflux listens on 127.0.0.1:@PORT_HTTP@.", ko = "관리자와 패키지 계정만 접근하도록 제한하세요. DB 비밀번호는 평문으로 저장됩니다. Miniflux는 127.0.0.1:@PORT_HTTP@에서만 수신합니다." }
+
+[[steps]]
+title = { en = "Dedicated PostgreSQL database", ko = "전용 PostgreSQL 데이터베이스" }
+
+[[steps.items]]
+type = "notice"
+description = { en = "Automatic setup requires a running PostgreSQL 16+ instance in Scripton PostgreSQL 0.1.0-11 or later. Keep miniflux as the name and leave the database password blank. The port is detected automatically. Manual setup uses a dedicated empty database. Reuse keeps existing settings.", ko = "자동 발급은 Scripton PostgreSQL 0.1.0-11 이상에서 실행 중인 PostgreSQL 16 이상을 선택합니다. DB 이름은 miniflux로 두고 비밀번호를 비워 두세요. 포트는 자동으로 가져옵니다. 직접 연결에는 빈 전용 DB가 필요합니다. 재설치는 기존 설정을 유지합니다." }
+
+[[steps.items]]
+type = "combobox"
+key = "wizard_db_mode"
+label = { en = "Database setup", ko = "DB 연결 방식" }
+required = true
+default = "manual"
+choices = [
+  { value = "manual", label = { en = "Use a prepared database", ko = "기존 전용 DB 직접 연결" } },
+  { value = "auto", label = { en = "Request a database automatically", ko = "PostgreSQL에서 자동 발급" } },
+]
+
+[[steps.items]]
+type = "textfield"
+key = "wizard_pg_instance"
+label = { en = "Automatic · PostgreSQL instance name", ko = "자동 발급 · PostgreSQL 인스턴스 이름" }
+required = false
+default = "primary"
+pattern = "/^[a-z0-9]+(?:-[a-z0-9]+)*$/"
+error = { en = "Check the instance name.", ko = "인스턴스 이름을 확인하세요." }
+max_length = 40
+
+[[steps.items]]
+type = "textfield"
+key = "wizard_db_name"
+label = { en = "Database and role name", ko = "DB와 계정 이름" }
+required = false
+default = "miniflux"
+pattern = "/^[a-z][a-z0-9_]{0,62}$/"
+error = { en = "Check the input format.", ko = "입력 형식을 확인하세요." }
+
+[[steps.items]]
+type = "textfield"
+key = "wizard_db_port"
+label = { en = "Manual · PostgreSQL port on 127.0.0.1", ko = "직접 연결 · 127.0.0.1의 PostgreSQL 포트" }
+required = false
+default = "5433"
+pattern = "/^[1-9][0-9]{0,4}$/"
+error = { en = "Check the input format.", ko = "입력 형식을 확인하세요." }
+
+[[steps.items]]
+type = "password"
+key = "wizard_db_password"
+label = { en = "Manual · Database password", ko = "직접 연결 · DB 비밀번호" }
+required = false
+
+[[steps.items]]
+type = "notice"
+description = { en = "Use printable ASCII without spaces, single quotes or backslashes. Leave passwords blank when reusing existing data.", ko = "공백, 작은따옴표, 역슬래시를 제외한 인쇄 가능한 ASCII 문자를 사용하세요. 기존 데이터를 사용할 때는 비밀번호를 비워 두세요." }
+
+[[steps]]
+title = { en = "Miniflux administrator", ko = "Miniflux 관리자" }
+
+[[steps.items]]
+type = "notice"
+description = { en = "Choose an administrator name and password for a new installation. The name is stored in lowercase and the administrator is created before the service starts.", ko = "새 설치 시 관리자 이름과 비밀번호를 지정하세요. 이름을 소문자로 저장하고 서비스 시작 전에 관리자를 생성합니다." }
+
+[[steps.items]]
+type = "textfield"
+key = "wizard_admin_username"
+label = { en = "Administrator name", ko = "관리자 이름" }
+required = false
+default = "admin"
+pattern = "/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/"
+error = { en = "Check the input format.", ko = "입력 형식을 확인하세요." }
+
+[[steps.items]]
+type = "password"
+key = "wizard_admin_password"
+label = { en = "Administrator password", ko = "관리자 비밀번호" }
+required = false
+min_length = 12
+max_length = 72
+
+[[steps.items]]
+type = "notice"
+description = { en = "Use 12 to 72 printable ASCII characters without spaces. Leave the password blank when reusing existing data.", ko = "공백을 제외한 인쇄 가능한 ASCII 문자 12~72자를 사용하세요. 기존 데이터를 사용할 때는 비밀번호를 비워 두세요." }

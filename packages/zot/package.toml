@@ -46,8 +46,8 @@ packages = ["zot"]
 id = "scripton-zot"
 displayname = "Zot"
 version = "2.1.24"
-revision = 1
+revision = 2
 track = "latest"
-changelog = "Provide a private OCI registry with authenticated access and persistent image storage."
+changelog = "Generate the bilingual installation form for registry credentials and storage."
 ports = { http = 8654 }
 vars = {}

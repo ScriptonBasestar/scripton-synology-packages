@@ -45,9 +45,9 @@ packages = ["miniflux"]
 id = "scripton-miniflux"
 displayname = "Miniflux"
 version = "2.3.5"
-revision = 2
+revision = 3
 track = "latest"
-changelog = "Optionally request a dedicated PostgreSQL database and role during installation."
+changelog = "Generate the bilingual installation form with manual and automatic PostgreSQL setup."
 ports = { http = 8660 }
 vars = {}
 
