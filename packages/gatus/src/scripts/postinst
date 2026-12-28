@@ -1,0 +1,46 @@
+#!/bin/sh
+# shellcheck source-path=SCRIPTDIR source=common
+. "$(dirname "$0")/common"
+require_share || exit 1
+if [ -e "$data" ]; then
+    require_config || exit 1
+    echo "Keeping existing Gatus configuration and history in $data"
+    exit 0
+fi
+if [ "${SYNOPKG_PKG_STATUS:-}" != INSTALL ]; then
+    fail "missing Gatus data in $data; check the original shared folder before upgrading"
+    exit 1
+fi
+# DSM may create its own metadata and recycle directories in an empty share.
+for entry in "$share"/* "$share"/.[!.]* "$share"/..?*; do
+    [ -e "$entry" ] || [ -L "$entry" ] || continue
+    case "$entry" in
+        "$share/@eaDir" | "$share/#recycle")
+            if [ -d "$entry" ] && [ ! -L "$entry" ]; then continue; fi ;;
+    esac
+    fail "choose an empty dedicated share or the original Gatus shared folder"
+    exit 1
+done
+mkdir "$data" || { fail "cannot create $data"; exit 1; }
+# The marker goes last. An interrupted install must never overwrite partial data.
+set -C
+if ! cat >"$config" <<'CONFIG'
+# Keep the dashboard on the NAS. Configure authentication before proxy access.
+web:
+  address: 127.0.0.1
+  port: @PORT_HTTP@
+storage:
+  type: sqlite
+  path: history.db
+endpoints:
+  - name: Gatus
+    url: http://127.0.0.1:@PORT_HTTP@/health
+    interval: 1m
+    conditions:
+      - "[STATUS] == 200"
+CONFIG
+then
+    fail "cannot write initial configuration to $config"
+    exit 1
+fi
+: >"$data/.initialized" || { fail "cannot finish initial setup in $data"; exit 1; }

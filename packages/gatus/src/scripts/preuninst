@@ -1,0 +1,3 @@
+#!/bin/sh
+# Give Gatus time to flush its history before DSM replaces the binaries.
+exec "$(dirname "$0")/start-stop-status" stop

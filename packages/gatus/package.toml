@@ -1,0 +1,53 @@
+schema = 1
+
+[package]
+name = "gatus"
+description = "Monitor service health and review results on a NAS-local dashboard."
+description_krn = "서비스 상태를 점검하고 NAS 내부 대시보드에서 결과를 확인합니다."
+maintainer = "ScriptonBasestar"
+maintainer_url = "https://github.com/ScriptonBasestar"
+support_url = "https://github.com/ScriptonBasestar/scripton-synology-packages"
+helpurl = "https://github.com/TwiN/gatus"
+license = "Apache-2.0"
+os_min_ver = "7.2-64570"
+arches = ["x86_64", "aarch64"]
+unverified_arches = ["x86_64", "aarch64"]
+install_dep_packages = []
+
+[upstream]
+kind = "apt"
+host_glibc = "2.36"
+host_libs = ["libc.so.6", "ld-linux-x86-64.so.2", "ld-linux-aarch64.so.1"]
+# DSM handles the service and account. Exclude Debian's systemd and sysusers files.
+payload = ["usr/bin/gatus", "usr/share/doc/gatus/copyright"]
+source_url = "https://github.com/TwiN/gatus/tree/v{version}"
+
+[upstream.arch_map]
+x86_64 = "amd64"
+aarch64 = "arm64"
+
+[upstream.sources.debian]
+url = "https://deb.debian.org/debian"
+suites = ["sid"]
+component = "main"
+archive_url = "https://snapshot.debian.org/file/{sha1}"
+source_page = "https://snapshot.debian.org/package/{source}/{source_version}/"
+# Debian archive keys listed at https://ftp-master.debian.org/keys.html.
+signing_keys = [
+    { fpr = "B8B80B5B623EAB6AD8775C45B7C5D7D6350947F8", url = "https://ftp-master.debian.org/keys/archive-key-12.asc" },
+    { fpr = "04B54C3CDCA79751B16BC6B5225629DF75B188BD", url = "https://ftp-master.debian.org/keys/archive-key-13.asc" },
+]
+
+[upstream.select.versioned]
+source = "debian"
+packages = ["gatus"]
+
+[channels.stable]
+id = "scripton-gatus"
+displayname = "Gatus"
+version = "5.38.0"
+revision = 1
+track = "latest"
+changelog = "Monitor service health on the NAS with a loopback dashboard and persistent SQLite history."
+ports = { http = 8651 }
+vars = {}

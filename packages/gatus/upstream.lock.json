@@ -1,0 +1,35 @@
+{
+  "schema": 2,
+  "artifacts": {
+    "5.38.0": {
+      "aarch64": [
+        {
+          "asset": "gatus_5.38.0-2_arm64.deb",
+          "url": "https://deb.debian.org/debian/pool/main/g/gatus/gatus_5.38.0-2_arm64.deb",
+          "sha256": "10be94d28e385be37d914aebd8c5afcef42522d581255ae197087efb7f190174",
+          "signed_by": "04B54C3CDCA79751B16BC6B5225629DF75B188BD,B8B80B5B623EAB6AD8775C45B7C5D7D6350947F8",
+          "repository": "debian",
+          "package": "gatus",
+          "deb_version": "5.38.0-2",
+          "source": "gatus",
+          "source_version": "5.38.0-2",
+          "archive_url": "https://snapshot.debian.org/file/aa151414d1a05211c1ac498bbe9fbd809e319f40"
+        }
+      ],
+      "x86_64": [
+        {
+          "asset": "gatus_5.38.0-2_amd64.deb",
+          "url": "https://deb.debian.org/debian/pool/main/g/gatus/gatus_5.38.0-2_amd64.deb",
+          "sha256": "8de43a3f049e50a3f3f00968b6c74a3a9097e33a761d0cdd213c760fedb268c5",
+          "signed_by": "04B54C3CDCA79751B16BC6B5225629DF75B188BD,B8B80B5B623EAB6AD8775C45B7C5D7D6350947F8",
+          "repository": "debian",
+          "package": "gatus",
+          "deb_version": "5.38.0-2",
+          "source": "gatus",
+          "source_version": "5.38.0-2",
+          "archive_url": "https://snapshot.debian.org/file/d7ec9967af8e3c269ced7b33996b5596771b7bad"
+        }
+      ]
+    }
+  }
+}
