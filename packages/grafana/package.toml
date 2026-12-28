@@ -52,8 +52,8 @@ packages = ["grafana"]
 id = "scripton-grafana"
 displayname = "Grafana OSS"
 version = "13.4.1"
-revision = 4
+revision = 5
 track = "latest"
-changelog = "Recognize exited processes during shutdown while retaining live process identity checks."
+changelog = "제거 시 보존되는 공유 폴더와 재설치 방법을 안내합니다. 설치 화면에서 비밀번호 조건과 NAS 내부 접속 확인 방법을 안내합니다."
 ports = { http = 8659 }
 vars = {}

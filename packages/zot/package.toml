@@ -46,8 +46,8 @@ packages = ["zot"]
 id = "scripton-zot"
 displayname = "Zot"
 version = "2.1.24"
-revision = 4
+revision = 5
 track = "latest"
-changelog = "Recognize exited processes during shutdown while retaining live process identity checks."
+changelog = "제거 시 보존되는 공유 폴더와 재설치 방법을 안내합니다."
 ports = { http = 8654 }
 vars = {}

@@ -46,8 +46,8 @@ packages = ["gatus"]
 id = "scripton-gatus"
 displayname = "Gatus"
 version = "5.38.0"
-revision = 3
+revision = 4
 track = "latest"
-changelog = "Recognize exited processes during shutdown while retaining live process identity checks."
+changelog = "제거 시 보존되는 공유 폴더와 재설치 방법을 안내합니다."
 ports = { http = 8651 }
 vars = {}

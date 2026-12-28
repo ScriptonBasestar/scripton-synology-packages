@@ -79,8 +79,8 @@ packages = ["libzstd1"]
 id = "scripton-victoriametrics"
 displayname = "VictoriaMetrics"
 version = "1.145.0"
-revision = 5
+revision = 6
 track = "latest"
-changelog = "Recognize exited processes during shutdown while retaining live process identity checks."
+changelog = "제거 시 보존되는 공유 폴더와 재설치 방법을 안내합니다. 설치 화면에서 비밀번호 조건과 NAS 내부 접속 확인 방법을 안내합니다."
 ports = { http = 8657 }
 vars = {}
