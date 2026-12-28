@@ -1,6 +1,8 @@
 """Exercise package contracts on a Linux CI runner without installing any SPK."""
 
+import shutil
 import subprocess
+import tempfile
 from dataclasses import replace
 from pathlib import Path
 
@@ -23,6 +25,77 @@ def rejected(operation, reason):
         raise AssertionError(f"accepted invalid contract: {reason}")
 
 
+def check_service_lifecycle(package):
+    channel = package.channels["stable"]
+    files = render_templates(package, channel, package.arches[0])
+    with tempfile.TemporaryDirectory(prefix="gatus-ci-") as directory:
+        root = Path(directory)
+        scripts = root / "scripts"
+        scripts.mkdir()
+        script = scripts / "start-stop-status"
+        script.write_bytes(files["scripts/start-stop-status"][0])
+        common = files["scripts/common"][0].decode()
+        package_root = f"/var/packages/{channel.id}"
+        require(common.count(package_root) == 1, "unexpected Gatus package root")
+        # Use the rendered lifecycle and real /proc checks. Only the application
+        # and its HTTP response are simulated, without opening a network port.
+        (scripts / "common").write_text(
+            common.replace(package_root, "$FIXTURE_ROOT")
+            + """
+nohup() { exec /usr/bin/nohup "$@" 30; }
+curl() {
+    if [ ! -e "$root/var/first-probe" ]; then
+        touch "$root/var/first-probe" || return 1
+        return 1
+    fi
+    touch "$root/var/ready"
+}
+"""
+        )
+        data = root / "shares/ci/gatus"
+        data.mkdir(parents=True)
+        (data / ".initialized").touch()
+        (data / "config.yaml").write_text("{}\n")
+        binary = root / "target/usr/bin/gatus"
+        binary.parent.mkdir(parents=True)
+        shutil.copy2("/usr/bin/sleep", binary)
+        pid_file = root / "var/gatus.pid"
+        pid_file.parent.mkdir()
+
+        def service(action, expected=0):
+            result = subprocess.run(
+                ["/bin/sh", script, action],
+                env={"FIXTURE_ROOT": directory},
+                capture_output=True,
+                text=True,
+                timeout=10,
+            )
+            require(
+                result.returncode == expected,
+                f"Gatus {action}: expected {expected}, got {result.returncode}: {result.stderr}",
+            )
+
+        # The same account owns this unrelated process, but its executable differs.
+        with subprocess.Popen(["/usr/bin/sleep", "30"]) as unrelated:
+            try:
+                pid_file.write_text(f"{unrelated.pid}\n")
+                service("status", 3)
+                service("stop")
+                require(unrelated.poll() is None, "recycled PID was signalled")
+                require(not pid_file.exists(), "stale PID file was retained")
+            finally:
+                unrelated.terminate()
+
+        try:
+            service("start")
+            require((root / "var/ready").exists(), "startup returned before readiness retry")
+            service("status")
+        finally:
+            service("stop")
+        service("status", 3)
+        require(not pid_file.exists(), "stopped service retained its PID file")
+
+
 def main():
     packages = discover_packages(Path.cwd())
     by_name = {pkg.name: pkg for pkg in packages}
@@ -37,6 +110,17 @@ def main():
     )
     missing = policy.Dependency("missing", "service", True, False)
     rejected(lambda: policy.graph([replace(postgres, dependencies=(missing,))]), "missing provider")
+    standalone = replace(forgejo, dependencies=())
+    provider = forgejo.channels["lts"]
+    required = replace(missing, package=provider.id, minimum=provider.spk_version)
+    consumer = replace(postgres, dependencies=(required,))
+    require(
+        policy.graph([consumer, standalone])[postgres.name] == {forgejo.name},
+        "provider at minimum version rejected",
+    )
+    next_revision = replace(provider, revision=provider.revision + 1).spk_version
+    newer = replace(consumer, dependencies=(replace(required, minimum=next_revision),))
+    rejected(lambda: policy.graph([newer, standalone]), f"needs {next_revision} or later")
     reverse = replace(missing, package=forgejo.channels["lts"].id)
     cycle = [replace(p, dependencies=(reverse,)) if p is postgres else p for p in packages]
     rejected(lambda: policy.graph(cycle), "dependency cycle")
@@ -71,6 +155,7 @@ def main():
         "data schema migration",
     )
     require(same["action"] == "unchanged", "same-version planning")
+    check_service_lifecycle(by_name["gatus"])
     for package in packages:
         for channel in package.channels.values():
             files = render_templates(package, channel, package.arches[0])
