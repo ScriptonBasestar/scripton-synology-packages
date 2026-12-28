@@ -23,6 +23,7 @@ APP = secrets.token_hex(24)
 # Each Podman network namespace runs one sequential matrix. Never recycle a
 # listener within it, even after stop: old TCP connections may still be closing.
 PORT_PAIRS = iter(range(15433, 16370 - 1, 2))  # stay below the Valkey fixture
+RESERVED_PORTS: set[int] = set()
 PRIMARY_PORT = ContextVar("primary_port")
 ROUTES = [(15, 16), (16, 17), (17, 18), (18, 19), (15, 19), (16, 19), (17, 19)]
 
@@ -86,9 +87,8 @@ def sql(version, statement, *, user="ci_app", database="ci_app", port=None, fail
     )
 
 
-def create(version, instance="primary", port=None):
-    if port is None:
-        port = PRIMARY_PORT.get()
+def create(version, instance="primary"):
+    port = PRIMARY_PORT.get() + {"primary": 0, "sibling": 1}[instance]
     env = {
         "PG_RUNTIME_TRACK": "pin",
         "PG_RUNTIME_VERSION": version,
@@ -103,6 +103,8 @@ def create(version, instance="primary", port=None):
     else:
         run(CONTROL, "create", instance, extra=env)
     run(CONTROL, "start", instance)
+    actual = sql(version, "SELECT inet_server_port();", port=port)
+    require(actual == str(port), f"{instance}: expected PostgreSQL port {port}, got {actual}")
 
 
 def seed(version):
@@ -541,8 +543,7 @@ def minor_and_backup(share, older, newer):
     create(older)
     seed(older)
     sibling_port = PRIMARY_PORT.get() + 1
-    create(newer, "sibling", sibling_port)
-    require(sql(newer, "SELECT 1;", port=sibling_port) == "1", "sibling unavailable")
+    create(newer, "sibling")
     run(CONTROL, "stop", "primary")
     run(CONTROL, "stop", "sibling")
     import pg_settings as settings
@@ -617,6 +618,10 @@ def minor_and_backup(share, older, newer):
 def isolated(case, *args, **kwargs):
     port = next(PORT_PAIRS, None)
     require(port is not None, "PostgreSQL scenario port range exhausted")
+    pair = {port, port + 1}
+    overlap = RESERVED_PORTS.intersection(pair)
+    require(not overlap, f"{case.__name__}: reused PostgreSQL ports {sorted(overlap)}")
+    RESERVED_PORTS.update(pair)
     print(f"{case.__name__}: PostgreSQL ports {port}/{port + 1}", flush=True)
     token = PRIMARY_PORT.set(port)
     try:
