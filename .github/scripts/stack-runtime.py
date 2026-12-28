@@ -16,8 +16,11 @@ import sys
 import tarfile
 import time
 from contextlib import contextmanager
+from html.parser import HTMLParser
+from http.cookiejar import CookieJar
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urlsplit
+from urllib.request import HTTPCookieProcessor, ProxyHandler, build_opener
 
 PG = runpy.run_path("/check.py")
 require = PG["require"]
@@ -63,6 +66,40 @@ def request(method, path, body=None, headers=None, expected=200, timeout=8):
         return response.read()
     finally:
         conn.close()
+
+
+class LoginForm(HTMLParser):
+    csrf = None
+
+    def handle_starttag(self, tag, attrs):
+        fields = dict(attrs)
+        if tag == "input" and fields.get("name") == "_csrf":
+            self.csrf = fields.get("value")
+
+
+def web_login():
+    # Exercise a normal browser login, independent of the Git/API Basic header.
+    browser = build_opener(ProxyHandler({}), HTTPCookieProcessor(CookieJar()))
+    browser.addheaders = [("Origin", URL), ("Referer", URL + "/user/login")]
+    form = LoginForm()
+    with browser.open(URL + "/user/login", timeout=8) as response:
+        form.feed(response.read().decode())
+    require(form.csrf, "missing Forgejo login form")
+    body = urlencode({"_csrf": form.csrf, "user_name": USER, "password": PASSWORD}).encode()
+    with browser.open(URL + "/user/login", data=body, timeout=10) as response:
+        require(urlsplit(response.url).path != "/user/login", "interactive login failed")
+
+    def check_session():
+        private_page = URL + "/" + USER + "/fixture"
+        with browser.open(private_page, timeout=8) as response:
+            require(
+                response.url.rstrip("/") == private_page and response.status == 200,
+                "private repository requires login again",
+            )
+            require(b"fixture" in response.read(), "private repository page missing")
+
+    check_session()
+    return check_session
 
 
 def lfs(operation):
@@ -189,12 +226,12 @@ def cache(share, channel):
     item.stop()
     item.start()
     require(client("GET", "fixture") == b"$5\r\nsaved\r\n", "RDB key missing")
-    require(client("SET", "fixture", "saved", database=1) == b"+OK\r\n", "session write")
+    require(client("SET", "fixture", "login", database=1) == b"+OK\r\n", "session write")
 
     def verify_cache():
-        for database in (0, 1):
+        for database, marker in enumerate((b"saved", b"login")):
             require(
-                client("GET", "fixture", database=database) == b"$5\r\nsaved\r\n",
+                client("GET", "fixture", database=database) == b"$5\r\n" + marker + b"\r\n",
                 f"Valkey DB {database} lost its marker",
             )
 
@@ -257,6 +294,8 @@ def recovered(child, work, label, expected):
     if any(code != "200" for code in outcomes):
         diagnostics(work)
     require(consecutive == 3 and elapsed <= 30, f"{label}: recovery deadline exceeded")
+    # Once marked ready, a separate read must work immediately without retry.
+    request("GET", f"/api/v1/repos/{USER}/fixture")
     ref = git(work, "ls-remote", URL + REPO, "refs/heads/main")
     require(ref.split() == [expected, "refs/heads/main"], f"{label}: Git ref changed")
     lfs("download")
@@ -418,14 +457,18 @@ def fixture(share, version, channel, target):
             )
             git(checkout, "push", URL + REPO, "main")
             expected = git(checkout, "rev-parse", "HEAD")
+            check_session = web_login()
             for cycle in (1, 2):
                 run(CONTROL, "stop", "primary")
                 run(CONTROL, "start", "primary")
                 recovered(child, work, f"PostgreSQL restart {cycle}", expected)
+                check_session()
                 item.stop()
                 item.start()
                 verify_cache()
                 recovered(child, work, f"Valkey restart {cycle}", expected)
+                check_session()
+                print(f"{channel} cycle {cycle}: browser session retained", flush=True)
         boot_orders(command, work, item, verify_cache, expected)
         # Stop writers, then capture files and a matching physical DB archive.
         run(CONTROL, "stop", "primary")
