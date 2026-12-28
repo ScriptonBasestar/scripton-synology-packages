@@ -63,6 +63,12 @@ class BuildResult:
     spk_name: str
 
 
+def _library_dirs(up: AptUpstream, arch: str) -> tuple[str, ...]:
+    multiarch = MULTIARCH[arch]
+    base = f"usr/lib/{multiarch}"
+    return (base, f"lib/{multiarch}", *(f"{base}/{name}" for name in up.library_subdirs))
+
+
 def template_values(pkg: Package, ch: Channel, arch: str) -> dict[str, str]:
     values = {
         "MULTIARCH": MULTIARCH[arch],
@@ -72,6 +78,11 @@ def template_values(pkg: Package, ch: Channel, arch: str) -> dict[str, str]:
         "UPSTREAM_VERSION": ch.version,
         "SPK_VERSION": ch.spk_version,
     }
+    if isinstance(pkg.upstream, AptUpstream):
+        values["APT_LIBRARY_PATH"] = ":".join(
+            f"/var/packages/{ch.id}/target/{directory}"
+            for directory in _library_dirs(pkg.upstream, arch)
+        )
     if isinstance(pkg.upstream, AptUpstream) and pkg.upstream.runtime_versions:
         values["PG_RUNTIME_VERSIONS"] = " ".join(pkg.upstream.runtime_versions)
     if ch.admin_port is not None:
@@ -180,6 +191,15 @@ def render_templates(pkg: Package, ch: Channel, arch: str) -> dict[str, tuple[by
                 "upgrade_uifile.sh",
             ):
                 rendered[f"{spk_name}/{rel[:-3]}_krn.sh"] = (data, mode)
+
+    if isinstance(pkg.upstream, AptUpstream) and pkg.upstream.library_subdirs:
+        script = rendered["scripts/start-stop-status"][0]
+        assignment = b'export LD_LIBRARY_PATH="' + values["APT_LIBRARY_PATH"].encode() + b'"'
+        if not any(line.strip() == assignment for line in script.splitlines()):
+            raise AssembleError(
+                f"{scripts_dir}/start-stop-status: library_subdirs requires "
+                'export LD_LIBRARY_PATH="@APT_LIBRARY_PATH@"'
+            )
 
     payload_dir = src / "payload"
     if payload_dir.is_dir():
@@ -399,8 +419,7 @@ def _decompress(artifact: Path, compression: str, dest: Path, member: str | None
 
 def _apt_payload(pkg: Package, up: AptUpstream, arch: str, debs: list[Path]) -> list[PayloadItem]:
     """Merge the locked .debs and refuse a payload that could not load on the NAS."""
-    # The package scripts put exactly these directories on LD_LIBRARY_PATH.
-    library_dirs = {f"usr/lib/{MULTIARCH[arch]}", f"lib/{MULTIARCH[arch]}"}
+    library_dirs = _library_dirs(up, arch)
     try:
         license_file = (
             (up.license_from_package, pkg.license_path) if up.license_from_package else None

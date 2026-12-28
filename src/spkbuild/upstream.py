@@ -180,15 +180,18 @@ def _release_problems(
     return []
 
 
-def _apt_problems(up: AptUpstream, version: str, entries: tuple[LockEntry, ...]) -> list[str]:
+def _apt_problems(
+    up: AptUpstream, version: str, arch: str, entries: tuple[LockEntry, ...]
+) -> list[str]:
     problems: list[str] = []
+    expected = up.package_names(arch)
     locked: list[str] = []
     for entry in entries:
         origin = entry.apt
         if origin is None:
             return [f"{entry.asset}: not an apt lock entry"]
         locked.append(origin.package)
-        if origin.package not in up.package_names:
+        if origin.package not in expected:
             continue  # reported by the selection comparison below
         repository = up.sources.get(origin.repository)
         if repository is None or origin.repository not in up.allowed_sources(origin.package):
@@ -201,9 +204,9 @@ def _apt_problems(up: AptUpstream, version: str, entries: tuple[LockEntry, ...])
         versioned = origin.package in up.versioned_packages
         if versioned and up.channel_version(origin.deb_version) != version:
             problems.append(f"{origin.package}: {origin.deb_version} is not {version}")
-    if sorted(locked) != sorted(up.package_names):
-        missing = sorted(set(up.package_names) - set(locked))
-        extra = sorted(set(locked) - set(up.package_names))
+    if sorted(locked) != sorted(expected):
+        missing = sorted(set(expected) - set(locked))
+        extra = sorted(set(locked) - set(expected))
         problems.append(f"locked packages differ from selection (missing {missing}, extra {extra})")
     return problems
 
@@ -214,7 +217,7 @@ def entry_problems(
     """Why the locked entries no longer satisfy the manifest; empty when they do."""
     up = pkg.upstream
     if isinstance(up, AptUpstream):
-        return _apt_problems(up.runtime(version), version, entries)
+        return _apt_problems(up.runtime(version), version, arch, entries)
     return _release_problems(up, version, arch, entries)
 
 

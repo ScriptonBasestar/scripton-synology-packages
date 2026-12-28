@@ -155,6 +155,38 @@ libpq5 = ["pgdg"]
 - 마이너 업데이트 봇은 각 메이저의 새 버전을 목록에 추가하고 기존 버전을 보존한다. `REFRESH=1`도
   같은 메이저의 이전 마이너 잠금은 유지한다. 고정 인스턴스가 쓰는 버전을 삭제하려면 별도 이관이 필요하다.
 
+### 아키텍처별 라이브러리와 검색 경로
+
+`[upstream.select.libraries]`의 `packages`는 공통 목록이다. 선택 항목인
+`by_arch`에는 DSM 아키텍처 이름별로 추가할 패키지만 적는다. 아래는 일부 항목의 예다.
+
+```toml
+[upstream.select.libraries]
+sources = ["debian", "debian-security"]
+packages = ["libblas3", "liblapack3", "libpulse0"]
+
+[upstream.select.libraries.by_arch]
+x86_64 = ["libmfx1", "libquadmath0"]
+```
+
+생략한 아키텍처에는 공통 목록만 적용한다. 공통 항목이 없으면 `packages = []`로 두고
+한 아키텍처 이상에 추가 항목을 선언한다. 공통 목록 또는 버전 고정 대상과 중복할 수 없다.
+`package_sources`는 추가 항목에도 적용한다. 잠금 생성·검증과 갱신 검사에 같은 목록을 쓴다.
+
+`[upstream]`에 `library_subdirs = ["blas", "lapack", "pulseaudio"]`를 지정하면
+기본 경로 `usr/lib/<multiarch>`, `lib/<multiarch>` 뒤에 첫 번째 경로의 직계
+하위 디렉터리를 선언 순서대로 추가한다. 각 경로의 파일을 `payload`에도 명시한다.
+이때 `src/scripts/start-stop-status`에서 서비스 실행 직전에 다음 한 줄이 필요하다.
+다른 DSM 명령에 영향을 주지 않도록 서비스 전용 서브셸 안에서 사용한다.
+
+```sh
+export LD_LIBRARY_PATH="@APT_LIBRARY_PATH@"
+```
+
+빌더는 ELF 검사에 사용하는 경로에 `/var/packages/<패키지 ID>/target/`을 붙여
+콜론으로 연결한다. 정적 검사는 렌더링된 스크립트에서 위 선언을 확인한다.
+다른 실행 진입점에서도 같은 변수를 사용하고 실제 서비스의 환경 상속은 별도로 확인한다.
+
 ### FFmpeg와 FFprobe의 Debian 번들 검토
 
 [분석 입력](ffmpeg.toml)은 2026-12-28에 두 실행 파일의 ELF 의존성을 조사한 목록이다.
@@ -172,12 +204,12 @@ FFmpeg 버전은 `7:5.1.9-0+deb12u1`이다. 이 목록은 패키지별 잠금 �
 공유 라이브러리를 따라갔다. `gcc-12-base`는 GCC 라이브러리의 저작권 링크에 필요하다.
 x86_64에만 `libmfx1`과 `libquadmath0`이 추가된다.
 
-**현재 빌더의 기본 경로로는 두 아키텍처 모두 검사에 실패한다.**
+**빌더의 기본 경로만으로는 두 아키텍처 모두 검사에 실패한다.**
 `usr/lib/<multiarch>/` 아래의 `blas`, `lapack`, `pulseaudio`까지 검색 대상으로
 계산했을 때만 `libblas.so.3`, `liblapack.so.3`, `libpulsecommon-16.1.so`가 모두 해소됐다.
 이 조건에서 PostgreSQL과 동일한 호스트 라이브러리 및 glibc 2.36 기준으로
-`load_problems`가 보고한 오류는 없었다. 실제 적용하려면 아키텍처별 패키지 선택과
-추가 경로를 지원하고, 빌드 검사와 서비스 실행 시 동일한 경로를 사용해야 한다.
+`load_problems`가 보고한 오류는 없었다. 실제 적용 시 위의 `by_arch`와
+`library_subdirs`를 사용하고 제품별 잠금 파일을 생성한다.
 동적 플러그인 로딩, 코덱 동작과 DSM 실행은 확인하지 않았다.
 
 ## 검증과 `upstream.lock.json` (schema 2)
@@ -218,7 +250,7 @@ lock은 `make lock`이 만든다. 직접 고치지 않는다. 형식은 `artifac
 ### 빌드 시 템플릿 변수 (`@NAME@`)
 
 `PKG_ID`, `PKG_NAME`, `DISPLAYNAME`, `UPSTREAM_VERSION`, `SPK_VERSION`, `ADMIN_PORT`(`admin_port`가 있을 때),
-`MULTIARCH`(`x86_64-linux-gnu` 등), `PORT_<포트이름 대문자>`, 그리고 채널 `vars`.
+`MULTIARCH`(`x86_64-linux-gnu` 등), `APT_LIBRARY_PATH`(apt 전용, 기본 런타임 기준), `PORT_<포트이름 대문자>`, 그리고 채널 `vars`.
 해석되지 않는 `@NAME@`이 하나라도 있으면 빌드가 실패한다.
 NAS에서 정해지는 값(사용자, 경로, 주소)은 설치 스크립트가 직접 채운다. Forgejo는 `%%NAME%%`를 `postinst`가 치환한다.
 

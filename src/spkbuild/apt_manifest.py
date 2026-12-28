@@ -51,6 +51,8 @@ class AptUpstream:
     # Shared libraries and data: the highest version across these sources.
     library_sources: tuple[str, ...]
     library_packages: tuple[str, ...]
+    arch_packages: dict[str, tuple[str, ...]]
+    library_subdirs: tuple[str, ...]
     # Libraries taken from other sources than library_sources.
     package_sources: dict[str, tuple[str, ...]]
     arch_map: dict[str, str]
@@ -86,9 +88,8 @@ class AptUpstream:
             runtime_versions=(),
         )
 
-    @property
-    def package_names(self) -> tuple[str, ...]:
-        return self.versioned_packages + self.library_packages
+    def package_names(self, arch: str) -> tuple[str, ...]:
+        return self.versioned_packages + self.library_packages + self.arch_packages.get(arch, ())
 
     def allowed_sources(self, package: str) -> tuple[str, ...]:
         if package in self.versioned_packages:
@@ -153,14 +154,30 @@ def parse_apt_upstream(t: Table, arches: tuple[str, ...]) -> AptUpstream:
     package_sources: dict[str, tuple[str, ...]] = {}
     libraries: tuple[str, ...] = ()
     library_sources: tuple[str, ...] = ()
+    arch_packages: dict[str, tuple[str, ...]] = {}
+    all_libraries: set[str] = set()
     if select_t.has("libraries"):
         libraries_t = select_t.get_table("libraries")
         library_sources = libraries_t.get_str_list("sources")
-        libraries = libraries_t.get_str_list("packages", _DEB_NAME_RE)
+        libraries = libraries_t.get_str_list("packages", _DEB_NAME_RE, allow_empty=True)
+        all_libraries.update(libraries)
+        if libraries_t.has("by_arch"):
+            per_arch = libraries_t.get_table("by_arch")
+            for arch in arches:
+                if per_arch.has(arch):
+                    extra = per_arch.get_str_list(arch, _DEB_NAME_RE, allow_empty=True)
+                    overlap = sorted(set(libraries).intersection(extra))
+                    if overlap:
+                        raise ManifestError(f"{per_arch.ctx}.{arch}: already common: {overlap}")
+                    arch_packages[arch] = extra
+                    all_libraries.update(extra)
+            per_arch.finish()
+        if not all_libraries:
+            raise ManifestError(f"{libraries_t.ctx}: no libraries selected")
         if libraries_t.has("package_sources"):
             overrides_t = libraries_t.get_table("package_sources")
             for package in list(overrides_t.raw()):
-                if package not in libraries:
+                if package not in all_libraries:
                     raise ManifestError(f"{overrides_t.ctx}: '{package}' is not a listed library")
                 package_sources[package] = overrides_t.get_str_list(package)
             overrides_t.finish()
@@ -173,7 +190,7 @@ def parse_apt_upstream(t: Table, arches: tuple[str, ...]) -> AptUpstream:
     unused = sorted(set(sources) - selected)
     if unused:
         raise ManifestError(f"{sources_t.ctx}: unused source(s) {', '.join(unused)}")
-    overlap = sorted(set(versioned) & set(libraries))
+    overlap = sorted(set(versioned) & all_libraries)
     if overlap:
         raise ManifestError(f"{select_t.ctx}: selected twice: {', '.join(overlap)}")
 
@@ -191,7 +208,7 @@ def parse_apt_upstream(t: Table, arches: tuple[str, ...]) -> AptUpstream:
     license_package = None
     if t.has("license_from_package"):
         license_package = t.get_str("license_from_package", _DEB_NAME_RE)
-        if versioned != (license_package,) or libraries:
+        if versioned != (license_package,) or all_libraries:
             raise ManifestError(f"{t.ctx}.license_from_package: expected the sole selected package")
     runtime_versions = (
         t.get_str_list("runtime_versions", re.compile(r"^\d+\.\d+$"))
@@ -213,7 +230,19 @@ def parse_apt_upstream(t: Table, arches: tuple[str, ...]) -> AptUpstream:
         raise ManifestError(f"{t.ctx}: invalid runtime package template")
     if any(p.startswith("/") or ".." in p.split("/") for p in runtime_payload):
         raise ManifestError(f"{t.ctx}: invalid runtime payload path")
+    for version in runtime_versions:
+        major = version.split(".")[0]
+        runtime_names = {name.replace("{major}", major) for name in runtime_packages}
+        if runtime_names & all_libraries:
+            raise ManifestError(f"{t.ctx}: runtime package also selected as library for {version}")
+    subdirs = (
+        t.get_str_list("library_subdirs", re.compile(r"[A-Za-z0-9][A-Za-z0-9_.+-]*"))
+        if t.has("library_subdirs")
+        else ()
+    )
     upstream = AptUpstream(
+        arch_packages=arch_packages,
+        library_subdirs=subdirs,
         license_from_package=license_package,
         debian_repack=t.get_bool("debian_repack") if t.has("debian_repack") else False,
         sources=sources,

@@ -24,5 +24,5 @@ Debian의 GCC 런타임을 함께 분석하자 ELF 의존성 검사를 통과했
 [구현 검토 기록](AGENTS.md)에 확인한 파일과 초기화 조건을 정리했습니다.
 
 [FFmpeg·FFprobe 번들 검토](../../docs/package-manifest.md#ffmpeg와-ffprobe의-debian-번들-검토)에서
-x86_64와 aarch64용 미디어 도구를 확인했습니다. 현재 빌더의 기본 경로에서는 두 환경 모두
-라이브러리 3개를 찾지 못합니다. Audiobookshelf 본체의 aarch64 배포물도 여전히 필요합니다.
+x86_64와 aarch64용 미디어 도구를 확인했습니다. 두 환경 모두 추가 검색 경로를 선언한 상태에서
+미디어 도구의 ELF 검사를 통과했습니다. 실제 재생은 확인하지 않았습니다. Audiobookshelf 본체의 aarch64 배포물도 여전히 필요합니다.

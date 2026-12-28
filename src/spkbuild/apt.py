@@ -305,7 +305,11 @@ def load_candidates(up: AptUpstream, arch: str, tmp: Path) -> list[Candidate]:
     debarch = up.arch_map[arch]
     found: list[Candidate] = []
     for source in up.sources.values():
-        wanted = {name for name in up.package_names if source.name in up.allowed_sources(name)}
+        wanted = {
+            name for name in up.package_names(arch) if source.name in up.allowed_sources(name)
+        }
+        if not wanted:
+            continue
         with _source_keyring(source, tmp) as home:
             for suite in source.suites:
                 text, signed_by = _suite_index(source, suite, debarch, home, tmp)
@@ -327,11 +331,13 @@ def _newest(name: str, pool: list[Candidate]) -> Candidate:
     return best
 
 
-def select(up: AptUpstream, version: str, candidates: list[Candidate]) -> list[Candidate]:
+def select(
+    up: AptUpstream, version: str, arch: str, candidates: list[Candidate]
+) -> list[Candidate]:
     """One candidate per selected package for a channel version; all misses at once."""
     chosen: list[Candidate] = []
     missing: list[str] = []
-    for name in up.package_names:
+    for name in up.package_names(arch):
         pool = [
             c for c in candidates if c.package == name and c.repository in up.allowed_sources(name)
         ]
@@ -372,7 +378,7 @@ def find_drift(
     pins = {e.apt.package: (e.apt.deb_version, e.sha256) for e in locked if e.apt is not None}
     drift: list[Drift] = []
     older: list[str] = []
-    for candidate in select(up, version, candidates):
+    for candidate in select(up, version, arch, candidates):
         deb_version, sha256 = pins[candidate.package]
         if candidate.sha256 == sha256:
             continue
@@ -507,7 +513,7 @@ def lock_apt_package(
                 indexes[arch] = load_candidates(index_up, arch, Path(tmp_name))
             entries: list[LockEntry] = []
             selected_up = up.runtime(version)
-            for candidate in select(selected_up, version, indexes[arch]):
+            for candidate in select(selected_up, version, arch, indexes[arch]):
                 entry = _pin(up, candidate, cache_dir)
                 if pinned_bytes.get(entry.url, entry.sha256) != entry.sha256:
                     # Pool files are immutable. Never re-pin silently.
