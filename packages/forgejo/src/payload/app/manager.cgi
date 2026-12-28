@@ -65,6 +65,8 @@ import admin_accounts  # noqa: E402
 import instance_settings as policy  # noqa: E402
 import settings_store as store  # noqa: E402
 import settings_ui  # noqa: E402
+import valkey_link  # noqa: E402
+import valkey_ui  # noqa: E402
 
 
 class UserError(Exception):
@@ -1071,6 +1073,8 @@ def apply_instance_change(form, *, service=False):
         with open(path, encoding="utf-8", newline="") as stream:
             original = stream.read()
         retained_ports = set()
+        backup_data = None
+        valkey = form["action"] == "valkey-apply"
         if service:
             updated, desired, proof = policy_plan(name, original, form)
             if not hmac.compare_digest(proof.encode(), form.get("proof", "").encode()):
@@ -1079,14 +1083,23 @@ def apply_instance_change(form, *, service=False):
             previous = policy.read(original)
             if any(previous[key] != desired[key] for key in ("registration", "signin")):
                 backup_data = store.prepare_backup(store.history(path), store.current(original))
-            else:
-                backup_data = None
             if desired["ssh"] == "true" and previous["ssh"] == "false":
                 ssh = server_values(original).get("SSH_LISTEN_PORT", "")
                 if not ssh.isdecimal() or not 1 <= int(ssh) <= 65535:
                     raise UserError("SSH 수신 포트를 확인하세요.")
                 ports = [int(ssh)]
                 reserve_port_check(share, name, ports)
+        elif valkey:
+            if not hmac.compare_digest(hashlib.sha256(original.encode()).hexdigest(),
+                                       form.get("config_hash", "")):
+                raise UserError("설정이 변경됐습니다. Valkey 연결을 다시 확인하세요.",
+                                "409 Conflict")
+            if valkey_link.describe(original)["mode"] == "custom":
+                raise UserError("직접 구성한 저장소 설정은 관리 화면에서 변경할 수 없습니다.")
+            updated = valkey_link.configure(original, name, valkey_ui.fields(form))
+            if updated == original:
+                raise UserError("현재 연결 설정과 같습니다.")
+            ports = []
         else:
             if not hmac.compare_digest(hashlib.sha256(original.encode()).hexdigest(),
                                        form.get("config_hash", "")):
@@ -1111,7 +1124,7 @@ def apply_instance_change(form, *, service=False):
             raise UserError("인스턴스 상태를 확인할 수 없습니다.", "500 Internal Server Error")
         running = status.returncode == 0
         probe_ports([port for port in ports if not running or port not in retained_ports])
-        if service:
+        if service or valkey:
             atomic_config(path + ".manager-previous", original)
         written = False
         if running:
@@ -1488,6 +1501,9 @@ def page(token, message="", preview=None, focus=None, lifecycle_result=None, por
                 + '>인스턴스 제거</button></form></fieldset></details>'
             )
         row += settings_controls(name, token, config, config_text, settings_preview)
+        row += valkey_ui.render(
+            token, name, hashlib.sha256(config_text.encode()).hexdigest(), config_text
+        )
         row += policy_controls(name, token, config_text, policy_preview)
         row += '<details class="instance-admin"><summary>관리자 계정</summary>'
         row += admin_controls(name, token, config, work_path(config))
@@ -1750,6 +1766,10 @@ def main():
         elif action == "port-apply":
             apply_instance_change(form)
             message = "포트를 변경했습니다. 방화벽과 프록시 설정을 확인하세요."
+        elif action == "valkey-apply":
+            apply_instance_change(form)
+            message = name + " 인스턴스의 캐시 및 세션 설정을 적용했습니다."
+            lifecycle_result = "success"
         elif action in ("apply", "settings-apply"):
             apply_settings(form)
             message = name + " 인스턴스의 설정을 적용했습니다."
@@ -1783,7 +1803,7 @@ except UserError as error:
         error.status,
         "<h1>요청을 처리할 수 없습니다</h1><p>" + html.escape(str(error)) + "</p>",
     )
-except store.SettingsError as error:
+except (store.SettingsError, valkey_link.LinkError) as error:
     response("400 Bad Request", "<h1>설정을 확인하세요</h1><p>" + html.escape(str(error)) + "</p>")
 except (KeyError, ValueError, http.cookies.CookieError):
     response("400 Bad Request", "<h1>입력을 확인하세요</h1><p>입력 형식이 올바르지 않습니다.</p>")

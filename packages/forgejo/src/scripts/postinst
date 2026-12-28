@@ -7,9 +7,31 @@
 
 admin_password="${wizard_admin_password:-}"
 manual_db_password="${wizard_db_password:-}"
-unset wizard_admin_password wizard_db_password
+valkey_password=""
+if [ "${wizard_valkey_mode:-builtin}" = manual ]; then
+    valkey_password="${wizard_valkey_password:-}"
+fi
+unset wizard_admin_password wizard_db_password wizard_valkey_password
 # shellcheck source-path=SCRIPTDIR source=common
 . "$(dirname "$0")/common"
+
+# Authenticate before creating the channel or claiming a database. Only the
+# shell captures the generated INI fragment; never export it or pass it in argv.
+unset valkey_ini
+valkey_ini=""
+if [ "${SYNOPKG_PKG_STATUS:-}" = INSTALL ] && [ -z "${INSTANCE_WORK_PATH:-}" ] &&
+    [ "${wizard_install_mode:-auto}" != reuse ] && [ "${wizard_valkey_mode:-builtin}" != builtin ]; then
+    layout=$(share_path preflight "${wizard_share_name:-}" select "${wizard_install_mode:-auto}") || exit 1
+    if [ "$layout" = new ]; then
+        if ! valkey_ini=$(wizard_valkey_password="$valkey_password" \
+            /usr/bin/python3 -I "$TARGET_DIR/lib/valkey_link.py" --prepare primary) ||
+            [ -z "$valkey_ini" ]; then
+            fail "Valkey 연결 설정을 확인하세요. Check the Valkey connection settings."
+            exit 1
+        fi
+    fi
+fi
+unset valkey_password
 
 if [ "${SYNOPKG_PKG_STATUS:-}" = INSTALL ] && [ -z "${INSTANCE_WORK_PATH:-}" ] &&
     [ "${wizard_install_mode:-auto}" != reuse ]; then
@@ -445,6 +467,14 @@ if ! /usr/bin/python3 -I "${TARGET_DIR}/lib/instance_settings.py" initialize "${
     fail "cannot initialize Forgejo service settings"
     exit 1
 fi
+if [ -n "$valkey_ini" ]; then
+    if ! printf '\n%s\n' "$valkey_ini" >>"$staged"; then
+        cleanup_staged
+        fail "cannot append cache and session settings"
+        exit 1
+    fi
+fi
+unset valkey_ini
 if ! "${FORGEJO_BIN}" migrate --config "${staged}" --work-path "${share}"; then
     cleanup_staged
     fail "database migration failed; the database may contain partial changes and must be recovered before retrying"

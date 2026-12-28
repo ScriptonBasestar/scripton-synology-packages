@@ -131,6 +131,7 @@ async function requestManager(body, savedDetails) {
         button.classList.add("btn", "btn-primary");
     }
     for (const panel of manager.querySelectorAll(".fg-settings")) initializeSettings(panel);
+    for (const form of manager.querySelectorAll(".valkey-form")) initializeValkey(form);
     if (savedDetails) ManagerCards.restore(manager, savedDetails);
     const creating = manager.querySelector('[data-create-state="running"]');
     if (creating) watchCreation(creating);
@@ -147,6 +148,23 @@ function report(error) {
     notice.hidden = false;
     notice.textContent = error.message || "DSM 관리자 요청을 완료하지 못했습니다.";
     notice.scrollIntoView({block: "nearest"});
+}
+
+function initializeValkey(form) {
+    const mode = form.elements.mode;
+    const scope = form.querySelector("[data-valkey-scope]");
+    const manual = form.querySelector("[data-valkey-manual]");
+    function sync() {
+        scope.hidden = mode.value === "builtin";
+        manual.hidden = mode.value !== "manual";
+        scope.querySelector("[data-valkey-auto]").hidden = mode.value !== "auto";
+        for (const group of [scope, manual]) {
+            for (const input of group.querySelectorAll("input")) input.disabled = group.hidden;
+        }
+        if (manual.hidden) form.elements.password.value = "";
+    }
+    mode.addEventListener("change", sync);
+    sync();
 }
 
 function initializeSettings(panel) {
@@ -278,7 +296,8 @@ manager.addEventListener("submit", async event => {
     const lifecycle = action === "start" || action === "stop";
     const archiving = action === "archive";
     const backingUp = action === "backup";
-    const settingsApply = action === "settings-apply";
+    const settingsApply = action === "settings-apply" || action === "valkey-apply";
+    if (action === "valkey-apply") form.elements.password.value = "";
     const savedDetails = (lifecycle || archiving || backingUp || settingsApply) ?
         ManagerCards.capture(manager) : null;
     const progress = creating && form.querySelector(".create-progress");

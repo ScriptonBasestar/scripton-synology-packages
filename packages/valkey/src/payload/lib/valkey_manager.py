@@ -3,6 +3,7 @@
 import contextlib
 import fcntl
 import hashlib
+import hmac
 import json
 import os
 import pwd
@@ -10,6 +11,7 @@ import re
 import secrets
 import socket
 import stat
+import struct
 import subprocess
 import sys
 import tempfile
@@ -25,6 +27,9 @@ LOADER = LIBRARIES / (
     "ld-linux-x86-64.so.2" if "@MULTIARCH@" == "x86_64-linux-gnu" else "ld-linux-aarch64.so.1"
 )
 VAR = ROOT / "var"
+ISSUER = "\0scripton-valkey.issuer.v1"
+CONSUMERS = {"scripton-forgejo-lts": "lts", "scripton-forgejo-stable": "stable"}
+FORGEJO_USER = "forgejo"
 POLICIES = {
     "noeviction",
     "allkeys-lru",
@@ -156,15 +161,34 @@ def credentials(request):
     return dict(username=user, password_hash=hashlib.sha256(password.encode()).hexdigest())
 
 
+def forgejo_name(owner):
+    if (
+        not isinstance(owner, dict)
+        or set(owner) != {"channel", "instance"}
+        or owner["channel"] not in CONSUMERS.values()
+        or not isinstance(owner["instance"], str)
+        or not INSTANCE.fullmatch(owner["instance"])
+    ):
+        raise Error("Forgejo 인스턴스 정보를 확인하세요.")
+    key = owner["channel"] + "/" + owner["instance"]
+    return "forgejo-" + hashlib.sha256(key.encode()).hexdigest()[:32]
+
+
 def validate(state, name):
-    if set(state) != STATE_FIELDS or state["name"] != name or not INSTANCE.fullmatch(name):
+    managed = "forgejo" in state
+    fields = STATE_FIELDS | ({"forgejo"} if managed else set())
+    if set(state) != fields or state["name"] != name or not INSTANCE.fullmatch(name):
         raise Error("인스턴스 등록 정보를 확인하세요.")
+    if managed and (name != forgejo_name(state["forgejo"]) or state["username"] != FORGEJO_USER):
+        raise Error("Forgejo 전용 인스턴스의 등록 정보를 확인하세요.")
     if (
         not isinstance(state["enabled"], bool)
         or number(state["port"], 1024, 65535) != state["port"]
     ):
         raise Error("인스턴스 실행 설정을 확인하세요.")
-    if not NAME.fullmatch(state["username"]) or state["username"] in ("default", "manager"):
+    if not managed and (
+        not NAME.fullmatch(state["username"]) or state["username"] in ("default", "manager")
+    ):
         raise Error("앱 계정 이름을 확인하세요.")
     for key in ("identity", "generation", "revision"):
         if not ID.fullmatch(state[key]):
@@ -328,10 +352,21 @@ class Instance:
             "maxmemory " + str(state["maxmemory_mb"]) + "mb",
             "maxmemory-policy " + state["policy"],
             "user default off resetpass",
-            "user manager on #" + manager_hash + " -@all +ping +info +save +shutdown +config|set"
+            "user manager on #"
+            + manager_hash
+            + " -@all +ping +info +save +shutdown +config|set"
             + " +client|pause +client|unpause",
         ]
-        if not bootstrap:
+        if not bootstrap and "forgejo" in state:
+            lines.append(
+                "user "
+                + state["username"]
+                + " reset on #"
+                + state["password_hash"]
+                + " ~* -@all +ping +hello +auth +select +quit +client|setinfo +client|setname"
+                + " +get +set +del +exists +incr +decr +hset +hdel +hkeys +dbsize"
+            )
+        elif not bootstrap:
             lines.append(
                 "user "
                 + state["username"]
@@ -503,6 +538,8 @@ class Instance:
             )
         }
         result["running"] = self.status()
+        if "forgejo" in self.state:
+            result["forgejo"] = self.state["forgejo"]
         result["backups"] = []
         if self.backups.exists():
             for entry in directory(self.backups).iterdir():
@@ -620,7 +657,7 @@ def instances(share):
     return result
 
 
-def create(share, request, existing, primary=False):
+def create(share, request, existing, primary=False, forgejo=None):
     name = request["instance"]
     if not INSTANCE.fullmatch(name) or name in existing or (name == "primary") != primary:
         raise Error("사용할 수 있는 인스턴스 이름을 입력하세요.")
@@ -640,6 +677,8 @@ def create(share, request, existing, primary=False):
         **credentials(request),
         **settings(request),
     )
+    if forgejo is not None:
+        state["forgejo"] = forgejo
     root = directory(share / "instances", create=primary)
     stage = directory(root / (".new-" + state["identity"]), create=True)
     directory(stage / "data", create=True)
@@ -699,6 +738,14 @@ def manage(share, request):
         raise Error("등록된 인스턴스를 선택하세요.")
     if action == "stats":
         return item.stats()
+    if "forgejo" in item.state:
+        if action == "backup":
+            item.backup()
+        elif action == "start" and item.state["enabled"]:
+            item.start()
+        else:
+            raise Error("Forgejo 전용 인스턴스는 Forgejo에서 관리합니다.")
+        return item.view()
     if action == "start":
         item.start()
         item.update({"enabled": True})
@@ -712,6 +759,178 @@ def manage(share, request):
     return item.view()
 
 
+def provision(share, channel, request):
+    verify = request.get("verify") is True
+    if set(request) != ({"instance", "verify"} if verify else {"instance"}):
+        raise Error("Forgejo 발급 요청을 확인하세요.")
+    owner = {"channel": channel, "instance": request["instance"]}
+    name = forgejo_name(owner)
+    if read_json(share / ".valkey-package-state") != {"boot": boot_id()}:
+        raise Error("패키지 센터에서 Valkey를 먼저 시작하세요.")
+    items = instances(share)
+    secret = bytes.fromhex(items["primary"].state["manager_secret"])
+    password = hmac.digest(secret, ("forgejo/valkey/v1/" + name).encode(), "sha256").hex()
+    item = items.get(name)
+    if item is not None and (
+        item.state.get("forgejo") != owner
+        or not hmac.compare_digest(
+            item.state["password_hash"], hashlib.sha256(password.encode()).hexdigest()
+        )
+    ):
+        raise Error("기존 Valkey 인스턴스의 소유자 또는 인증 정보가 일치하지 않습니다.")
+    if verify and (item is None or not item.state["enabled"] or not item.status()):
+        raise Error("Forgejo 전용 Valkey 인스턴스가 실행되지 않았습니다.")
+    pending = item is None or not item.state["enabled"]
+    if pending and (item is None or not item.status()):
+        if len(os.fsencode(share / "instances" / name / "manager.sock")) >= 108:
+            raise Error("Forgejo 전용 관리 소켓 경로가 너무 깁니다.")
+        used = {other.state["port"] for other in items.values() if other is not item}
+        for port in range(16379, 16479):
+            if port in used:
+                continue
+            with socket.socket(socket.AF_INET) as probe:
+                try:
+                    probe.bind(("127.0.0.1", port))
+                except OSError:
+                    continue
+            if item is None:
+                item = create(
+                    share,
+                    dict(
+                        instance=name,
+                        port=port,
+                        username=FORGEJO_USER,
+                        password=password,
+                        policy="noeviction",
+                        persistence="rdb",
+                        maxmemory_mb=128,
+                    ),
+                    items,
+                    forgejo=owner,
+                )
+            elif item.state["port"] != port:
+                item.update({"port": port})
+            break
+        else:
+            raise Error("Forgejo 전용 Valkey 포트를 할당할 수 없습니다.")
+    # Only a server with a confirmed application login joins package startup.
+    port = item.state["port"]
+    try:
+        item.start()
+        client = socket.create_connection(("127.0.0.1", port), timeout=5)
+        with client as conn, conn.makefile("rb") as stream:
+            command(conn, "AUTH", FORGEJO_USER, password)
+            if reply(stream) != b"OK":
+                raise Error("Forgejo 전용 계정 인증에 실패했습니다.")
+            command(conn, "PING")
+            if reply(stream) != b"PONG":
+                raise Error("Forgejo 전용 Valkey 연결을 확인하세요.")
+        if pending:
+            item.update({"enabled": True})
+    except Exception:
+        if pending:
+            item.stop()
+        raise
+    return {"port": port, "username": FORGEJO_USER, "password": password}
+
+
+def peer(conn):
+    return struct.unpack("3i", conn.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))[1]
+
+
+def receive(conn):
+    with conn.makefile("rb") as stream:
+        line = stream.readline(1025)
+    if len(line) > 1024 or not line.endswith(b"\n"):
+        raise Error("Valkey 발급 요청 형식을 확인하세요.")
+    request = json.loads(line)
+    if not isinstance(request, dict):
+        raise Error("Valkey 발급 요청 형식을 확인하세요.")
+    return request
+
+
+def send(conn, response):
+    conn.sendall(json.dumps(response).encode() + b"\n")
+
+
+def serve(share, listener):
+    while True:
+        conn, _ = listener.accept()
+        with conn:
+            conn.settimeout(4)
+            try:
+                uid = peer(conn)
+                if uid == os.geteuid():
+                    action = receive(conn)
+                    if action == {"action": "stop"}:
+                        listener.close()
+                        send(conn, {"ok": True})
+                        return
+                    send(conn, {"ok": action == {"action": "ping"}})
+                    continue
+                account = pwd.getpwuid(uid).pw_name
+                if account not in CONSUMERS or pwd.getpwnam(account).pw_uid != uid:
+                    continue
+                request = receive(conn)
+                with locked(share):
+                    response = provision(share, CONSUMERS[account], request)
+                send(conn, response)
+            except (
+                Error,
+                OSError,
+                ValueError,
+                KeyError,
+                TypeError,
+                IndexError,
+                subprocess.SubprocessError,
+            ) as error:
+                with contextlib.suppress(OSError):
+                    send(
+                        conn,
+                        {
+                            "error": str(error)
+                            if isinstance(error, Error)
+                            else "Valkey 발급에 실패했습니다. 패키지와 인스턴스 상태를 확인하세요."
+                        },
+                    )
+
+
+def control(action):
+    with socket.socket(socket.AF_UNIX) as conn:
+        conn.settimeout(10)
+        try:
+            conn.connect(ISSUER)
+        except ConnectionRefusedError:
+            return False
+        if peer(conn) != os.geteuid():
+            raise Error("Valkey 발급 서비스의 실행 계정을 확인하세요.")
+        send(conn, {"action": action})
+        if receive(conn) != {"ok": True}:
+            raise Error("Valkey 발급 서비스가 응답하지 않습니다.")
+        return True
+
+
+def start_issuer():
+    if control("ping"):
+        return
+    with socket.socket(socket.AF_UNIX) as listener:
+        listener.bind(ISSUER)
+        listener.listen(8)
+        fd = listener.fileno()
+        child = subprocess.Popen(
+            [sys.executable, "-I", __file__, "serve", str(fd)],
+            cwd="/",
+            pass_fds=(fd,),
+            start_new_session=True,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            env={"PATH": "/usr/bin:/bin", "HOME": "/"},
+        )
+    if child.poll() is not None or not control("ping"):
+        raise Error("Valkey 발급 서비스를 시작할 수 없습니다.")
+
+
 def lifecycle(share, action):
     if action == "install":
         install(share)
@@ -721,10 +940,14 @@ def lifecycle(share, action):
     items = list(instances(share).values())
     marker = share / ".valkey-package-state"
     if action == "check-stopped":
-        if any(item.status() for item in items):
+        if control("ping") or any(item.status() for item in items):
             raise Error("실행 중인 인스턴스가 있습니다. 패키지를 먼저 중지하세요.")
     elif action == "package-status":
-        if not os.path.lexists(marker) or read_json(marker) != {"boot": boot_id()}:
+        if (
+            not os.path.lexists(marker)
+            or read_json(marker) != {"boot": boot_id()}
+            or not control("ping")
+        ):
             return 3
         for item in items:
             if item.state["enabled"] and (
@@ -740,12 +963,16 @@ def lifecycle(share, action):
                     item.start()
                     if not was_running:
                         started.append(item)
+            start_issuer()
             publish(marker, {"boot": boot_id()})
         except Exception:
+            with contextlib.suppress(Error, OSError):
+                control("stop")
             for item in reversed(started):
                 item.stop()
             raise
     elif action == "package-stop":
+        control("stop")
         failures = []
         for item in items:
             try:
@@ -769,13 +996,25 @@ def package_share():
     return shares[0]
 
 
+@contextlib.contextmanager
+def locked(share):
+    fd = os.open(share / ".valkey.lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        yield
+    finally:
+        os.close(fd)
+
+
 def run(action):
     if os.geteuid() != pwd.getpwnam(PACKAGE).pw_uid:
         raise Error("패키지 실행 계정을 확인하세요.")
     share = package_share()
-    fd = os.open(share / ".valkey.lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
-    try:
-        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    if action == "serve":
+        with socket.socket(fileno=int(sys.argv[2])) as listener:
+            serve(share, listener)
+        return 0
+    with locked(share):
         if action == "request":
             raw = sys.stdin.buffer.read(65537)
             if len(raw) > 65536:
@@ -788,13 +1027,13 @@ def run(action):
             print(json.dumps({"ok": True, "result": manage(share, request)}))
             return 0
         return lifecycle(share, action)
-    finally:
-        os.close(fd)
 
 
 if __name__ == "__main__":
     os.umask(0o077)
     action = sys.argv[1] if len(sys.argv) == 2 else ""
+    if len(sys.argv) == 3 and sys.argv[1] == "serve":
+        action = "serve"
     try:
         sys.exit(run(action))
     except (

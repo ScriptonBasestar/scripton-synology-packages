@@ -73,6 +73,7 @@ start_instance() {
     [ -f "${app_ini}" ] || { fail "missing instance configuration: ${app_ini}"; return 1; }
     if running_pid >/dev/null; then return 0; fi
     require_git || return 1
+    /usr/bin/python3 -I "${TARGET_DIR}/lib/valkey_link.py" "${app_ini}" "$1" --wait || return 1
     mkdir -p "$(dirname "${PID_FILE}")" "${home}" || { fail "cannot prepare instance runtime"; return 1; }
     cd "${work}" || return 1
     ready_url=""

@@ -207,7 +207,9 @@ function card(item) {
     const node = document.querySelector("#instance-card-template").content.firstElementChild.cloneNode(true);
     const slot = key => node.querySelector('[data-slot="' + key + '"]');
     node.dataset.instance = item.name;
-    slot("name").textContent = item.name;
+    slot("name").textContent = item.forgejo
+        ? "Forgejo " + item.forgejo.channel.toUpperCase() + " · " + item.forgejo.instance
+        : item.name;
     const status = slot("status");
     status.textContent = item.running ? "실행 중" : "중지됨";
     status.className = "badge " + (item.running ? "bg-green-lt" : "bg-secondary-lt");
@@ -215,12 +217,19 @@ function card(item) {
         item.maxmemory_mb + " MiB · " + persistence[item.persistence] + " · " + (item.enabled ? "자동 시작" : "수동 시작");
     const command = item.running ? "stop" : "start";
     const label = item.running ? "중지" : "시작";
-    slot("actions").append(button(label, () => {
-        if (item.running && !window.confirm(item.name + "을 중지하면 앱 연결이 끊깁니다. 계속할까요?")) return;
-        operate({action: command, instance: item.name}, label);
-    }, item.running ? "btn-outline-secondary" : "btn-primary"));
+    if (!item.forgejo || (item.enabled && !item.running)) {
+        slot("actions").append(button(label, () => {
+            if (item.running && !window.confirm(item.name + "을 중지하면 앱 연결이 끊깁니다. 계속할까요?")) return;
+            operate({action: command, instance: item.name}, label);
+        }, item.running ? "btn-outline-secondary" : "btn-primary"));
+    }
     const sections = slot("sections");
     if (item.running) monitor(sections, item);
+    if (item.forgejo) {
+        if (!item.enabled) sections.append(element("p", "발급 대기 중 · Forgejo에서 자동 연결을 다시 시도하세요.", "mt-2"));
+        sections.append(element("p", "Forgejo 전용 · " + policies[item.policy] + " · " + item.name, "mt-2"));
+        return node;
+    }
     const settings = section(sections, "메모리 및 영속성");
     const account = section(sections, "앱 계정 및 비밀번호");
     if (item.running) {

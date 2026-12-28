@@ -65,7 +65,7 @@ packages = ["gcc-14-base", "libatomic1", "libcap2", "libgcc-s1", "libc6",
 id = "scripton-valkey"
 displayname = "Scripton Valkey"
 version = "8.1.1"
-revision = 1
+revision = 2
 track = "major"
 changelog = "로컬 인스턴스별 메모리, 저장 정책과 접근 계정, 백업을 관리합니다."
 ports = { valkey = 6379 }
