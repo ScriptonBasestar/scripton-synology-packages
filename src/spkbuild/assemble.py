@@ -144,6 +144,8 @@ def render_templates(pkg: Package, ch: Channel, arch: str) -> dict[str, tuple[by
             rendered[f"payload/{rel}"] = (data, mode)
 
     port_config = _port_config(rendered)
+    if ch.mode == "cli" and port_config is not None:
+        raise AssembleError(f"{pkg.name}/{ch.name}: CLI packages cannot declare port-config")
     expected = {"protocol-file": _sc_path(ch)}
     if port_config is not None and port_config != expected:
         raise AssembleError(
@@ -226,8 +228,8 @@ def info_file(
         ("support_url", pkg.support_url),
         ("helpurl", pkg.helpurl),
         ("changelog", ch.changelog),
-        ("startable", "yes"),
-        ("ctl_stop", "yes"),
+        ("startable", "yes" if ch.mode == "service" else "no"),
+        ("ctl_stop", "yes" if ch.mode == "service" else "no"),
         ("thirdparty", "yes"),
     ]
     if ch.admin_port is not None:

@@ -16,6 +16,7 @@ from __future__ import annotations
 import gzip
 import hashlib
 import lzma
+import re
 import tempfile
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -223,7 +224,7 @@ def parse_release(text: str) -> Release:
 
 
 def _candidates(
-    repository: str, text: str, wanted: set[str], debarch: str, signed_by: str
+    repository: str, text: str, wanted: set[str], debarch: str, signed_by: str, index_dir: str
 ) -> Iterator[Candidate]:
     for stanza in parse_stanzas(text):
         name = stanza.get("Package")
@@ -234,7 +235,12 @@ def _candidates(
             # "Source: name (version)"; both default to the binary package's own.
             source, _, source_version = stanza.get("Source", name).partition(" ")
             filename = stanza["Filename"]
-            if not filename.startswith("pool/") or ".." in filename.split("/"):
+            # Some publishers place artifacts next to the verified Packages index.
+            directory, _, asset = filename.rpartition("/")
+            adjacent = directory == index_dir and re.fullmatch(
+                r"[a-zA-Z0-9][a-zA-Z0-9.+_~-]*\.deb", asset
+            )
+            if not (filename.startswith("pool/") or adjacent) or ".." in filename.split("/"):
                 raise ValueError(f"unexpected Filename '{filename}'")
             compare_versions(version, version)  # reject malformed versions here
             yield Candidate(
@@ -297,7 +303,8 @@ def load_candidates(up: AptUpstream, arch: str, tmp: Path) -> list[Candidate]:
         with _source_keyring(source, tmp) as home:
             for suite in source.suites:
                 text, signed_by = _suite_index(source, suite, debarch, home, tmp)
-                found.extend(_candidates(source.name, text, wanted, debarch, signed_by))
+                index_dir = f"dists/{suite}/{source.component}/binary-{debarch}"
+                found.extend(_candidates(source.name, text, wanted, debarch, signed_by, index_dir))
     return found
 
 

@@ -57,6 +57,7 @@ version = "17.0.2"                # 업스트림 버전
 revision = 1                      # 패키징 개정; SPK 버전 = <version>-<revision>
 track = "latest"                  # latest: 새 메이저를 이슈로 알림 | major: 메이저 라인 고정 (LTS)
 changelog = "..."
+mode = "service"                   # 기본값. 명령행 전용은 "cli", ports = {}, admin_port와 port-config 생략
 admin_port = "http"               # 선택. ports 중 하나; DSM 바로가기 대상. 웹 UI가 없으면 생략
 ports = { http = 8630, ssh = 8631 } # 1024–65535, 저장소 전체에서 고유
 vars = {}                         # 채널별 추가 템플릿 변수 (대문자); PKG_ID·DISPLAYNAME 등은 기본 제공
@@ -106,6 +107,7 @@ libpq5 = ["pgdg"]
   DSM에서 가져올 라이브러리도 없으면 `host_libs = []`로 명시한다. 이 경우에도 ELF 의존성 검사는 수행한다.
 - 선택하는 패키지는 모두 명시한다. `Depends:`를 따라가지 않는다. 빠진 라이브러리는 빌드의 ELF 검사가 알려 준다.
 - 정의한 저장소를 쓰지 않거나, 정의하지 않은 저장소를 참조하면 오류다. 한 패키지를 두 번 선택할 수 없다.
+- 서명된 색인의 `Filename`은 `pool/` 아래 또는 해당 색인과 같은 `dists/<suite>/<component>/binary-<arch>/` 바로 아래의 .deb 파일을 가리킨다.
 - `archive_url`은 저장소가 파일을 지운 뒤의 대체 다운로드 위치다. `{sha1}`은 snapshot.debian.org의 `/file/<sha1>` 형식에 쓴다.
   릴리스 경로에는 소스 버전 `{source_version}`과 디렉터리를 제외한 파일명 `{asset}`을 쓸 수 있다.
 - `source_page`는 릴리스 노트의 대응 소스 링크다. `{pool_dir}`은 `.deb`가 있던 pool 디렉터리다.

@@ -70,6 +70,7 @@ class Channel:
     track: str
     changelog: str
     admin_port: str | None  # None: no web UI, so no DSM shortcut
+    mode: str
     ports: dict[str, int]
     vars: dict[str, str]
 
@@ -183,7 +184,12 @@ def _parse_channel(name: str, t: Table) -> Channel:
             raise ManifestError(f"{ports_t.ctx}.{port_name}: must be within 1024-65535")
         ports[port_name] = port
     ports_t.finish()
-    if not ports:
+    mode = t.get_str("mode") if t.has("mode") else "service"
+    if mode not in ("cli", "service"):
+        raise ManifestError(f"{t.ctx}.mode: expected cli or service")
+    if mode == "cli" and ports:
+        raise ManifestError(f"{ports_t.ctx}: CLI packages cannot declare ports")
+    if mode == "service" and not ports:
         raise ManifestError(f"{ports_t.ctx}: at least one port is required")
 
     admin_port = t.get_str("admin_port") if t.has("admin_port") else None
@@ -215,6 +221,7 @@ def _parse_channel(name: str, t: Table) -> Channel:
         track=track,
         changelog=_info_safe(t.get_str("changelog"), f"{t.ctx}.changelog"),
         admin_port=admin_port,
+        mode=mode,
         ports=ports,
         vars=variables,
     )
