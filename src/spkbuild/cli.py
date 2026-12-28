@@ -115,7 +115,18 @@ def cmd_upgrade_plan(args: argparse.Namespace) -> int:
     pkg = find_package(_repo_root(), args.package)
     if args.channel not in pkg.channels:
         raise ManifestError(f"{pkg.name}: select a valid channel")
-    print(json.dumps(policy.upgrade_plan(pkg, args.channel, args.installed), indent=2))
+    print(
+        json.dumps(
+            policy.upgrade_plan(
+                pkg,
+                args.channel,
+                args.installed,
+                config_schema=args.installed_config_schema,
+                data_schema=args.installed_data_schema,
+            ),
+            indent=2,
+        )
+    )
     return 0
 
 
@@ -344,6 +355,8 @@ def _parser() -> argparse.ArgumentParser:
     upgrade = sub.add_parser("upgrade-plan", help="inspect same-channel DSM upgrade prerequisites")
     upgrade.add_argument("package")
     upgrade.add_argument("--channel", required=True)
+    upgrade.add_argument("--installed-config-schema", type=int)
+    upgrade.add_argument("--installed-data-schema", type=int)
     upgrade.add_argument("--installed", required=True, help="installed SPK version with revision")
     list_p = sub.add_parser("list", help="list packages and channels")
     list_p.add_argument("--json", action="store_true", help="machine-readable output")

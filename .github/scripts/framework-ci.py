@@ -50,6 +50,26 @@ def main():
     rejected(lambda: policy.upgrade_plan(forgejo, "lts", "1.0.0-1"), "major change")
     target = forgejo.channels["lts"]
     same = policy.upgrade_plan(forgejo, "lts", target.spk_version)
+    require(same["schema_check"] == "unknown", "unobserved schemas")
+
+    def plan(config, data):
+        return policy.upgrade_plan(
+            forgejo, "lts", target.spk_version, config_schema=config, data_schema=data
+        )
+
+    config, data = forgejo.lifecycle.config_schema, forgejo.lifecycle.data_schema
+    require(plan(config, data)["schema_check"] == "matched", "matching schemas")
+    rejected(lambda: plan(config, None), "provide both")
+    rejected(lambda: plan(0, data), "invalid installed")
+    rejected(lambda: plan(config + 1, data), "config schema migration")
+    rejected(lambda: plan(config, data + 1), "data schema migration")
+    changed = replace(forgejo, lifecycle=replace(forgejo.lifecycle, data_schema=data + 1))
+    rejected(
+        lambda: policy.upgrade_plan(
+            changed, "lts", target.spk_version, config_schema=config, data_schema=data
+        ),
+        "data schema migration",
+    )
     require(same["action"] == "unchanged", "same-version planning")
     for package in packages:
         for channel in package.channels.values():

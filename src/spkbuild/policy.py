@@ -200,7 +200,14 @@ def describe(pkg: Package) -> dict:
     }
 
 
-def upgrade_plan(pkg: Package, channel: str, installed: str) -> dict:
+def upgrade_plan(
+    pkg: Package,
+    channel: str,
+    installed: str,
+    *,
+    config_schema: int | None = None,
+    data_schema: int | None = None,
+) -> dict:
     if not SPK_VERSION.fullmatch(installed):
         raise ManifestError("expected an installed DSM version including revision")
     target = pkg.channels[channel]
@@ -212,10 +219,24 @@ def upgrade_plan(pkg: Package, channel: str, installed: str) -> dict:
         raise ManifestError("downgrade is not an upgrade path")
     if policy.upgrade == "same-major" and installed.split(".")[0] != target.version.split(".")[0]:
         raise ManifestError("direct major change is not supported")
+    if (config_schema is None) != (data_schema is None):
+        raise ManifestError("provide both installed config and data schemas")
+    if config_schema is not None:
+        for name, source, destination in (
+            ("config", config_schema, policy.config_schema),
+            ("data", data_schema, policy.data_schema),
+        ):
+            if type(source) is not int or source < 1:
+                raise ManifestError(f"invalid installed {name} schema")
+            if source != destination:
+                raise ManifestError(
+                    f"no supported {name} schema migration: {source} -> {destination}"
+                )
     steps = [step for step in policy.via.get(channel, ()) if version_key(step) > old]
     return {
         "package": target.id,
         "installed": installed,
+        "schema_check": "unknown" if config_schema is None else "matched",
         "target": target.spk_version,
         "action": "intermediate"
         if steps
