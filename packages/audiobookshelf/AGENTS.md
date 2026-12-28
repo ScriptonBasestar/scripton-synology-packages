@@ -1,6 +1,6 @@
 # Audiobookshelf
 
-This is a planned package. The account, share and wizard templates do not install a service.
+This is a planned package. The installer sources are staged without a build target or public listener.
 Read the [apt manifest contract](../../docs/package-manifest.md) before adding a build target.
 
 ## Distribution evidence
@@ -49,8 +49,22 @@ Preserve hidden files under `client-react/.next`.
 - [Server.js](https://github.com/advplyr/audiobookshelf/blob/v3.0.1/server/Server.js)
   accepts an empty initial password. For a fresh share only, evaluate a private Unix socket
   under a package-owned 0700 directory during postinst. The server chmods the socket to
-  0666, so the parent must restrict access before startup. Send a generated nonempty
+  0666, so the parent must restrict access before startup. Send the validated wizard
   password in the POST /init body under `newRoot`, without logging it or putting it in
   argv. Require successful initialization and GET /status with `isInit=true` after restart
   before exposing TCP. Never initialize an existing share based on a failed status probe.
   This flow has only been inspected in source.
+
+## Installation boundary
+
+- The catalog requires FFmpeg. When creating the manifest, declare
+  `install_dep_packages = ["scripton-ffmpeg"]`. Keep the [CLI contract](../ffmpeg/README.md)
+  and the exact service environment in `src/payload/lib/bootstrap.py` in sync. Reuse
+  the same FFmpeg paths and disabled downloads at normal startup.
+- `src/scripts/postinst` runs the isolated Python helper. Fresh installs use only
+  a private socket and write the marker after a second successful startup. Reuse
+  requires the database and marker and must never POST to /init. Keep normal TCP
+  startup disabled until the saved root is confirmed privately on every start.
+- Recheck the HOST socket syntax, status fields and initialization API against the
+  exact binary before changing versions. Verify package account ACLs, wizard values,
+  FFmpeg execution, failed setup recovery and playback on DSM before release.

@@ -3,6 +3,31 @@
     "step_title": "Audiobookshelf application data",
     "items": [
       {
+        "type": "combobox",
+        "desc": "Use an empty dedicated share for a new installation. To reinstall, choose reuse and select the original share.",
+        "subitems": [
+          {
+            "key": "wizard_install_mode",
+            "desc": "Installation mode",
+            "defaultValue": "fresh",
+            "editable": false,
+            "store": [
+              [
+                "fresh",
+                "New installation"
+              ],
+              [
+                "reuse",
+                "Reuse existing data"
+              ]
+            ],
+            "validator": {
+              "allowBlank": false
+            }
+          }
+        ]
+      },
+      {
         "type": "textfield",
         "desc": "Select a dedicated local share for the configuration database and metadata. Use an empty share for a new installation or the original share for a reinstall.",
         "subitems": [
@@ -22,6 +47,28 @@
       },
       {
         "desc": "Keep media in a separate folder. Grant the package account read-only access to that folder. Do not select a media library here."
+      }
+    ]
+  },
+  {
+    "step_title": "Audiobookshelf administrator",
+    "items": [
+      {
+        "desc": "For a new installation, enter 12 to 72 printable ASCII characters without spaces for the root account. Leave blank to reuse existing data."
+      },
+      {
+        "type": "password",
+        "subitems": [
+          {
+            "key": "wizard_admin_password",
+            "desc": "Root password",
+            "validator": {
+              "allowBlank": true,
+              "minLength": 12,
+              "maxLength": 72
+            }
+          }
+        ]
       }
     ]
   }
