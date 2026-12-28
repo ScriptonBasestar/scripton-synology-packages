@@ -295,7 +295,16 @@ SELECT json_build_object(
     ) ORDER BY name) FROM pg_catalog.pg_settings WHERE strpos(name, '.') = 0),
   'files', (SELECT coalesce(json_agg(json_build_object(
       'name', lower(name), 'file', sourcefile, 'line', sourceline,
-      'applied', applied, 'error', error IS NOT NULL
+      'applied', applied, 'error', CASE
+        -- The issuer replaces only the package's empty socket default at startup.
+        WHEN name = 'unix_socket_directories' AND setting = ''
+          AND error = 'setting could not be applied'
+          AND sourcefile = {defaults}
+          AND current_setting('server_version_num')::int >= 160000
+          AND EXISTS (SELECT 1 FROM pg_catalog.pg_settings AS live
+                      WHERE live.name = 'unix_socket_directories'
+                        AND live.source = 'command line' AND live.setting = {issuer})
+        THEN false ELSE error IS NOT NULL END
     ) ORDER BY seqno), '[]'::json) FROM pg_catalog.pg_file_settings),
   'hba', (SELECT coalesce(json_agg(json_build_object(
       'type', type, 'database', database, 'user_name', user_name, 'address', address,
@@ -354,7 +363,11 @@ def _live_metadata(port, data, admin_password):
         data,
         "postgres",
         admin_password,
-        _METADATA.format(names=names),
+        _METADATA.format(
+            names=names,
+            defaults=pg_admin.literal(str(data.resolve(strict=True) / "conf.d/00-scripton.conf")),
+            issuer=pg_admin.literal(str(data.resolve(strict=True).parent.parent / ".issuer")),
+        ),
         admin=True,
     )
     roots = (data, data.resolve(strict=True))

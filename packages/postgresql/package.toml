@@ -174,7 +174,7 @@ id = "scripton-postgresql"
 displayname = "Scripton PostgreSQL"
 version = "18.7"
 package_version = "0.1.0"
-revision = 13
+revision = 14
 # version selects the root runtime. package_version controls the DSM release line.
 track = "major"
 changelog = "이관 완료 시 상태 파일이 교체되는 동안에도 올바른 작업과 가능한 동작을 표시합니다."

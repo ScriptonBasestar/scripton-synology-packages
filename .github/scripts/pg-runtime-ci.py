@@ -493,19 +493,14 @@ def settings_fault(work, version):
 
     instance = settings.Instance(work, "primary", ADMIN)
     query = "SELECT current_setting('log_min_duration_statement', false);"
-    if instance.meta["errors"]:
-        groups = [
-            group
-            for group in ("files", "hba", "ident")
-            if any(row["error"] for row in instance.meta[group])
-        ]
-        names = sql(
-            version,
-            "SELECT name FROM pg_file_settings WHERE error IS NOT NULL;",
-            user="postgres",
-            database="postgres",
-        )
-        raise AssertionError(f"baseline settings errors in {groups}: {names!r}")
+    require(not instance.meta["errors"], "package socket override blocked settings")
+    conflict = instance.data / "conf.d/99-user.conf"
+    with conflict.open("x") as stream:
+        stream.write("unix_socket_directories = '/tmp'\n")
+    try:
+        require(instance.metadata()["errors"], "custom socket conflict hidden")
+    finally:
+        conflict.unlink()
     before = sql(version, query)
     form = dict(
         instance.current,
