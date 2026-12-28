@@ -1,0 +1,34 @@
+#!/bin/sh
+# shellcheck source-path=SCRIPTDIR source=common
+. "$(dirname "$0")/common"
+
+healthy() {
+    code=$(curl -q -s --noproxy '*' --max-time 2 -o /dev/null -w '%{http_code}' "$1") && [ "$code" = 200 ]
+}
+
+# spkbuild: service RustFS 60
+start() {
+    # spkbuild: prepare
+    require_share || return 1
+    # spkbuild: launch
+    if [ -d "$data/first" ]; then
+        if ! load_settings || ! empty_folder "$volume" || [ ! -w "$volume" ] || ! rmdir "$data/first"; then
+            fail "unsafe first start; inspect the empty volume and settings"
+            return 1
+        fi
+    else
+        require_state || return 1
+    fi
+    unset access secret
+    cd "$data" || { fail "cannot enter RustFS directory"; return 1; }
+    nohup env -i PATH="$PATH" HOME="$data" RUSTFS_ACCESS_KEY_FILE="$data/access" RUSTFS_SECRET_KEY_FILE="$data/secret" \
+        RUSTFS_ADDRESS="127.0.0.1:$api" RUSTFS_CONSOLE_ADDRESS="127.0.0.1:$ui" RUSTFS_CONSOLE_ENABLE=true \
+        "$binary" server "$volume" </dev/null >>"$console" 2>&1 9>&- &
+        # spkbuild: readiness
+        if healthy "http://127.0.0.1:$api/health/ready" && healthy "http://127.0.0.1:$ui/rustfs/console/health" &&
+            [ -s "$format" ] && check_process; then
+            return 0
+        fi
+    # spkbuild: timeout
+    fail "RustFS storage or console did not become ready; see $console"
+}

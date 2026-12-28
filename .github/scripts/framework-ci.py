@@ -9,11 +9,13 @@ import shutil
 import subprocess
 import tempfile
 import tomllib
+import warnings
+import zipfile
 from contextlib import redirect_stdout
 from dataclasses import replace
 from pathlib import Path
 
-from spkbuild import cli, impact, policy
+from spkbuild import assemble, cli, impact, policy, service, wizard
 from spkbuild.assemble import render_templates, spk_filename
 from spkbuild.manifest import ManifestError, discover_packages
 
@@ -188,7 +190,97 @@ def check_release_notes(package):
             require(f"### PostgreSQL 런타임 {version}\n" in details, "missing runtime")
 
 
+def check_rustfs_setup():
+    # Planned packages do not enter discover_packages until upstream verification.
+    src = Path("packages/rustfs/src").resolve()
+    forms, _ = wizard.render_wizards(src / "wizard")
+    require(set(forms) == {"install_uifile", "install_uifile_krn"}, "RustFS translations")
+    script = src / "scripts/start-stop-status"
+    expanded = service.expand_script(script, script.read_text())
+    subprocess.run(
+        ["shellcheck", "-s", "sh", "-x", "-P", ".", "-"],
+        cwd=script.parent,
+        input=expanded,
+        text=True,
+        check=True,
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        share = root / "shares/ci"
+        share.mkdir(parents=True)
+        scripts = root / "scripts"
+        scripts.mkdir()
+        common = (src / "scripts/common").read_text()
+        require(common.count("/var/packages/@PKG_ID@") == 1, "unexpected RustFS root")
+        (scripts / "common").write_text(common.replace("/var/packages/@PKG_ID@", str(root)))
+        shutil.copyfile(src / "scripts/postinst", scripts / "postinst")
+        keys = dict(wizard_access_key="fixture", wizard_secret_key="X" * 32)
+
+        def install(mode, expected, **settings):
+            env = dict(wizard_install_mode=mode, wizard_api_port="9000", wizard_console_port="9001")
+            result = subprocess.run(
+                ["/bin/sh", scripts / "postinst"], env=env | settings, capture_output=True
+            )
+            require(result.returncode == expected, f"RustFS {mode}: {result.stderr!r}")
+            require(b"X" * 32 not in result.stdout + result.stderr, "credential disclosure")
+
+        install("fresh", 1)
+        install("fresh", 1, **keys, wizard_api_port="9001")
+        install("fresh", 0, **keys)
+        data = share / "rustfs"
+        original = {f: f.read_bytes() for f in data.iterdir() if f.is_file()}
+        install("fresh", 1, **keys)
+        install("reuse", 1)
+        (data / "first").rmdir()
+        install("reuse", 1)
+        meta = data / "objects/.rustfs.sys"
+        meta.mkdir()
+        fmt = meta / "format.json"
+        fmt.write_text("{}")
+        install("reuse", 0)
+        install("reuse", 1, **keys)
+        fmt.rename(meta / "saved")
+        fmt.symlink_to("saved")
+        install("reuse", 1)
+        require(all(f.read_bytes() == value for f, value in original.items()), "settings changed")
+
+
+def check_zip():
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        artifact = root / "fixture.zip"
+        dest = root / "binary"
+        link = zipfile.ZipInfo("server")
+        link.external_attr = 0o120777 << 16
+        for entries in (
+            [("other", b"x")],
+            [("server", b"")],
+            [(link, b"target")],
+            [("server", b"x"), ("server", b"y")],
+            [("server", b"x"), ("../other", b"y")],
+            [("server", b"x"), ("/other", b"y")],
+        ):
+            with warnings.catch_warnings(), zipfile.ZipFile(artifact, "w") as archive:
+                warnings.filterwarnings("ignore", "Duplicate name:", UserWarning)
+                for name, content in entries:
+                    archive.writestr(name, content)
+            try:
+                assemble._decompress(artifact, "zip", dest, "server")
+            except assemble.AssembleError:
+                require(not dest.exists(), "invalid ZIP wrote a binary")
+            else:
+                raise AssertionError("accepted invalid ZIP")
+        with zipfile.ZipFile(artifact, "w", zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr("server", b"executable")
+            archive.writestr("LICENSE", b"notice")
+        assemble._decompress(artifact, "zip", dest, "server")
+        require(dest.read_bytes() == b"executable", "wrong ZIP member")
+        require(not (root / "LICENSE").exists(), "unexpected ZIP output")
+
+
 def main():
+    check_rustfs_setup()
+    check_zip()
     packages = discover_packages(Path.cwd())
     by_name = {pkg.name: pkg for pkg in packages}
     forgejo = by_name["forgejo"]

@@ -211,10 +211,11 @@
     },
     {
       "name": "RustFS",
+      "path": "packages/rustfs",
       "status": "planned",
       "category": "infrastructure",
       "purpose": "S3 호환 오브젝트 스토리지",
-      "blocker": "1.1.0 Linux x86_64·aarch64 musl ZIP의 배포자 서명 또는 GitHub 릴리스 증명 미확인. 빌더의 ZIP 추출 지원 필요",
+      "blocker": "1.1.0 Linux x86_64·aarch64 musl ZIP의 배포자 서명 또는 GitHub 릴리스 증명 미확인",
       "upstream": "https://github.com/rustfs/rustfs"
     }
   ]

@@ -22,8 +22,11 @@ import json
 import lzma
 import re
 import shutil
+import stat
 import tarfile
 import time
+import zipfile
+import zlib
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
@@ -443,6 +446,47 @@ class _DeterministicTar:
         self._tar.addfile(info)
 
 
+_ZIP_BINARY_LIMIT = 512 * 1024 * 1024
+
+
+def _zip_binary(artifact: Path, dest: Path, member: str | None) -> None:
+    # Never extract archive paths. Only a single top-level executable is consumed.
+    if not member or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._+-]*", member):
+        raise AssembleError(f"{artifact.name}: invalid ZIP member name")
+    try:
+        with zipfile.ZipFile(artifact) as archive:
+            entries = archive.infolist()
+            names = set()
+            for entry in entries:
+                name = entry.filename
+                if (
+                    name != entry.orig_filename
+                    or "\\" in name
+                    or ":" in name
+                    or any(part in ("", ".", "..") for part in name.removesuffix("/").split("/"))
+                    or name in names
+                ):
+                    raise AssembleError(f"{artifact.name}: unsafe or duplicate ZIP entry {name!r}")
+                names.add(name)
+            if member not in names:
+                raise AssembleError(f"{artifact.name}: missing ZIP member {member}")
+            item = archive.getinfo(member)
+            if (
+                stat.S_IFMT(item.external_attr >> 16) not in (0, stat.S_IFREG)
+                or item.external_attr & 0x10
+                or item.flag_bits & 1
+                or item.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED)
+                or not 0 < item.file_size <= _ZIP_BINARY_LIMIT
+            ):
+                raise AssembleError(f"{artifact.name}: invalid ZIP executable {member}")
+            with archive.open(item) as src, dest.open("xb") as out:
+                shutil.copyfileobj(src, out, 1 << 20)
+                if out.tell() != item.file_size:
+                    raise AssembleError(f"{artifact.name}: truncated ZIP executable {member}")
+    except (zipfile.BadZipFile, OSError, EOFError, RuntimeError, ValueError, zlib.error) as exc:
+        raise AssembleError(f"{artifact.name}: invalid ZIP: {exc}") from exc
+
+
 def _decompress(artifact: Path, compression: str, dest: Path, member: str | None) -> None:
     if compression == "xz":
         with lzma.open(artifact, "rb") as src, dest.open("wb") as out:
@@ -460,6 +504,8 @@ def _decompress(artifact: Path, compression: str, dest: Path, member: str | None
                     shutil.copyfileobj(src, out, 1 << 20)
         except (tarfile.TarError, OSError, EOFError) as exc:
             raise AssembleError(f"{artifact.name}: invalid tar.gz: {exc}") from exc
+    elif compression == "zip":
+        _zip_binary(artifact, dest, member)
     elif compression == "none":
         shutil.copyfile(artifact, dest)
     else:

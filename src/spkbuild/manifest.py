@@ -17,7 +17,7 @@ from .tomltable import FPR_RE, NAME_RE, ManifestError, Table
 
 SCHEMA_VERSION = 1
 SUPPORTED_ARCHES = ("x86_64", "aarch64")
-SUPPORTED_COMPRESSION = ("xz", "none", "tar.gz")
+SUPPORTED_COMPRESSION = ("xz", "none", "tar.gz", "zip")
 SUPPORTED_UPSTREAM_KINDS = ("release", "apt")
 # How a channel follows upstream: "latest" also reports newer major versions,
 # "major" stays on its major line silently (e.g. an LTS line).
@@ -164,7 +164,7 @@ def _parse_release_upstream(t: Table, arches: tuple[str, ...]) -> ReleaseUpstrea
                 f"{t.ctx}: GitHub asset URL must match the repository and version tag"
             )
     member = None
-    if compression == "tar.gz":
+    if compression in ("tar.gz", "zip"):
         member = t.get_str("archive_member", re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._+-]*$"))
     assets_t = t.get_table("assets")
     assets: dict[str, str] = {}

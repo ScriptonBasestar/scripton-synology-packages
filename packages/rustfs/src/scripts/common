@@ -1,0 +1,69 @@
+#!/bin/sh
+# shellcheck disable=SC2034 # Settings are used by the lifecycle scripts.
+PATH="/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+LC_ALL=C
+export PATH LC_ALL
+umask 077
+
+root="/var/packages/@PKG_ID@"
+binary="$root/target/usr/bin/rustfs"
+pid_file="$root/var/rustfs.pid"
+console="$root/var/rustfs-console.log"
+
+fail() {
+    printf 'error: %s\n' "$*" >&2
+    if [ -n "${SYNOPKG_TEMP_LOGFILE:-}" ]; then
+        printf '%s\n' "$*" >>"$SYNOPKG_TEMP_LOGFILE"
+    fi
+    return 1
+}
+
+require_share() {
+    set -- "$root/shares/"*
+    if [ "$#" -ne 1 ] || [ ! -d "$1" ] || [ ! -r "$1" ] || [ ! -w "$1" ]; then
+        fail "expected one writable RustFS shared folder under $root/shares"
+        return 1
+    fi
+    share=$1
+    case "${share##*/}" in *[!a-zA-Z0-9_-]*) fail "invalid RustFS share name"; return 1 ;; esac
+    data="$share/rustfs"
+    volume="$data/objects"
+    format="$volume/.rustfs.sys/format.json"
+    for path in "$data" "$volume" "$volume/.rustfs.sys" "$format" "$data/access" "$data/secret" "$data/ports" "$data/first"; do
+        if [ -L "$path" ]; then fail "unexpected symbolic link at $path"; return 1; fi
+    done
+}
+
+valid_port() {
+    case "$1" in ''|0*|*[!0-9]*|??????*) return 1 ;; esac
+    [ "$1" -ge 1024 ] && [ "$1" -le 65535 ]
+}
+
+valid_settings() {
+    case "$access$secret" in *[!a-zA-Z0-9]*) return 1 ;; esac
+    [ "${#access}" -ge 3 ] && [ "${#access}" -le 20 ] && [ "$access" != rustfsadmin ] &&
+    [ "${#secret}" -ge 20 ] && [ "${#secret}" -le 64 ] && [ "$access" != "$secret" ] &&
+    valid_port "$api" && valid_port "$ui" && [ "$api" != "$ui" ]
+}
+
+load_settings() {
+    for file in "$data/access" "$data/secret" "$data/ports"; do
+        [ -f "$file" ] && [ -r "$file" ] || return 1
+    done
+    access=$(cat "$data/access") && secret=$(cat "$data/secret") &&
+    read -r api ui <"$data/ports" && valid_settings
+}
+
+require_state() {
+    if [ -d "$volume" ] && [ -r "$volume" ] && [ -w "$volume" ] && [ -x "$volume" ] &&
+    [ -f "$format" ] && [ -s "$format" ] && [ -r "$format" ] &&
+    [ ! -e "$data/first" ] && load_settings; then return 0; fi
+    fail "incomplete RustFS storage or settings; restore the original share before starting"
+}
+
+empty_folder() {
+    [ -r "$1" ] && [ -x "$1" ] || return 1
+    for entry in "$1"/* "$1"/.[!.]* "$1"/..?*; do
+        if [ -e "$entry" ] || [ -L "$entry" ]; then return 1; fi
+    done
+}

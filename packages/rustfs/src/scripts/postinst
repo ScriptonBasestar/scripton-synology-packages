@@ -1,0 +1,29 @@
+#!/bin/sh
+# shellcheck source-path=SCRIPTDIR source=common
+. "$(dirname "$0")/common"
+require_share || exit 1
+mode=${wizard_install_mode:-}
+if [ "${SYNOPKG_PKG_STATUS:-}" = UPGRADE ]; then mode=reuse; fi
+case "$mode" in
+    reuse)
+        [ -z "${wizard_access_key:-}${wizard_secret_key:-}" ] || { fail "leave both keys blank on reuse"; exit 1; }
+        require_state || exit 1
+        exit 0 ;;
+    fresh) ;;
+    *) fail "choose fresh or reuse"; exit 1 ;;
+esac
+access=${wizard_access_key:-}
+secret=${wizard_secret_key:-}
+unset wizard_access_key wizard_secret_key
+api=${wizard_api_port:-}
+ui=${wizard_console_port:-}
+valid_settings || { fail "provide distinct non-default alphanumeric keys and distinct ports from 1024 to 65535"; exit 1; }
+empty_folder "$share" || { fail "fresh installation requires an empty dedicated share"; exit 1; }
+set -C
+if mkdir "$data" && mkdir "$volume" &&
+printf '%s' "$access" >"$data/access" &&
+printf '%s' "$secret" >"$data/secret" &&
+printf '%s %s\n' "$api" "$ui" >"$data/ports" &&
+mkdir "$data/first"; then exit 0; fi
+fail "incomplete RustFS setup; inspect the share before retrying"
+exit 1

@@ -1,0 +1,3 @@
+#!/bin/sh
+# Keep the entire share for reuse.
+exit 0
