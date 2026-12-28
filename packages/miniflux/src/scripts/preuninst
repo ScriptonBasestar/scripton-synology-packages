@@ -1,0 +1,3 @@
+#!/bin/sh
+# Give Miniflux time to flush its storage before DSM replaces the binaries.
+exec "$(dirname "$0")/start-stop-status" stop

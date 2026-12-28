@@ -1,0 +1,97 @@
+#!/bin/sh
+# shellcheck source-path=SCRIPTDIR source=common
+. "$(dirname "$0")/common"
+require_share || exit 1
+mode=${wizard_install_mode:-fresh}
+if [ "${SYNOPKG_PKG_STATUS:-}" = UPGRADE ]; then mode=reuse; fi
+case "$mode" in
+    reuse) require_state || exit 1; exit 0 ;;
+    fresh) ;;
+    *) fail "choose a new installation or reuse existing data"; exit 1 ;;
+esac
+if [ "${SYNOPKG_PKG_STATUS:-}" != INSTALL ]; then
+    fail "only a new installation may initialize Miniflux"
+    exit 1
+fi
+db_name=${wizard_db_name:-}
+db_port=${wizard_db_port:-}
+db_password=${wizard_db_password:-}
+admin=${wizard_admin_username:-}
+password=${wizard_admin_password:-}
+unset wizard_db_password wizard_admin_password
+validate_database || exit 1
+case "$admin" in
+    ''|[!a-zA-Z0-9]*|*[!a-zA-Z0-9_-]*) fail "invalid Miniflux administrator name"; exit 1 ;;
+esac
+case "$password" in
+    *[![:graph:]]*) fail "use printable ASCII without spaces for the administrator password"; exit 1 ;;
+esac
+if [ "${#admin}" -gt 64 ] || [ "${#password}" -lt 12 ] || [ "${#password}" -gt 72 ]; then
+    fail "use an administrator name of up to 64 characters and a password of 12 to 72 characters"
+    exit 1
+fi
+for entry in "$share"/* "$share"/.[!.]* "$share"/..?*; do
+    [ -e "$entry" ] || [ -L "$entry" ] || continue
+    case "$entry" in
+        "$share/@eaDir"|"$share/#recycle")
+            if [ -d "$entry" ] && [ ! -L "$entry" ]; then continue; fi ;;
+    esac
+    fail "choose an empty dedicated Miniflux share or reuse the original one"
+    exit 1
+done
+
+# Check the live session before making any changes to the database or share.
+result=$(query <<'SQL'
+SELECT CASE
+    WHEN current_user <> current_database() OR current_user <> session_user THEN 'identity'
+    WHEN NOT EXISTS (
+        SELECT FROM pg_database WHERE datname = current_database() AND datdba = current_user::regrole
+    ) THEN 'owner'
+    WHEN EXISTS (
+        SELECT FROM pg_roles WHERE rolname = current_user AND
+        (rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls)
+    ) THEN 'privileged'
+    WHEN current_setting('server_encoding') <> 'UTF8' THEN 'encoding'
+    WHEN pg_is_in_recovery() OR current_setting('transaction_read_only') = 'on' THEN 'readonly'
+    WHEN current_schema() IS DISTINCT FROM 'public'
+         OR NOT has_schema_privilege('public', 'USAGE')
+         OR NOT has_schema_privilege('public', 'CREATE') THEN 'schema'
+    WHEN EXISTS (
+        SELECT FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname NOT IN ('pg_catalog', 'information_schema') AND n.nspname !~ '^pg_(toast|temp_)'
+    ) OR EXISTS (SELECT FROM pg_extension WHERE extname <> 'plpgsql') THEN 'occupied'
+    ELSE 'ready'
+END;
+SQL
+) || { fail "cannot verify PostgreSQL. Check the local port, role and password."; exit 1; }
+case "$result" in
+    ready) ;;
+    occupied) fail "the database contains objects. Use a new empty database or recover the original installation."; exit 1 ;;
+    *) fail "PostgreSQL readiness failed ($result). Use a writable UTF8 database owned by its dedicated application role."; exit 1 ;;
+esac
+
+mkdir "$data" || { fail "cannot create $data"; exit 1; }
+set -C
+database_url >"$dsn" || { fail "cannot write the private database configuration"; exit 1; }
+trap 'rm -f "$bootstrap"' EXIT
+trap 'exit 1' HUP INT TERM
+printf '%s\n' "$password" >"$bootstrap" || { fail "cannot prepare the administrator password"; exit 1; }
+unset password
+migrate || exit 1
+# Miniflux creates the admin before its one-shot refresh command. The new,
+# empty database has no feeds, so this opens no listener or network fetch.
+env -i PATH="$PATH" HOME="$data" DATABASE_URL_FILE="$dsn" CREATE_ADMIN=1 \
+    ADMIN_USERNAME="$admin" ADMIN_PASSWORD_FILE="$bootstrap" \
+    DISABLE_HTTP_SERVICE=1 DISABLE_SCHEDULER_SERVICE=1 "$binary" -refresh-feeds || {
+    fail "cannot create the Miniflux administrator. Preserve the incomplete installation for recovery."
+    exit 1
+}
+rm -f "$bootstrap" || { fail "cannot remove the temporary administrator password"; exit 1; }
+trap - EXIT HUP INT TERM
+verified=$(query <<SQL
+SELECT count(*) FROM public.users WHERE username = LOWER('$admin') AND is_admin AND password <> '';
+SQL
+) || { fail "cannot verify the Miniflux administrator"; exit 1; }
+unset db_password
+[ "$verified" = 1 ] || { fail "the Miniflux administrator was not created"; exit 1; }
+: >"$data/.initialized" || { fail "cannot mark Miniflux setup complete"; exit 1; }

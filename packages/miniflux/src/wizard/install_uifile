@@ -1,0 +1,151 @@
+[
+  {
+    "step_title": "Miniflux data folder",
+    "items": [
+      {
+        "type": "combobox",
+        "subitems": [
+          {
+            "key": "wizard_install_mode",
+            "desc": "Installation mode",
+            "defaultValue": "fresh",
+            "editable": false,
+            "store": [
+              [
+                "fresh",
+                "New installation"
+              ],
+              [
+                "reuse",
+                "Reuse existing data"
+              ]
+            ],
+            "validator": {
+              "allowBlank": false
+            }
+          }
+        ]
+      },
+      {
+        "type": "textfield",
+        "desc": "Choose a new, empty share or reuse the original Miniflux share.",
+        "subitems": [
+          {
+            "key": "wizard_share_name",
+            "desc": "Shared folder",
+            "defaultValue": "@PKG_ID@",
+            "validator": {
+              "allowBlank": false,
+              "regex": {
+                "expr": "/^[\\w _-]+$/",
+                "errorText": "Enter a top-level shared folder name."
+              }
+            }
+          }
+        ]
+      },
+      {
+        "desc": "Restrict access to administrators and the package account. The database password is stored in plaintext. Miniflux listens on 127.0.0.1:@PORT_HTTP@."
+      }
+    ]
+  },
+  {
+    "step_title": "Dedicated PostgreSQL database",
+    "items": [
+      {
+        "desc": "For a new installation, prepare an empty local database and a non-privileged owner of the same name. Reuse keeps the original settings."
+      },
+      {
+        "type": "textfield",
+        "subitems": [
+          {
+            "key": "wizard_db_name",
+            "desc": "Database and role name",
+            "validator": {
+              "allowBlank": true,
+              "regex": {
+                "expr": "/^[a-z][a-z0-9_]{0,62}$/",
+                "errorText": "Check the input format."
+              }
+            },
+            "defaultValue": "miniflux"
+          }
+        ]
+      },
+      {
+        "type": "textfield",
+        "subitems": [
+          {
+            "key": "wizard_db_port",
+            "desc": "PostgreSQL port on 127.0.0.1",
+            "validator": {
+              "allowBlank": true,
+              "regex": {
+                "expr": "/^[1-9][0-9]{0,4}$/",
+                "errorText": "Check the input format."
+              }
+            },
+            "defaultValue": "5433"
+          }
+        ]
+      },
+      {
+        "type": "password",
+        "subitems": [
+          {
+            "key": "wizard_db_password",
+            "desc": "Database password",
+            "validator": {
+              "allowBlank": true
+            }
+          }
+        ]
+      },
+      {
+        "desc": "Use printable ASCII without spaces, single quotes or backslashes. Leave passwords blank when reusing existing data."
+      }
+    ]
+  },
+  {
+    "step_title": "Miniflux administrator",
+    "items": [
+      {
+        "desc": "Choose an administrator name and password for a new installation. The name is stored in lowercase and the administrator is created before the service starts."
+      },
+      {
+        "type": "textfield",
+        "subitems": [
+          {
+            "key": "wizard_admin_username",
+            "desc": "Administrator name",
+            "validator": {
+              "allowBlank": true,
+              "regex": {
+                "expr": "/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/",
+                "errorText": "Check the input format."
+              }
+            },
+            "defaultValue": "admin"
+          }
+        ]
+      },
+      {
+        "type": "password",
+        "subitems": [
+          {
+            "key": "wizard_admin_password",
+            "desc": "Administrator password",
+            "validator": {
+              "allowBlank": true,
+              "minLength": 12,
+              "maxLength": 72
+            }
+          }
+        ]
+      },
+      {
+        "desc": "Use 12 to 72 printable ASCII characters without spaces. Leave the password blank when reusing existing data."
+      }
+    ]
+  }
+]

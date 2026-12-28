@@ -1,0 +1,3 @@
+#!/bin/sh
+# Preserve the dedicated share and the independently managed database.
+exit 0

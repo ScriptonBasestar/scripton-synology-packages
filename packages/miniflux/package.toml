@@ -1,0 +1,52 @@
+schema = 1
+
+[package]
+name = "miniflux"
+description = "Personal feed reader with a dedicated PostgreSQL database on the NAS."
+description_krn = "NAS 내부의 전용 PostgreSQL 데이터베이스를 사용하는 개인용 피드 리더입니다."
+maintainer = "ScriptonBasestar"
+maintainer_url = "https://github.com/ScriptonBasestar"
+support_url = "https://github.com/ScriptonBasestar/scripton-synology-packages"
+helpurl = "https://miniflux.app/docs/"
+license = "Apache-2.0"
+os_min_ver = "7.2-64570"
+arches = ["x86_64", "aarch64"]
+unverified_arches = ["x86_64", "aarch64"]
+install_dep_packages = []
+
+[upstream]
+kind = "apt"
+host_glibc = "2.36"
+host_libs = ["libc.so.6", "ld-linux-x86-64.so.2", "ld-linux-aarch64.so.1"]
+payload = ["usr/bin/miniflux", "usr/share/doc/miniflux/copyright"]
+source_url = "https://github.com/miniflux/v2/tree/{version}"
+
+[upstream.arch_map]
+x86_64 = "amd64"
+aarch64 = "arm64"
+
+[upstream.sources.debian]
+url = "https://deb.debian.org/debian"
+suites = ["sid"]
+component = "main"
+archive_url = "https://snapshot.debian.org/file/{sha1}"
+source_page = "https://snapshot.debian.org/package/{source}/{source_version}/"
+# Primary fingerprints from https://ftp-master.debian.org/keys.html.
+signing_keys = [
+    { fpr = "B8B80B5B623EAB6AD8775C45B7C5D7D6350947F8", url = "https://ftp-master.debian.org/keys/archive-key-12.asc" },
+    { fpr = "04B54C3CDCA79751B16BC6B5225629DF75B188BD", url = "https://ftp-master.debian.org/keys/archive-key-13.asc" },
+]
+
+[upstream.select.versioned]
+source = "debian"
+packages = ["miniflux"]
+
+[channels.stable]
+id = "scripton-miniflux"
+displayname = "Miniflux"
+version = "2.3.5"
+revision = 1
+track = "latest"
+changelog = "Read feeds on the NAS using a dedicated PostgreSQL database and an administrator created during installation."
+ports = { http = 8660 }
+vars = {}

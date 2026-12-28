@@ -1,0 +1,113 @@
+#!/bin/sh
+# shellcheck disable=SC2034 # Used by the lifecycle scripts sourcing this file.
+PATH=/usr/bin:/bin:/usr/sbin:/sbin
+LC_ALL=C
+export PATH LC_ALL
+umask 077
+
+root="/var/packages/@PKG_ID@"
+binary="$root/target/usr/bin/miniflux"
+pid_file="$root/var/miniflux.pid"
+console="$root/var/miniflux-console.log"
+
+fail() {
+    printf 'error: %s\n' "$*" >&2
+    if [ -n "${SYNOPKG_TEMP_LOGFILE:-}" ]; then
+        printf '%s\n' "$*" >>"$SYNOPKG_TEMP_LOGFILE"
+    fi
+    return 1
+}
+
+require_share() {
+    set -- "$root/shares/"*
+    if [ "$#" -ne 1 ] || [ ! -d "$1" ] || [ ! -r "$1" ] || [ ! -w "$1" ]; then
+        fail "expected one writable Miniflux shared folder under $root/shares"
+        return 1
+    fi
+    share=$1
+    data="$share/miniflux"
+    dsn="$data/database-url"
+    bootstrap="$data/initial-password"
+    for path in "$data" "$dsn" "$bootstrap" "$data/.initialized"; do
+        if [ -L "$path" ]; then fail "unexpected symbolic link at $path"; return 1; fi
+    done
+}
+
+validate_database() {
+    case "$db_name" in
+        ''|[!a-z]*|*[!a-z0-9_]*|pg_*|postgres|template0|template1|public|none)
+            fail "use a dedicated lowercase database and matching role name"; return 1 ;;
+    esac
+    if [ "${#db_name}" -gt 63 ]; then fail "database name is too long"; return 1; fi
+    case "$db_port" in
+        ''|0*|*[!0-9]*|??????*) fail "invalid PostgreSQL port"; return 1 ;;
+    esac
+    if [ "$db_port" -lt 1024 ] || [ "$db_port" -gt 65535 ] || [ "$db_port" = @PORT_HTTP@ ]; then
+        fail "choose a PostgreSQL port from 1024 to 65535 distinct from the web port"
+        return 1
+    fi
+    case "$db_password" in
+        ''|*[![:graph:]]*|*\\*|*"'"*) fail "invalid PostgreSQL password. Avoid spaces, quotes and backslashes"; return 1 ;;
+    esac
+}
+
+database_url() {
+    # The single-quoted libpq value is safe after validate_database rejects escapes.
+    printf "host=127.0.0.1 port=%s dbname=%s user=%s password='%s' sslmode=disable connect_timeout=10" \
+        "$db_port" "$db_name" "$db_name" "$db_password"
+}
+
+require_state() {
+    if [ ! -f "$data/.initialized" ] || [ ! -f "$dsn" ] || [ ! -s "$dsn" ] || [ -e "$bootstrap" ]; then
+        fail "incomplete Miniflux setup. Check the original share and database backup."
+        return 1
+    fi
+    saved=$(cat "$dsn") || { fail "cannot read the database configuration"; return 1; }
+    # Read only the expected fields and reject any additional connection options.
+    db_port=${saved#* port=}
+    db_port=${db_port%% *}
+    db_name=${saved#* dbname=}
+    db_name=${db_name%% *}
+    db_password=${saved#* password=\'}
+    db_password=${db_password%%\'*}
+    validate_database || return 1
+    if [ "$saved" != "$(database_url)" ]; then
+        fail "invalid Miniflux database configuration"
+        return 1
+    fi
+    unset saved
+    # Reinstall and upgrade must never initialize an empty or unrelated database.
+    ready=$(query <<'SQL'
+SELECT CASE WHEN current_user = current_database()
+    AND current_schema() = 'public'
+    AND EXISTS (SELECT FROM pg_database WHERE datname = current_database() AND datdba = current_user::regrole)
+    AND EXISTS (SELECT FROM public.schema_version WHERE version ~ '^[1-9][0-9]*$')
+    AND EXISTS (SELECT FROM public.users WHERE is_admin)
+    AND to_regclass('public.feeds') IS NOT NULL
+    THEN 'ready' ELSE 'invalid' END;
+SQL
+    ) || { fail "cannot verify the existing Miniflux database"; return 1; }
+    unset db_password
+    if [ "$ready" != ready ]; then
+        fail "the configured database is missing the Miniflux schema or administrator"
+        return 1
+    fi
+}
+
+query() {
+    # Use the Scripton wrapper to keep client libraries independent of DSM.
+    pg=/var/packages/scripton-postgresql/target/bin/pg
+    if [ ! -x "$pg" ]; then pg=/var/packages/scripton-postgresql-18/target/bin/pg; fi
+    if [ ! -x "$pg" ]; then fail "install a Scripton PostgreSQL package before initializing Miniflux"; return 1; fi
+    unset PGHOSTADDR PGSERVICE PGSERVICEFILE PGOPTIONS PGCLIENTENCODING SCRIPTON_PG_VERSION
+    PGPASSWORD="$db_password" PGSSLMODE=disable PGCONNECT_TIMEOUT=10 \
+        "$pg" psql -X -w -A -t -v ON_ERROR_STOP=1 --host=127.0.0.1 --port="$db_port" \
+        --username="$db_name" --dbname="$db_name"
+}
+
+migrate() {
+    env -i PATH="$PATH" HOME="$data" DATABASE_URL_FILE="$dsn" "$binary" -migrate || {
+        fail "Miniflux migration failed. Check the dedicated PostgreSQL database and preserve existing data."
+        return 1
+    }
+}

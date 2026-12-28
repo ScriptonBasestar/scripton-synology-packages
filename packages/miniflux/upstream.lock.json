@@ -1,0 +1,35 @@
+{
+  "schema": 2,
+  "artifacts": {
+    "2.3.5": {
+      "aarch64": [
+        {
+          "asset": "miniflux_2.3.5-2_arm64.deb",
+          "url": "https://deb.debian.org/debian/pool/main/m/miniflux/miniflux_2.3.5-2_arm64.deb",
+          "sha256": "b0c05644cefb74d479a35d7f601773a9bb82339051e38adce51d3b229a8ae7f1",
+          "signed_by": "04B54C3CDCA79751B16BC6B5225629DF75B188BD,B8B80B5B623EAB6AD8775C45B7C5D7D6350947F8",
+          "repository": "debian",
+          "package": "miniflux",
+          "deb_version": "2.3.5-2",
+          "source": "miniflux",
+          "source_version": "2.3.5-2",
+          "archive_url": "https://snapshot.debian.org/file/d3f5ae8a54c13e15aa38e9cb4194aa2f2cfdfff7"
+        }
+      ],
+      "x86_64": [
+        {
+          "asset": "miniflux_2.3.5-2_amd64.deb",
+          "url": "https://deb.debian.org/debian/pool/main/m/miniflux/miniflux_2.3.5-2_amd64.deb",
+          "sha256": "45da85b986af292a7aadaeb39cd917bbdf0e8e20e1c56eea17997390dd6da5f1",
+          "signed_by": "04B54C3CDCA79751B16BC6B5225629DF75B188BD,B8B80B5B623EAB6AD8775C45B7C5D7D6350947F8",
+          "repository": "debian",
+          "package": "miniflux",
+          "deb_version": "2.3.5-2",
+          "source": "miniflux",
+          "source_version": "2.3.5-2",
+          "archive_url": "https://snapshot.debian.org/file/80bcc6a00e92d1a78727d103bbf09d3229f23db0"
+        }
+      ]
+    }
+  }
+}
