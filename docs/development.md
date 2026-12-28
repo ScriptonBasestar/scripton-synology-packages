@@ -124,6 +124,6 @@ develop push는 lint, validate, public-check와 프레임워크 검사를 실행
 
 `uv run --frozen spkbuild impact`는 전체 계획을 JSON으로 출력한다. `--base`에는 비교할 커밋의 40자리 ID를 지정한다. Git 비교 범위는 해당 커밋부터 HEAD까지이며 미커밋 변경은 포함하지 않는다.
 
-각 패키지의 `tests.toml`은 실행 파일과 상태 확인 경로, 설치·재사용·업그레이드·백업·복원 요구사항을 선언한다. `archive` 그룹은 두 아키텍처의 SPK를 생성한 뒤 `make package-check`로 검사할 수 있다. `stack` 그룹은 아래 Linux 연동 검사를 사용한다. 요구사항을 선언하는 것만으로 실기 검증을 통과하지 않는다.
+각 패키지의 `tests.toml`은 실행 파일과 상태 확인 경로, 설치·재사용·업그레이드·백업·복원 요구사항을 선언한다. `archive` 그룹은 두 아키텍처의 SPK를 생성한 뒤 `make package-check`로 검사할 수 있다. `stack` 그룹은 아래 Linux 연동 검사를 사용한다. `[upgrade.from]`은 같은 메이저에서 더 이른 버전의 고정 검사 기준이다. 실제 배포 파일 보유 여부는 별도로 확인한다. 요구사항을 선언하는 것만으로 실기 검증을 통과하지 않는다.
 
 `make stack-integration`은 위 PostgreSQL 검사와 별도 컨테이너의 Forgejo LTS·Stable, PostgreSQL, Valkey 연동을 실행한다. Linux x86_64 전용이며 DSM 패키지 센터 설치, 앱별 사용자 권한, 재부팅과 실제 장비 복구는 별도로 확인한다.

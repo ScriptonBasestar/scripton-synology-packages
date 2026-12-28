@@ -331,7 +331,7 @@ def load_package(root: Path) -> Package:
     if not channels:
         raise ManifestError(f"{manifest_path}: at least one channel is required")
     dependencies = policy.dependencies(top, deps)
-    lifecycle = policy.lifecycle(top)
+    lifecycle = policy.lifecycle(top, {key: ch.spk_version for key, ch in channels.items()})
     top.finish()
 
     return Package(

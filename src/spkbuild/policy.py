@@ -13,6 +13,7 @@ if TYPE_CHECKING:
 
 _ID = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9.-]*")
 _VERSION = re.compile(r"[0-9]+(?:\.[0-9]+)*(?:-[0-9]+)?")
+SPK_VERSION = re.compile(r"[0-9]+(?:\.[0-9]+)*-[1-9][0-9]*")
 _ROLES = {"service", "database", "cache", "tool"}
 
 
@@ -26,6 +27,7 @@ class Dependency:
     feature: str | None = None
     client_modes: tuple[str, ...] = ()
     manual_client_fallback: str | None = None
+    remote_modes: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -34,17 +36,37 @@ class Lifecycle:
     config_schema: int
     upgrade: str
     backup: tuple[str, ...]
+    via: dict[str, tuple[str, ...]]
 
 
-def lifecycle(top: Table) -> Lifecycle | None:
+def lifecycle(top: Table, targets: dict[str, str]) -> Lifecycle | None:
     if not top.has("lifecycle"):
         return None
     t = top.get_table("lifecycle")
+    via = {}
+    if t.has("via"):
+        routes = t.get_table("via")
+        for channel in routes.raw():
+            if channel not in targets:
+                raise ManifestError(f"{routes.ctx}: unknown channel {channel}")
+            steps = routes.get_str_list(channel, SPK_VERSION)
+            keys = [version_key(step) for step in steps]
+            target = version_key(targets[channel])
+            if (
+                not keys
+                or keys != sorted(set(keys))
+                or keys[-1] >= target
+                or keys[0][0][0] != target[0][0]
+            ):
+                raise ManifestError(f"{routes.ctx}: expected ascending earlier same-major SPKs")
+            via[channel] = steps
+        routes.finish()
     value = Lifecycle(
         t.get_int("data_schema"),
         t.get_int("config_schema"),
         t.get_str("upgrade"),
         t.get_str_list("backup"),
+        via,
     )
     t.finish()
     if min(value.data_schema, value.config_schema) < 1:
@@ -88,6 +110,9 @@ def dependencies(top: Table, legacy: list[str]) -> tuple[Dependency, ...]:
                 if t.has("manual_client_fallback")
                 else None
             )
+            remote = t.get_str_list("remote_modes", _ID) if t.has("remote_modes") else ()
+            if not set(remote) <= set(modes) or feature in remote:
+                raise ManifestError(f"{t.ctx}: remote connections require a manual client mode")
             if modes and (role != "database" or feature not in modes):
                 raise ManifestError(f"{t.ctx}: include the database feature in client_modes")
             if fallback and ("manual" not in modes or fallback == name):
@@ -100,7 +125,9 @@ def dependencies(top: Table, legacy: list[str]) -> tuple[Dependency, ...]:
             if external and name.startswith("scripton-"):
                 raise ManifestError(f"{t.ctx}: internal package cannot be external")
             result.append(
-                Dependency(name, role, required, external, minimum, feature, modes, fallback)
+                Dependency(
+                    name, role, required, external, minimum, feature, modes, fallback, remote
+                )
             )
         group.finish()
     if len({item.package.lower() for item in result}) != len(result):
@@ -174,7 +201,7 @@ def describe(pkg: Package) -> dict:
 
 
 def upgrade_plan(pkg: Package, channel: str, installed: str) -> dict:
-    if not _VERSION.fullmatch(installed) or "-" not in installed:
+    if not SPK_VERSION.fullmatch(installed):
         raise ManifestError("expected an installed DSM version including revision")
     target = pkg.channels[channel]
     if not pkg.lifecycle:
@@ -185,11 +212,15 @@ def upgrade_plan(pkg: Package, channel: str, installed: str) -> dict:
         raise ManifestError("downgrade is not an upgrade path")
     if policy.upgrade == "same-major" and installed.split(".")[0] != target.version.split(".")[0]:
         raise ManifestError("direct major change is not supported")
+    steps = [step for step in policy.via.get(channel, ()) if version_key(step) > old]
     return {
         "package": target.id,
         "installed": installed,
         "target": target.spk_version,
-        "action": "unchanged" if installed == target.spk_version else "preflight",
+        "action": "intermediate"
+        if steps
+        else ("unchanged" if installed == target.spk_version else "preflight"),
+        "intermediate": steps,
         "check_cluster_separately": policy.upgrade == "cluster",
         "require_upgrade_backup": policy.upgrade == "same-major"
         and installed.rsplit("-", 1)[0] != target.version,

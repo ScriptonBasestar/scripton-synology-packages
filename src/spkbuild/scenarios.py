@@ -9,11 +9,11 @@ from pathlib import PurePosixPath
 from typing import Literal
 
 from .manifest import Package, ReleaseUpstream
+from .policy import SPK_VERSION, version_key
 from .tomltable import NAME_RE, ManifestError, Table
 
 _PROGRAM = re.compile(r"[a-zA-Z0-9_+.-]+(?:/[a-zA-Z0-9_+.-]+)+")
 _HEALTH = re.compile(r"/[a-zA-Z0-9_-]+(?:/[a-zA-Z0-9_-]+)*/?")
-_SPK_VERSION = re.compile(r"[0-9]+(?:\.[0-9]+)*-[1-9][0-9]*")
 
 
 @dataclass(frozen=True)
@@ -59,12 +59,12 @@ def _previous_versions(pkg: Package, upgrade: Table, enabled: bool) -> dict[str,
         if name not in pkg.channels:
             raise ManifestError(f"{sources.ctx}: unknown channel '{name}'")
         channel = pkg.channels[name]
-        source = sources.get_str(name, _SPK_VERSION)
-        version, revision = source.split("-")
-        current = channel.package_version or channel.version
-        if version != current or int(revision) != channel.revision - 1:
+        source = sources.get_str(name, SPK_VERSION)
+        # A known migration baseline survives later packaging and patch bumps.
+        old, target = version_key(source), version_key(channel.spk_version)
+        if old >= target or old[0][0] != target[0][0]:
             raise ManifestError(
-                f"{sources.ctx}.{name}: expected the preceding revision of {channel.spk_version}"
+                f"{sources.ctx}.{name}: expected older same-major SPK than {channel.spk_version}"
             )
         versions[name] = source
     sources.finish()

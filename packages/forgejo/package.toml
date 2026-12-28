@@ -72,6 +72,7 @@ required = false
 minimum = "0.1.0-6"
 feature = "postgres-auto"
 client_modes = ["postgres", "postgres-auto"]
+remote_modes = ["postgres"]
 
 [dependencies.scripton-valkey]
 role = "cache"
