@@ -1,0 +1,77 @@
+[
+  {
+    "step_title": "VictoriaMetrics 데이터 폴더",
+    "items": [
+      {
+        "type": "combobox",
+        "subitems": [
+          {
+            "key": "wizard_install_mode",
+            "desc": "설치 방식",
+            "defaultValue": "fresh",
+            "editable": false,
+            "store": [
+              [
+                "fresh",
+                "새 설치"
+              ],
+              [
+                "reuse",
+                "기존 데이터 사용"
+              ]
+            ],
+            "validator": {
+              "allowBlank": false
+            }
+          }
+        ]
+      },
+      {
+        "type": "textfield",
+        "desc": "시계열과 인증 정보를 보관할 빈 전용 공유 폴더를 선택하세요. 재설치할 때는 기존 VictoriaMetrics 공유 폴더를 지정하세요.",
+        "subitems": [
+          {
+            "key": "wizard_share_name",
+            "desc": "공유 폴더",
+            "defaultValue": "@PKG_ID@",
+            "validator": {
+              "allowBlank": false,
+              "regex": {
+                "expr": "/^[\\w _-]+$/",
+                "errorText": "최상위 공유 폴더 이름을 입력하세요."
+              }
+            }
+          }
+        ]
+      },
+      {
+        "desc": "공유 폴더 접근은 관리자에게만 허용하세요. HTTP API는 127.0.0.1:@PORT_HTTP@에서만 수신합니다. 지표 저장과 조회에는 metrics 계정을 사용하세요."
+      }
+    ]
+  },
+  {
+    "step_title": "인증 설정",
+    "items": [
+      {
+        "desc": "새 설치 시 metrics 계정의 비밀번호를 입력하세요. 기존 데이터를 다시 사용할 때는 비워 두세요."
+      },
+      {
+        "type": "password",
+        "subitems": [
+          {
+            "key": "wizard_metrics_password",
+            "desc": "비밀번호",
+            "validator": {
+              "allowBlank": true,
+              "minLength": 12,
+              "maxLength": 72
+            }
+          }
+        ]
+      },
+      {
+        "desc": "공백을 제외한 인쇄 가능한 ASCII 문자 12~72자를 사용하세요. 비밀번호는 전용 공유 폴더에 평문으로 저장됩니다."
+      }
+    ]
+  }
+]

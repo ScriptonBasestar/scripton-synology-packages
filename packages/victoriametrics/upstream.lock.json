@@ -1,0 +1,59 @@
+{
+  "schema": 2,
+  "artifacts": {
+    "1.145.0": {
+      "aarch64": [
+        {
+          "asset": "libzstd1_1.5.4+dfsg2-5+deb12u1_arm64.deb",
+          "url": "https://deb.debian.org/debian-security/pool/updates/main/libz/libzstd/libzstd1_1.5.4+dfsg2-5+deb12u1_arm64.deb",
+          "sha256": "2032e10b4dd01ec97d157aa1f6474efd6320bb70c6a7cae003e1b8eba3b566f8",
+          "signed_by": "05AB90340C0C5E797F44A8C8254CF3B5AEC0A8F0,AC530D520F2F3269F5E98313A48449044AAD5C5D",
+          "repository": "debian-security",
+          "package": "libzstd1",
+          "deb_version": "1.5.4+dfsg2-5+deb12u1",
+          "source": "libzstd",
+          "source_version": "1.5.4+dfsg2-5+deb12u1",
+          "archive_url": "https://snapshot.debian.org/file/e41957e97defb033abc944956bb1e14b1d93dc9f"
+        },
+        {
+          "asset": "victoria-metrics_1.145.0+ds1-2_arm64.deb",
+          "url": "https://deb.debian.org/debian/pool/main/v/victoriametrics/victoria-metrics_1.145.0+ds1-2_arm64.deb",
+          "sha256": "84321b057b92e74ebae8f8ac4728b1d69e209239f17a72c5eadb0ad5a7bb8139",
+          "signed_by": "04B54C3CDCA79751B16BC6B5225629DF75B188BD,B8B80B5B623EAB6AD8775C45B7C5D7D6350947F8",
+          "repository": "sid",
+          "package": "victoria-metrics",
+          "deb_version": "1.145.0+ds1-2",
+          "source": "victoriametrics",
+          "source_version": "1.145.0+ds1-2",
+          "archive_url": "https://snapshot.debian.org/file/6aadea8c51546c9ac231144796022b0faa0fffe3"
+        }
+      ],
+      "x86_64": [
+        {
+          "asset": "libzstd1_1.5.4+dfsg2-5+deb12u1_amd64.deb",
+          "url": "https://deb.debian.org/debian-security/pool/updates/main/libz/libzstd/libzstd1_1.5.4+dfsg2-5+deb12u1_amd64.deb",
+          "sha256": "67dc1ee693e5c22b1a2be2bb70d8244b040836ce3f5dd79e006f7806bc3d9f1c",
+          "signed_by": "05AB90340C0C5E797F44A8C8254CF3B5AEC0A8F0,AC530D520F2F3269F5E98313A48449044AAD5C5D",
+          "repository": "debian-security",
+          "package": "libzstd1",
+          "deb_version": "1.5.4+dfsg2-5+deb12u1",
+          "source": "libzstd",
+          "source_version": "1.5.4+dfsg2-5+deb12u1",
+          "archive_url": "https://snapshot.debian.org/file/a38a399a2ce846166b1a709c1ed24295a3a42aad"
+        },
+        {
+          "asset": "victoria-metrics_1.145.0+ds1-2_amd64.deb",
+          "url": "https://deb.debian.org/debian/pool/main/v/victoriametrics/victoria-metrics_1.145.0+ds1-2_amd64.deb",
+          "sha256": "c858b5c15b1c3a3872ec7520cddb2bb51fc48d4b61b6b88f05ac7304edb44557",
+          "signed_by": "04B54C3CDCA79751B16BC6B5225629DF75B188BD,B8B80B5B623EAB6AD8775C45B7C5D7D6350947F8",
+          "repository": "sid",
+          "package": "victoria-metrics",
+          "deb_version": "1.145.0+ds1-2",
+          "source": "victoriametrics",
+          "source_version": "1.145.0+ds1-2",
+          "archive_url": "https://snapshot.debian.org/file/31808a043e0fdfdaae0188a716a3f9700e29c85b"
+        }
+      ]
+    }
+  }
+}

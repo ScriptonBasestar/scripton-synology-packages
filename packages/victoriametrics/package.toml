@@ -1,0 +1,86 @@
+schema = 1
+
+[package]
+name = "victoriametrics"
+description = "Single-node time series storage with an authenticated NAS-local HTTP API."
+description_krn = "NAS 내부에서 인증된 HTTP API로 시계열 지표를 저장하고 조회합니다."
+maintainer = "ScriptonBasestar"
+maintainer_url = "https://github.com/ScriptonBasestar"
+support_url = "https://github.com/ScriptonBasestar/scripton-synology-packages"
+helpurl = "https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/"
+license = "Apache-2.0"
+os_min_ver = "7.2-64570"
+arches = ["x86_64", "aarch64"]
+unverified_arches = ["x86_64", "aarch64"]
+install_dep_packages = []
+
+[upstream]
+kind = "apt"
+debian_repack = true
+host_glibc = "2.36"
+host_libs = ["libc.so.6", "ld-linux-x86-64.so.2", "ld-linux-aarch64.so.1"]
+# Select just the single-node server, its zstd dependency and both notices.
+payload = [
+    "usr/bin/victoria-metrics",
+    "usr/share/doc/*/copyright",
+    "usr/lib/*-linux-gnu/libzstd.so*",
+    "lib/*-linux-gnu/libzstd.so*",
+]
+source_url = "https://github.com/VictoriaMetrics/VictoriaMetrics/tree/v{version}"
+
+[upstream.arch_map]
+x86_64 = "amd64"
+aarch64 = "arm64"
+
+[upstream.sources.sid]
+url = "https://deb.debian.org/debian"
+suites = ["sid"]
+component = "main"
+archive_url = "https://snapshot.debian.org/file/{sha1}"
+source_page = "https://snapshot.debian.org/package/{source}/{source_version}/"
+# Debian archive keys listed at https://ftp-master.debian.org/keys.html.
+signing_keys = [
+    { fpr = "B8B80B5B623EAB6AD8775C45B7C5D7D6350947F8", url = "https://ftp-master.debian.org/keys/archive-key-12.asc" },
+    { fpr = "04B54C3CDCA79751B16BC6B5225629DF75B188BD", url = "https://ftp-master.debian.org/keys/archive-key-13.asc" },
+]
+
+[upstream.sources.debian]
+url = "https://deb.debian.org/debian"
+suites = ["bookworm", "bookworm-updates"]
+component = "main"
+archive_url = "https://snapshot.debian.org/file/{sha1}"
+source_page = "https://snapshot.debian.org/package/{source}/{source_version}/"
+# Debian 12 archive key (https://ftp-master.debian.org/keys.html).
+signing_keys = [
+    { fpr = "B8B80B5B623EAB6AD8775C45B7C5D7D6350947F8", url = "https://ftp-master.debian.org/keys/archive-key-12.asc" },
+]
+
+[upstream.sources.debian-security]
+url = "https://deb.debian.org/debian-security"
+suites = ["bookworm-security"]
+component = "main"
+archive_url = "https://snapshot.debian.org/file/{sha1}"
+source_page = "https://snapshot.debian.org/package/{source}/{source_version}/"
+# bookworm-security is still signed with the Debian 11 security archive key.
+signing_keys = [
+    { fpr = "AC530D520F2F3269F5E98313A48449044AAD5C5D", url = "https://ftp-master.debian.org/keys/archive-key-11-security.asc" },
+    { fpr = "05AB90340C0C5E797F44A8C8254CF3B5AEC0A8F0", url = "https://ftp-master.debian.org/keys/archive-key-12-security.asc" },
+]
+
+[upstream.select.versioned]
+source = "sid"
+packages = ["victoria-metrics"]
+
+[upstream.select.libraries]
+sources = ["debian", "debian-security"]
+packages = ["libzstd1"]
+
+[channels.stable]
+id = "scripton-victoriametrics"
+displayname = "VictoriaMetrics"
+version = "1.145.0"
+revision = 1
+track = "latest"
+changelog = "Store and query time series on the NAS with HTTP Basic authentication and 30-day retention."
+ports = { http = 8657 }
+vars = {}

@@ -1,0 +1,54 @@
+#!/bin/sh
+# shellcheck disable=SC2034 # Used by scripts sourcing this file.
+PATH="/usr/bin:/bin:/usr/sbin:/sbin"
+LC_ALL=C
+export PATH LC_ALL
+umask 077
+
+root="/var/packages/@PKG_ID@"
+binary="$root/target/usr/bin/victoria-metrics"
+pid_file="$root/var/victoriametrics.pid"
+console="$root/var/victoriametrics-console.log"
+
+fail() {
+    printf 'error: %s\n' "$*" >&2
+    if [ -n "${SYNOPKG_TEMP_LOGFILE:-}" ]; then
+        printf '%s\n' "$*" >>"$SYNOPKG_TEMP_LOGFILE"
+    fi
+    return 1
+}
+
+require_share() {
+    set -- "$root/shares/"*
+    if [ "$#" -ne 1 ] || [ ! -d "$1" ] || [ ! -r "$1" ] || [ ! -w "$1" ]; then
+        fail "expected one writable VictoriaMetrics shared folder under $root/shares"
+        return 1
+    fi
+    share=$1
+    data="$share/victoriametrics"
+    credentials="$data/password"
+    storage="$data/storage"
+    for path in "$data" "$credentials" "$storage" "$data/.initialized"; do
+        if [ -L "$path" ]; then fail "unexpected symbolic link at $path"; return 1; fi
+    done
+}
+
+valid_password() {
+    case "$1" in *[![:graph:]]*) return 1 ;; esac
+    [ "${#1}" -ge 12 ] && [ "${#1}" -le 72 ]
+}
+
+require_state() {
+    if [ ! -d "$storage" ] || [ ! -w "$storage" ] || [ ! -f "$data/.initialized" ] ||
+        [ ! -f "$credentials" ] || [ ! -r "$credentials" ]; then
+        fail "incomplete VictoriaMetrics data in $data. Check the original share and backup."
+        return 1
+    fi
+    secret=$(cat "$credentials") || { fail "cannot read $credentials"; return 1; }
+    if ! valid_password "$secret"; then
+        unset secret
+        fail "invalid VictoriaMetrics password file in $data"
+        return 1
+    fi
+    unset secret
+}

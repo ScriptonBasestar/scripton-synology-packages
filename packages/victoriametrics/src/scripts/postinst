@@ -1,0 +1,39 @@
+#!/bin/sh
+# shellcheck source-path=SCRIPTDIR source=common
+. "$(dirname "$0")/common"
+require_share || exit 1
+mode=${wizard_install_mode:-fresh}
+if [ "${SYNOPKG_PKG_STATUS:-}" = UPGRADE ]; then mode=reuse; fi
+case "$mode" in
+    reuse) require_state || exit 1; exit 0 ;;
+    fresh) ;;
+    *) fail "choose a new installation or reuse existing data"; exit 1 ;;
+esac
+if [ "${SYNOPKG_PKG_STATUS:-}" != INSTALL ]; then
+    fail "only a fresh installation may initialize VictoriaMetrics data"
+    exit 1
+fi
+password=${wizard_metrics_password:-}
+unset wizard_metrics_password
+valid_password "$password" || {
+    fail "set a metrics password of 12 to 72 printable ASCII characters without spaces"
+    exit 1
+}
+for entry in "$share"/* "$share"/.[!.]* "$share"/..?*; do
+    [ -e "$entry" ] || [ -L "$entry" ] || continue
+    case "$entry" in
+        "$share/@eaDir" | "$share/#recycle")
+            if [ -d "$entry" ] && [ ! -L "$entry" ]; then continue; fi ;;
+    esac
+    fail "choose an empty, dedicated VictoriaMetrics share or reuse the original share"
+    exit 1
+done
+if ! mkdir "$data" || ! mkdir "$storage"; then
+    fail "cannot prepare $data"
+    exit 1
+fi
+set -C
+printf '%s\n' "$password" >"$credentials" || { fail "cannot write $credentials"; exit 1; }
+unset password
+: >"$data/.initialized" || { fail "cannot finish setup in $data"; exit 1; }
+require_state || exit 1
