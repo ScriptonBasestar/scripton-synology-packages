@@ -5,6 +5,15 @@
 # A reused PID must never cause an unrelated process to be signalled.
 check_process() {
     [ -d "/proc/$pid" ] || return 3
+    # Other accounts can own a recycled PID even when /proc/PID/exe is unreadable.
+    owner=$(awk '/^Uid:/ {print $3; exit}' "/proc/$pid/status" 2>/dev/null) || owner=
+    case "$owner" in
+        '' | *[!0-9]*)
+            [ -d "/proc/$pid" ] || return 3
+            fail "cannot identify process owner for $pid"
+            return 1 ;;
+    esac
+    [ "$owner" = "$service_uid" ] || return 3
     actual=$(readlink "/proc/$pid/exe") || {
         [ -d "/proc/$pid" ] || return 3
         fail "cannot identify process $pid"
@@ -22,11 +31,16 @@ status() {
     check_process
 }
 
+clear_pid() {
+    # Caller holds the runtime lock and has ruled out a live package process.
+    rm -f "$pid_file" || { fail "cannot clear $pid_file"; return 1; }
+}
+
 stop() {
     status
     state=$?
     case "$state" in
-        3) return 0 ;;
+        3) clear_pid; return $? ;;
         0) ;;
         *) return 1 ;;
     esac
@@ -35,7 +49,7 @@ stop() {
     while [ "$waited" -lt 60 ]; do
         check_process
         case "$?" in
-            3) return 0 ;;
+            3) clear_pid; return $? ;;
             0) ;;
             *) return 1 ;;
         esac
@@ -50,7 +64,7 @@ start() {
     status
     case "$?" in
         0) return 0 ;;
-        3) ;;
+        3) clear_pid || return 1 ;;
         *) return 1 ;;
     esac
     cd "$data" || { fail "cannot enter $data"; return 1; }
@@ -64,6 +78,7 @@ start() {
     waited=0
     while [ "$waited" -lt 20 ]; do
         if ! kill -0 "$pid" 2>/dev/null; then
+            clear_pid || return 1
             fail "Gatus exited during startup; see $console"
             return 1
         fi
@@ -89,6 +104,7 @@ case "$1" in
     start | stop | status) ;;
     *) fail "usage: $0 {start|stop|status|log}"; exit 1 ;;
 esac
+service_uid=$(id -u) || { fail "cannot identify package account"; exit 1; }
 expected=$(readlink -f "$binary") || { fail "cannot resolve $binary"; exit 1; }
 exec 9<"$root/var" || { fail "cannot open Gatus runtime directory"; exit 1; }
 flock -x 9 || { fail "cannot lock Gatus runtime directory"; exit 1; }
