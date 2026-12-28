@@ -264,3 +264,42 @@ NAS에서 정해지는 값(사용자, 경로, 주소)은 설치 스크립트가 
 3. `ports`는 `make list`로 기존 포트를 확인해 겹치지 않게 고른다.
 4. `make lock PKG=<name>` → `make validate` → `make lint` → `make build PKG=<name>`.
 5. 실제 DSM 장비에 수동 설치해 설치·시작·중지·업그레이드·제거를 확인한다. 확인 전인 아키텍처는 `unverified_arches`에 둔다.
+
+## 설치 의존성과 기능별 조건
+
+기존 `package.install_dep_packages`는 계속 지원한다. 새 형식은 DSM 패키지 ID를 섹션 이름으로 쓴다. 같은 ID를 두 형식에 중복 선언할 수 없다.
+
+```toml
+[dependencies.Git]
+role = "tool"
+required = true
+external = true
+
+[dependencies.scripton-postgresql]
+role = "database"
+required = false
+minimum = "0.1.0-6"
+feature = "postgres-auto"
+client_modes = ["postgres", "postgres-auto"]
+
+[lifecycle]
+upgrade = "same-major"
+data_schema = 1
+config_schema = 1
+backup = ["configuration", "data", "repositories", "lfs", "attachments", "database"]
+```
+
+- 역할은 `tool`, `service`, `database`, `cache` 중 하나다. 외부 패키지만 `external`을 사용한다. 내부 제공자와 순환 참조를 검사한다.
+- 필수 패키지 ID는 INFO에 기록하고 최소 버전은 [DSM PKG_DEPS](https://help.synology.com/developer-guide/synology_package/pkgdeps.html)에 반영한다. 선택 기능은 DSM 설치를 차단하지 않는다. 해당 설치 경로의 연결 검사와 버전 호환 조건은 유지한다.
+- `client_modes`는 설치 시 로컬 PostgreSQL 클라이언트가 필요한 선택지다. Miniflux 직접 연결은 `manual_client_fallback`의 기존 클라이언트도 허용한다. 이 예외로 자동 발급을 허용하지 않는다.
+- `upgrade`는 일반 서비스(`service`), 같은 메이저만 허용하는 앱(`same-major`), 클러스터 이관을 별도로 관리하는 패키지(`cluster`)를 구분한다. `data_schema`와 `config_schema`는 패키지 관리 영역의 구조 버전이다. 최초 선언은 각각 1로 두고 기존 파일을 수정하지 않는다. `backup`은 복구에 필요한 자원 목록이며 실제 백업 성공 여부는 별도로 대조한다.
+
+`uv run --frozen spkbuild upgrade-plan forgejo --channel lts --installed 15.0.14-16`으로 같은 채널에서 업데이트 전 확인할 조건을 조회한다. 설치된 데이터와 설정은 읽지 않는다. 실제 이관은 각 패키지의 스크립트와 관리자 화면에서 검증한다.
+
+## 서비스와 마법사
+
+Gatus의 `src/scripts/start-stop-status`를 참고한다. 공통 서비스는 빌드 중 `framework/service/lifecycle.sh`에 준비, 실행, 기동 확인, 시간 초과 처리 코드를 삽입한다. NAS에는 각 SPK가 독립적으로 실행 가능한 스크립트를 포함한다.
+
+Gatus와 VictoriaMetrics의 `src/wizard/install.toml`은 한영 문구, 입력 키와 제약을 함께 정의한다. 빌더가 설치용 JSON 두 개를 생성하므로 기존 설치 마법사 파일과 동시에 둘 수 없다. 동적 마법사를 사용하는 패키지는 기존 스크립트를 유지한다.
+
+카탈로그의 `compatibility.json`에서 채널, 아키텍처, DSM 최소 버전, 검증 보류 여부와 의존성 및 이관 정책을 확인할 수 있다. 기존 Package Center용 아키텍처별 인덱스 형식은 유지한다.

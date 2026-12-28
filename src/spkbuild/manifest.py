@@ -11,6 +11,7 @@ import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
+from . import policy
 from .apt_manifest import AptUpstream, parse_apt_upstream
 from .tomltable import FPR_RE, NAME_RE, ManifestError, Table
 
@@ -104,9 +105,14 @@ class Package:
     arches: tuple[str, ...]
     # Arches whose SPK has not been installed on a real device; release notes say so.
     unverified_arches: tuple[str, ...]
-    install_dep_packages: tuple[str, ...]
+    dependencies: tuple[policy.Dependency, ...]
+    lifecycle: policy.Lifecycle | None
     upstream: Upstream
     channels: dict[str, Channel]
+
+    @property
+    def install_dep_packages(self) -> tuple[str, ...]:
+        return tuple(dep.package for dep in self.dependencies if dep.required)
 
     @property
     def src_dir(self) -> Path:
@@ -324,6 +330,8 @@ def load_package(root: Path) -> Package:
     channels_t.finish()
     if not channels:
         raise ManifestError(f"{manifest_path}: at least one channel is required")
+    dependencies = policy.dependencies(top, deps)
+    lifecycle = policy.lifecycle(top)
     top.finish()
 
     return Package(
@@ -332,7 +340,8 @@ def load_package(root: Path) -> Package:
         os_min_ver=os_min_ver,
         arches=arches,
         unverified_arches=unverified,
-        install_dep_packages=tuple(deps),
+        dependencies=dependencies,
+        lifecycle=lifecycle,
         upstream=upstream,
         channels=channels,
         **fields,

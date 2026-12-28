@@ -26,6 +26,7 @@ from pathlib import Path
 
 from .assemble import AssembleError, md5_file, spk_filename
 from .manifest import Channel, Package
+from .policy import describe, graph, pkg_deps
 
 # SPK member -> thumbnail size it is published as.
 _ICON_MEMBERS = {"PACKAGE_ICON.PNG": 64, "PACKAGE_ICON_256.PNG": 256}
@@ -36,10 +37,15 @@ def release_asset_url(repo: str, ch: Channel, filename: str) -> str:
     return f"https://github.com/{repo}/releases/download/{ch.release_tag}/{filename}"
 
 
-def _member(spk: Path, name: str) -> bytes:
+def _member(spk: Path, name: str, *, absent_ok: bool = False) -> bytes:
     try:
         with tarfile.open(spk, mode="r:") as tar:
-            fh = tar.extractfile(name)
+            members = [item for item in tar if item.name == name]
+            if not members and absent_ok:
+                return b""
+            if len(members) != 1 or not members[0].isfile() or members[0].size == 0:
+                raise AssembleError(f"{spk.name}: expected one nonempty regular {name}")
+            fh = tar.extractfile(members[0])
             if fh is None:
                 raise AssembleError(f"{spk.name}: {name} is not a regular file")
             return fh.read()
@@ -109,6 +115,8 @@ def write_catalog(
     if not landing.is_file():
         raise AssembleError(f"{landing}: landing page is missing")
 
+    graph(packages)
+    compatibility = []
     by_arch: dict[str, list[dict[str, object]]] = {}
     icons: dict[Path, bytes] = {}
     for pkg in packages:
@@ -123,12 +131,30 @@ def write_catalog(
                 actual = {key: info.get(key) for key in expected}
                 if actual != expected:
                     raise AssembleError(f"{name}: INFO {actual} does not match {expected}")
+                if info.get("install_dep_packages", "") != ":".join(pkg.install_dep_packages):
+                    raise AssembleError(f"{name}: released INFO dependencies do not match manifest")
+                if info.get("os_min_ver") != pkg.os_min_ver:
+                    raise AssembleError(f"{name}: released minimum DSM version differs")
+                if _member(spk, "PKG_DEPS", absent_ok=True) != pkg_deps(pkg.dependencies):
+                    raise AssembleError(f"{name}: released PKG_DEPS does not match manifest")
                 # Icons are identical across arches; any release's copy will do.
                 for member, size in _ICON_MEMBERS.items():
                     icons.setdefault(out / "icons" / f"{ch.id}-{size}.png", _member(spk, member))
                 link = release_asset_url(repo, ch, name)
                 entry = catalog_entry(info, spk, link, f"{site_url}/icons/{ch.id}")
                 by_arch.setdefault(arch, []).append(entry)
+                compatibility.append(
+                    {
+                        "id": ch.id,
+                        "channel": ch.name,
+                        "version": ch.spk_version,
+                        "arch": arch,
+                        "os_min_ver": info["os_min_ver"],
+                        "link": link,
+                        "unverified": arch in pkg.unverified_arches,
+                        "policy": describe(pkg),
+                    }
+                )
 
     written: list[Path] = []
     for arch, entries in sorted(by_arch.items()):
@@ -136,6 +162,11 @@ def write_catalog(
         index.parent.mkdir(parents=True)
         index.write_text(json.dumps({"packages": entries}, indent=2) + "\n", encoding="utf-8")
         written.append(index)
+    sidecar = out / "compatibility.json"
+    sidecar.write_text(
+        json.dumps({"schema": 1, "packages": compatibility}, indent=2) + "\n", encoding="utf-8"
+    )
+    written.append(sidecar)
     for dest, data in icons.items():
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_bytes(data)

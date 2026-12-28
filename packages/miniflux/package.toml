@@ -50,3 +50,17 @@ track = "latest"
 changelog = "Optionally request a dedicated PostgreSQL database and role during installation."
 ports = { http = 8660 }
 vars = {}
+
+[dependencies.scripton-postgresql]
+role = "database"
+required = false
+minimum = "0.1.0-11"
+feature = "auto"
+client_modes = ["manual", "auto"]
+manual_client_fallback = "scripton-postgresql-18"
+
+[lifecycle]
+upgrade = "service"
+data_schema = 1
+config_schema = 1
+backup = ["configuration", "database"]

@@ -84,6 +84,10 @@ CI와 별도 Linux x86_64 실행기는 저장소 루트에서 `make pg-integrati
 
 ### 통합 검사 범위
 
-develop push에는 lint, validate, public-check를 실행한다. PR과 수동 CI에서는 빌드를 추가하고 `make package-check`로 Beszel, ntfy, Gatus, Grafana, VictoriaMetrics, Zot, Kopia, Miniflux, FFmpeg의 두 아키텍처 SPK를 검사한다. FFmpeg는 설치 마법사가 없고 두 명령이 전용 실행 경로를 사용하는지 확인한다. 이 검사는 설치 후 서비스 기동을 확인하지 않는다.
+develop push는 lint, validate, public-check와 프레임워크 검사를 실행한다. PR은 변경된 패키지와 이를 사용하는 패키지를 찾고, 연동에 필요한 패키지를 추가한다. 공통 빌더 변경과 분류할 수 없는 경로는 전체 검사 대상이다. docs, pages 및 루트 안내 문서만 바뀌면 SPK 빌드를 생략한다. 수동 CI의 기본값은 전체 검사다. `stack_only`를 선택하면 Linux 연동용 x86_64 패키지만 준비한다.
+
+`uv run --frozen spkbuild impact`는 전체 계획을 JSON으로 출력한다. `--base`에는 비교할 커밋의 40자리 ID를 지정한다. Git 비교 범위는 해당 커밋부터 HEAD까지이며 미커밋 변경은 포함하지 않는다.
+
+각 패키지의 `tests.toml`은 실행 파일과 상태 확인 경로, 설치·재사용·업그레이드·백업·복원 요구사항을 선언한다. `archive` 그룹은 두 아키텍처의 SPK를 생성한 뒤 `make package-check`로 검사할 수 있다. `stack` 그룹은 아래 Linux 연동 검사를 사용한다. 요구사항을 선언하는 것만으로 실기 검증을 통과하지 않는다.
 
 `make stack-integration`은 위 PostgreSQL 검사와 별도 컨테이너의 Forgejo LTS·Stable, PostgreSQL, Valkey 연동을 실행한다. Linux x86_64 전용이며 DSM 패키지 센터 설치, 앱별 사용자 권한, 재부팅과 실제 장비 복구는 별도로 확인한다.

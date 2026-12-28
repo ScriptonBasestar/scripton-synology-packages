@@ -4,8 +4,7 @@
 old="${SYNOPKG_OLD_PKGVER:-}"
 folder=$(share_path current) || { fail "채널 전용 경로가 없는 설치는 직접 업데이트할 수 없습니다."; exit 1; }
 [ -f "${folder}/instances/primary/custom/conf/app.ini" ] || exit 1
-incoming="@UPSTREAM_VERSION@"
-if [ "${old%%.*}" != "${incoming%%.*}" ]; then
+if [ "${old%%.*}" != "@UPGRADE_MAJOR@" ]; then
     fail "Forgejo 메이저 버전이 다릅니다. 채널을 직접 변경할 수 없습니다."
     exit 1
 fi

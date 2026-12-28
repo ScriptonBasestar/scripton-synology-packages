@@ -16,7 +16,7 @@ license = "GPL-3.0-or-later"
 os_min_ver = "7.2-64570"
 arches = ["x86_64", "aarch64"]
 # Synology "Git Server" provides the git binary Forgejo shells out to.
-install_dep_packages = ["Git"]
+install_dep_packages = []
 
 [upstream]
 kind = "release"
@@ -43,9 +43,9 @@ aarch64 = "forgejo-{version}-linux-arm64.xz"
 id = "scripton-forgejo-lts"
 displayname = "Scripton Forgejo LTS"
 version = "15.0.14"
-revision = 16
+revision = 17
 track = "major"
-changelog = "설치별 Valkey 인증과 연결 해제, 장애 격리, 서비스 진단 및 백업 상태 확인을 개선했습니다."
+changelog = "Git 설치 의존성을 명시하고 설정 필드와 버전 변경 전 백업 검사를 통합했습니다."
 admin_port = "http"
 ports = { http = 8630, ssh = 8631 }
 vars = { CHANNEL_DIR = "lts" }
@@ -54,9 +54,33 @@ vars = { CHANNEL_DIR = "lts" }
 id = "scripton-forgejo-stable"
 displayname = "Scripton Forgejo Stable"
 version = "17.0.4"
-revision = 16
+revision = 17
 track = "latest"
-changelog = "설치별 Valkey 인증과 연결 해제, 장애 격리, 서비스 진단 및 백업 상태 확인을 개선했습니다."
+changelog = "Git 설치 의존성을 명시하고 설정 필드와 버전 변경 전 백업 검사를 통합했습니다."
 admin_port = "http"
 ports = { http = 8635, ssh = 8636 }
 vars = { CHANNEL_DIR = "stable" }
+
+[dependencies.Git]
+role = "tool"
+required = true
+external = true
+
+[dependencies.scripton-postgresql]
+role = "database"
+required = false
+minimum = "0.1.0-6"
+feature = "postgres-auto"
+client_modes = ["postgres", "postgres-auto"]
+
+[dependencies.scripton-valkey]
+role = "cache"
+required = false
+minimum = "8.1.1-3"
+feature = "valkey-auto"
+
+[lifecycle]
+upgrade = "same-major"
+data_schema = 1
+config_schema = 1
+backup = ["configuration", "data", "repositories", "lfs", "attachments", "database"]

@@ -20,22 +20,46 @@ concurrency:
 
 jobs:
   check:
+    outputs:
+      plan: ${{ steps.scope.outputs.plan }}
+      build: ${{ steps.scope.outputs.build }}
+      key: ${{ steps.scope.outputs.key }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '1' }}
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
       - run: .github/scripts/install-shellcheck.sh
       - run: make sync
       - run: make lint
       - run: make validate
       - run: make public-check
+      - name: Check dependency and migration contracts
+        run: uv run --frozen python .github/scripts/framework-ci.py
+      - id: scope
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          STACK_ONLY: ${{ inputs.stack_only == true }}
+        run: |
+          set -euo pipefail
+          args=()
+          if [[ -n "$BASE" ]]; then args=(--base "$BASE")
+          elif [[ "$STACK_ONLY" == true ]]; then args=(--stack-only)
+          fi
+          plan=$(uv run --frozen spkbuild impact "${args[@]}")
+          echo "$plan"
+          echo "plan=$plan" >> "$GITHUB_OUTPUT"
+          echo "build=$(jq '.packages | length > 0' <<<"$plan")" >> "$GITHUB_OUTPUT"
+          key=$(sha256sum <<<"$plan" | cut -d' ' -f1)
+          echo "key=$key" >> "$GITHUB_OUTPUT"
   full:
     env:
+      PLAN: ${{ needs.check.outputs.plan }}
       SPKBUILD_ARCHIVE: ${{ github.workspace }}/build/cache/objects
     needs: check
-    if: github.event_name != 'push'
+    if: github.event_name != 'push' && needs.check.outputs.build == 'true'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -47,41 +71,44 @@ jobs:
         id: upstream
         with:
           path: build/cache
-          key: upstream-v2-${{ inputs.stack_only && 'stack' || 'all' }}-${{ hashFiles('packages/*/upstream.lock.json') }}
+          key: upstream-v3-${{ needs.check.outputs.key }}-${{ hashFiles('packages/*/upstream.lock.json') }}
           restore-keys: |
+            upstream-v3-
             upstream-v2-all-
             upstream-v2-stack-
             upstream-
       - name: Verify and archive locked inputs before offline builds
         run: |
-          if [[ "${{ inputs.stack_only == true }}" == true ]]; then
-            uv run --frozen spkbuild prefetch --arch x86_64 forgejo postgresql valkey
-          else
-            uv run --frozen spkbuild prefetch
-          fi
+          set -euo pipefail
+          readarray -t packages < <(jq -r '.packages[]' <<<"$PLAN")
+          (( ${#packages[@]} > 0 ))
+          args=()
+          if jq -e '.stack_only' <<<"$PLAN" >/dev/null; then args=(--arch x86_64); fi
+          uv run --frozen spkbuild prefetch "${args[@]}" "${packages[@]}"
           echo "SPKBUILD_OFFLINE=1" >> "$GITHUB_ENV"
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: steps.upstream.outputs.cache-hit != 'true'
         with:
           path: build/cache
           key: ${{ steps.upstream.outputs.cache-primary-key }}
-      - name: Build packages except the PostgreSQL runtime check target
+      - name: Build selected packages and inspect archive contracts
         if: inputs.stack_only != true
         run: |
           set -euo pipefail
-          # Assignment first: a failing listing must fail the step, not build nothing.
-          pkgs=$(uv run --frozen spkbuild list --json | jq -r '[.[].package] | unique | .[]')
-          test -n "$pkgs"
+          pkgs=$(jq -er '.packages[]' <<<"$PLAN")
           while IFS= read -r pkg; do
-            if [[ $pkg == postgresql || $pkg == forgejo || $pkg == valkey ]]; then
-              # stack-integration builds the x86_64 artifact in an empty directory.
-              uv run --frozen spkbuild build "$pkg" --arch aarch64
-            else
-              uv run --frozen spkbuild build "$pkg"
+            args=()
+            if jq -e --arg pkg "$pkg" '.stack | index($pkg) != null' <<<"$PLAN" >/dev/null; then
+              args=(--arch aarch64)
             fi
+            uv run --frozen spkbuild build "$pkg" "${args[@]}"
           done <<<"$pkgs"
-      - run: make package-check
-        if: inputs.stack_only != true
+          archives=$(jq -r '.archive[]' <<<"$PLAN")
+          if [[ -n "$archives" ]]; then
+            readarray -t selected <<<"$archives"
+            uv run --frozen python .github/scripts/package-ci.py dist "${selected[@]}"
+          fi
       - name: Exercise PostgreSQL and the Forgejo stack on Linux
+        if: fromJSON(needs.check.outputs.plan).stack[0] != null
         timeout-minutes: 45
         run: make stack-integration

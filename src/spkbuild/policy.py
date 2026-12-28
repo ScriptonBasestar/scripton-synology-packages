@@ -1,0 +1,197 @@
+"""Portable runtime contracts. Only unconditional dependencies belong in DSM PKG_DEPS."""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+from .tomltable import ManifestError, Table
+
+if TYPE_CHECKING:
+    from .manifest import Package
+
+_ID = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9.-]*")
+_VERSION = re.compile(r"[0-9]+(?:\.[0-9]+)*(?:-[0-9]+)?")
+_ROLES = {"service", "database", "cache", "tool"}
+
+
+@dataclass(frozen=True)
+class Dependency:
+    package: str
+    role: str
+    required: bool
+    external: bool
+    minimum: str | None = None
+    feature: str | None = None
+    client_modes: tuple[str, ...] = ()
+    manual_client_fallback: str | None = None
+
+
+@dataclass(frozen=True)
+class Lifecycle:
+    data_schema: int
+    config_schema: int
+    upgrade: str
+    backup: tuple[str, ...]
+
+
+def lifecycle(top: Table) -> Lifecycle | None:
+    if not top.has("lifecycle"):
+        return None
+    t = top.get_table("lifecycle")
+    value = Lifecycle(
+        t.get_int("data_schema"),
+        t.get_int("config_schema"),
+        t.get_str("upgrade"),
+        t.get_str_list("backup"),
+    )
+    t.finish()
+    if min(value.data_schema, value.config_schema) < 1:
+        raise ManifestError(f"{t.ctx}: schema versions must be positive")
+    if value.upgrade not in {"service", "same-major", "cluster"}:
+        raise ManifestError(f"{t.ctx}: unknown upgrade strategy")
+    if set(value.backup) - {
+        "configuration",
+        "data",
+        "database",
+        "repositories",
+        "attachments",
+        "lfs",
+        "roles",
+        "rdb",
+    }:
+        raise ManifestError(f"{t.ctx}: unknown backup resource")
+    return value
+
+
+def dependencies(top: Table, legacy: list[str]) -> tuple[Dependency, ...]:
+    result = [
+        Dependency(name, "service", True, not name.startswith("scripton-")) for name in legacy
+    ]
+    if top.has("dependencies"):
+        group = top.get_table("dependencies")
+        for name in list(group.raw()):
+            if not _ID.fullmatch(name):
+                raise ManifestError(f"{group.ctx}: invalid package id {name!r}")
+            t = group.get_table(name)
+            role = t.get_str("role")
+            required = t.get_bool("required")
+            external = t.get_bool("external") if t.has("external") else False
+            minimum = t.get_str("minimum", _VERSION) if t.has("minimum") else None
+            feature = (
+                t.get_str("feature", re.compile("[a-z][a-z0-9_-]*")) if t.has("feature") else None
+            )
+            modes = t.get_str_list("client_modes", _ID) if t.has("client_modes") else ()
+            fallback = (
+                t.get_str("manual_client_fallback", _ID)
+                if t.has("manual_client_fallback")
+                else None
+            )
+            if modes and (role != "database" or feature not in modes):
+                raise ManifestError(f"{t.ctx}: include the database feature in client_modes")
+            if fallback and ("manual" not in modes or fallback == name):
+                raise ManifestError(f"{t.ctx}: invalid alternate manual client")
+            t.finish()
+            if role not in _ROLES or required == bool(feature):
+                raise ManifestError(
+                    f"{t.ctx}: check role and specify feature only for optional use"
+                )
+            if external and name.startswith("scripton-"):
+                raise ManifestError(f"{t.ctx}: internal package cannot be external")
+            result.append(
+                Dependency(name, role, required, external, minimum, feature, modes, fallback)
+            )
+        group.finish()
+    if len({item.package.lower() for item in result}) != len(result):
+        raise ManifestError(f"{top.ctx}: duplicate dependency")
+    return tuple(result)
+
+
+def pkg_deps(items: tuple[Dependency, ...]) -> bytes:
+    lines = []
+    for item in items:
+        if item.required:
+            lines.append(f"[{item.package}]\n")
+            if item.minimum:
+                lines.append(f"pkg_min_ver={item.minimum}\n")
+    return "".join(lines).encode()
+
+
+def version_key(value: str) -> tuple[tuple[int, ...], int]:
+    base, _, rev = value.partition("-")
+    parts = [int(v) for v in base.split(".")]
+    while len(parts) > 1 and parts[-1] == 0:
+        parts.pop()
+    return tuple(parts), int(rev or 0)
+
+
+def graph(packages: list[Package]) -> dict[str, set[str]]:
+    providers = {}
+    edges: dict[str, set[str]] = {pkg.name: set() for pkg in packages}
+    for pkg in packages:
+        for ch in pkg.channels.values():
+            if ch.id in providers:
+                raise ManifestError(f"duplicate package id: {ch.id}")
+            providers[ch.id] = (pkg, ch)
+    for pkg in packages:
+        for dep in pkg.dependencies:
+            if dep.external:
+                if dep.package in providers:
+                    raise ManifestError(f"{pkg.name}: internal provider marked external")
+                continue
+            if dep.package not in providers:
+                raise ManifestError(f"{pkg.name}: missing provider {dep.package}")
+            provider, ch = providers[dep.package]
+            if dep.minimum and version_key(ch.spk_version) < version_key(dep.minimum):
+                raise ManifestError(f"{pkg.name}: {dep.package} needs {dep.minimum} or later")
+            if dep.required and not set(pkg.arches) <= set(provider.arches):
+                raise ManifestError(f"{pkg.name}: missing architecture for {dep.package}")
+            edges[pkg.name].add(provider.name)
+
+    done: set[str] = set()
+
+    def visit(name: str, path: tuple[str, ...]) -> None:
+        if name in path:
+            raise ManifestError("dependency cycle: " + " -> ".join((*path, name)))
+        if name not in done:
+            for provider in sorted(edges[name]):
+                visit(provider, (*path, name))
+            done.add(name)
+
+    for name in edges:
+        visit(name, ())
+    return edges
+
+
+def describe(pkg: Package) -> dict:
+    from dataclasses import asdict
+
+    return {
+        "dependencies": [asdict(dep) for dep in pkg.dependencies],
+        "lifecycle": asdict(pkg.lifecycle) if pkg.lifecycle else None,
+    }
+
+
+def upgrade_plan(pkg: Package, channel: str, installed: str) -> dict:
+    if not _VERSION.fullmatch(installed) or "-" not in installed:
+        raise ManifestError("expected an installed DSM version including revision")
+    target = pkg.channels[channel]
+    if not pkg.lifecycle:
+        raise ManifestError(f"{pkg.name}: no declared upgrade policy")
+    policy = pkg.lifecycle
+    old, new = version_key(installed), version_key(target.spk_version)
+    if new < old:
+        raise ManifestError("downgrade is not an upgrade path")
+    if policy.upgrade == "same-major" and installed.split(".")[0] != target.version.split(".")[0]:
+        raise ManifestError("direct major change is not supported")
+    return {
+        "package": target.id,
+        "installed": installed,
+        "target": target.spk_version,
+        "action": "unchanged" if installed == target.spk_version else "preflight",
+        "check_cluster_separately": policy.upgrade == "cluster",
+        "require_upgrade_backup": policy.upgrade == "same-major"
+        and installed.rsplit("-", 1)[0] != target.version,
+        **describe(pkg),
+    }

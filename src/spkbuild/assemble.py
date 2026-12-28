@@ -32,6 +32,9 @@ from string import Template
 from .deb import DebError, Symlink, read_debs
 from .elf import ElfError, load_problems
 from .manifest import AptUpstream, Channel, Package
+from .policy import pkg_deps
+from .service import expand_script
+from .wizard import render_wizards
 
 # A file to put into package.tgz: path, content (inline, on disk or a link), mode.
 PayloadItem = tuple[str, bytes | Path | Symlink, int]
@@ -78,6 +81,8 @@ def template_values(pkg: Package, ch: Channel, arch: str) -> dict[str, str]:
         "UPSTREAM_VERSION": ch.version,
         "SPK_VERSION": ch.spk_version,
     }
+    if pkg.lifecycle and pkg.lifecycle.upgrade == "same-major":
+        values["UPGRADE_MAJOR"] = ch.version.split(".")[0]
     if isinstance(pkg.upstream, AptUpstream):
         values["APT_LIBRARY_PATH"] = ":".join(
             f"/var/packages/{ch.id}/target/{directory}"
@@ -108,6 +113,11 @@ def _read_template(path: Path, values: dict[str, str], src_root: Path) -> bytes:
         text = path.read_text(encoding="utf-8")
     except UnicodeDecodeError as exc:
         raise AssembleError(f"{origin}: templates must be UTF-8 text") from exc
+    if path == src_root / "scripts/start-stop-status":
+        try:
+            text = expand_script(path, text)
+        except ValueError as exc:
+            raise AssembleError(str(exc)) from exc
     return render(text, values, origin).encode("utf-8")
 
 
@@ -164,6 +174,9 @@ def render_templates(pkg: Package, ch: Channel, arch: str) -> dict[str, tuple[by
     values = template_values(pkg, ch, arch)
     rendered: dict[str, tuple[bytes, int]] = {}
 
+    if deps := pkg_deps(pkg.dependencies):
+        rendered["PKG_DEPS"] = (deps, 0o644)
+
     scripts_dir = src / "scripts"
     missing = [s for s in REQUIRED_SCRIPTS if not (scripts_dir / s).is_file()]
     if missing:
@@ -177,6 +190,20 @@ def render_templates(pkg: Package, ch: Channel, arch: str) -> dict[str, tuple[by
             raise AssembleError(f"{directory}: required directory is missing")
         for path in _files(directory):
             rel = path.relative_to(directory).as_posix()
+            if src_name == "wizard" and rel == "install.toml":
+                for filename, template in render_wizards(directory).items():
+                    if any(
+                        (directory / name).exists()
+                        for name in (filename, "install_uifile.sh", "install_uifile_krn.sh")
+                    ):
+                        raise AssembleError(f"{path}: duplicate wizard source for {filename}")
+                    generated = render(template, values, str(path)).encode()
+                    try:
+                        json.loads(generated)
+                    except json.JSONDecodeError as exc:
+                        raise AssembleError(f"{path}: invalid generated JSON: {exc}") from exc
+                    rendered[f"{spk_name}/{filename}"] = (generated, 0o644)
+                continue
             data = _read_template(path, values, src)
             if src_name == "conf" or (src_name == "wizard" and not rel.endswith((".sh", ".js"))):
                 try:

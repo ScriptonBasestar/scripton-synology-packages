@@ -7,9 +7,10 @@ import json
 import os
 import subprocess
 import sys
+from dataclasses import asdict
 from pathlib import Path
 
-from . import candidates
+from . import candidates, impact, policy, scenarios
 from .apt import lock_apt_package
 from .assemble import (
     AssembleError,
@@ -73,6 +74,7 @@ def _source_date_epoch(repo_root: Path) -> int:
 def _check(repo_root: Path) -> list[str]:
     problems: list[str] = []
     packages = discover_packages(repo_root)
+    impact.plan(packages, None)
     seen_ids: dict[str, str] = {}
     seen_ports: dict[int, str] = {}
     for pkg in packages:
@@ -101,6 +103,21 @@ def _check(repo_root: Path) -> list[str]:
     return problems
 
 
+def cmd_impact(args: argparse.Namespace) -> int:
+    root = _repo_root()
+    changes = impact.changed_paths(root, args.base) if args.base else None
+    print(json.dumps(impact.plan(discover_packages(root), changes, stack_only=args.stack_only)))
+    return 0
+
+
+def cmd_upgrade_plan(args: argparse.Namespace) -> int:
+    pkg = find_package(_repo_root(), args.package)
+    if args.channel not in pkg.channels:
+        raise ManifestError(f"{pkg.name}: select a valid channel")
+    print(json.dumps(policy.upgrade_plan(pkg, args.channel, args.installed), indent=2))
+    return 0
+
+
 def cmd_validate(args: argparse.Namespace) -> int:
     problems = _check(_repo_root())
     for problem in problems:
@@ -124,6 +141,8 @@ def cmd_list(args: argparse.Namespace) -> int:
                 "tag": ch.release_tag,
                 "displayname": ch.displayname,
                 "arches": list(pkg.arches),
+                "policy": policy.describe(pkg),
+                "scenarios": asdict(scenarios.load_scenarios(pkg)),
             }
             for pkg in packages
             for ch in pkg.channels.values()
@@ -186,6 +205,7 @@ def cmd_prefetch(args: argparse.Namespace) -> int:
 def cmd_build(args: argparse.Namespace) -> int:
     repo_root = _repo_root()
     pkg = find_package(repo_root, args.package)
+    policy.graph(discover_packages(repo_root))
     if args.channel and args.channel not in pkg.channels:
         raise ManifestError(f"{pkg.name}: unknown channel '{args.channel}' {sorted(pkg.channels)}")
     if args.arch and args.arch not in pkg.arches:
@@ -302,6 +322,14 @@ def _parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
 
     sub.add_parser("validate", help="validate manifests, templates and lock files (no network)")
+    changes = sub.add_parser("impact", help="plan package builds and integration coverage")
+    scope = changes.add_mutually_exclusive_group()
+    scope.add_argument("--base", help="full commit ID to compare with HEAD (default: full)")
+    scope.add_argument("--stack-only", action="store_true", help="only Linux integration fixtures")
+    upgrade = sub.add_parser("upgrade-plan", help="inspect same-channel DSM upgrade prerequisites")
+    upgrade.add_argument("package")
+    upgrade.add_argument("--channel", required=True)
+    upgrade.add_argument("--installed", required=True, help="installed SPK version with revision")
     list_p = sub.add_parser("list", help="list packages and channels")
     list_p.add_argument("--json", action="store_true", help="machine-readable output")
 
@@ -369,6 +397,8 @@ def main(argv: list[str] | None = None) -> int:
         "list": cmd_list,
         "candidates": cmd_candidates,
         "lock": cmd_lock,
+        "impact": cmd_impact,
+        "upgrade-plan": cmd_upgrade_plan,
         "build": cmd_build,
         "prefetch": cmd_prefetch,
         "update": cmd_update,

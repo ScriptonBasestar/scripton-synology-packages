@@ -11,9 +11,7 @@ import urllib.parse
 
 import instance_settings as policy
 
-SERVER = ("ROOT_URL", "DOMAIN", "SSH_DOMAIN", "HTTP_ADDR", "HTTP_PORT")
-SERVICE = ("DISABLE_REGISTRATION", "REQUIRE_SIGNIN_VIEW")
-EDITABLE = {"server": ("ROOT_URL", "SSH_DOMAIN", "HTTP_ADDR"), "service": SERVICE}
+from settings_fields import EDITABLE, SERVER, SERVICE
 
 
 class SettingsError(ValueError):

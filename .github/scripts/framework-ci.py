@@ -1,0 +1,69 @@
+"""Exercise package contracts on a Linux CI runner without installing any SPK."""
+
+import subprocess
+from dataclasses import replace
+from pathlib import Path
+
+from spkbuild import impact, policy
+from spkbuild.assemble import render_templates
+from spkbuild.manifest import ManifestError, discover_packages
+
+
+def require(ok, message):
+    if not ok:
+        raise AssertionError(message)
+
+
+def rejected(operation, reason):
+    try:
+        operation()
+    except ManifestError as error:
+        require(reason in str(error), str(error))
+    else:
+        raise AssertionError(f"accepted invalid contract: {reason}")
+
+
+def main():
+    packages = discover_packages(Path.cwd())
+    by_name = {pkg.name: pkg for pkg in packages}
+    forgejo = by_name["forgejo"]
+    postgres = by_name["postgresql"]
+    require(policy.pkg_deps(forgejo.dependencies) == b"[Git]\n", "optional service forced")
+    require(not policy.pkg_deps(by_name["miniflux"].dependencies), "manual DB blocked")
+    require(
+        policy.pkg_deps((policy.Dependency("runtime", "tool", True, False, "2.3-1"),))
+        == b"[runtime]\npkg_min_ver=2.3-1\n",
+        "minimum package version lost",
+    )
+    missing = policy.Dependency("missing", "service", True, False)
+    rejected(lambda: policy.graph([replace(postgres, dependencies=(missing,))]), "missing provider")
+    reverse = replace(missing, package=forgejo.channels["lts"].id)
+    cycle = [replace(p, dependencies=(reverse,)) if p is postgres else p for p in packages]
+    rejected(lambda: policy.graph(cycle), "dependency cycle")
+    require(not impact.plan(packages, ["docs/overview.md"])["packages"], "documentation scope")
+    require(
+        set(impact.plan(packages, ["src/spkbuild/manifest.py"])["packages"]) == set(by_name),
+        "builder scope",
+    )
+    pg_scope = impact.plan(packages, ["packages/postgresql/package.toml"])
+    require({"forgejo", "miniflux", "valkey"} <= set(pg_scope["packages"]), "lost dependants")
+    rejected(lambda: policy.upgrade_plan(forgejo, "lts", "1.0.0-1"), "major change")
+    target = forgejo.channels["lts"]
+    same = policy.upgrade_plan(forgejo, "lts", target.spk_version)
+    require(same["action"] == "unchanged", "same-version planning")
+    for package in packages:
+        for channel in package.channels.values():
+            files = render_templates(package, channel, package.arches[0])
+            script = files["scripts/start-stop-status"][0]
+            if (package.src_dir / "scripts/start-stop-status").read_text().find("# spkbuild:") >= 0:
+                require(b"# spkbuild:" not in script, "unexpanded lifecycle")
+                subprocess.run(
+                    ["shellcheck", "-s", "sh", "-x", "-P", ".", "-"],
+                    cwd=package.src_dir / "scripts",
+                    input=script,
+                    check=True,
+                )
+
+
+if __name__ == "__main__":
+    main()

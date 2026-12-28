@@ -180,3 +180,9 @@ track = "major"
 changelog = "이관 완료 시 상태 파일이 교체되는 동안에도 올바른 작업과 가능한 동작을 표시합니다."
 ports = { postgres = 5433 }
 vars = { PG_NEW_MAJOR = "19" }
+
+[lifecycle]
+upgrade = "cluster"
+data_schema = 1
+config_schema = 1
+backup = ["configuration", "data", "database", "roles"]
