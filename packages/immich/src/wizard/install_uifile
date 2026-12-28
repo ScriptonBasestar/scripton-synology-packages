@@ -1,0 +1,52 @@
+[
+  {
+    "step_title": "Immich storage",
+    "items": [
+      {
+        "type": "combobox",
+        "subitems": [
+          {
+            "key": "wizard_install_mode",
+            "desc": "Installation mode",
+            "defaultValue": "fresh",
+            "editable": false,
+            "store": [
+              [
+                "fresh",
+                "New installation"
+              ],
+              [
+                "reuse",
+                "Reuse existing data"
+              ]
+            ],
+            "validator": {
+              "allowBlank": false
+            }
+          }
+        ]
+      },
+      {
+        "type": "textfield",
+        "desc": "Choose an empty dedicated share for a new installation. To reuse existing data, select the original share.",
+        "subitems": [
+          {
+            "key": "wizard_share_name",
+            "desc": "Shared folder",
+            "defaultValue": "@PKG_ID@",
+            "validator": {
+              "allowBlank": false,
+              "regex": {
+                "expr": "/^[\\w _-]+$/",
+                "errorText": "Enter a top-level shared folder name."
+              }
+            }
+          }
+        ]
+      },
+      {
+        "desc": "This share is for photo and video storage and recovery settings. Limit access to the package account and trusted administrators."
+      }
+    ]
+  }
+]

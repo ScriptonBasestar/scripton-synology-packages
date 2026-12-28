@@ -12,6 +12,7 @@ from pathlib import Path, PurePosixPath
 from spkbuild import assemble, deb, elf, manifest
 
 PROGRAMS = {
+    "beszel": "bin/beszel",
     "ntfy": "usr/bin/ntfy",
     "gatus": "usr/bin/gatus",
     "victoriametrics": "usr/bin/victoria-metrics",
@@ -21,6 +22,7 @@ PROGRAMS = {
     "miniflux": "usr/bin/miniflux",
 }
 PASSWORDS = {
+    "beszel": {"admin_password": (12, 72)},
     "ntfy": {"admin_password": (12, 72)},
     "grafana": {"admin_password": (12, 64)},
     "victoriametrics": {"metrics_password": (12, 72)},
@@ -28,6 +30,7 @@ PASSWORDS = {
     "miniflux": {"admin_password": (12, 72), "db_password": (None, None)},
 }
 FIELDS = {
+    "beszel": {"admin_email"},
     "ntfy": {"admin_username"},
     "zot": {"registry_username"},
     "miniflux": {"admin_username", "db_mode", "pg_instance", "db_name", "db_port"},
@@ -97,6 +100,12 @@ def check_wizards(name, channel, files):
             and (validator.get("minLength"), validator.get("maxLength")) == limits,
             f"invalid credential field {key}",
         )
+    if name == "beszel":
+        email = fields["admin_email"]
+        require(
+            email[:2] == ("textfield", None) and email[4]["allowBlank"] is True,
+            "invalid Beszel administrator email field",
+        )
     if name == "miniflux":
         require(
             fields["pg_instance"][1] == "primary"
@@ -136,6 +145,17 @@ def check_config(name, channel, files, payload, arch):
             and values["require-login"] is True
             and values["enable-signup"] is False,
             "invalid ntfy authentication, storage or listener",
+        )
+    elif name == "beszel":
+        service = files["scripts/start-stop-status"].decode()
+        require(
+            payload["lib/bootstrap.py"].size > 0
+            and "check_state install" in files["scripts/postinst"].decode()
+            and "check_state reuse" in service
+            and re.findall(r'--http\s+"([^"]+)"', service) == [f"127.0.0.1:{port}"]
+            and f"http://127.0.0.1:{port}/api/beszel/first-run" in service
+            and '{"firstRun":false}' in service,
+            "invalid Beszel setup, listener or registration guard",
         )
     elif name == "gatus":
         # The initial config is embedded in the installer, not a separate payload file.
@@ -223,6 +243,31 @@ def verify_templates(archive, entries, templates):
     return files
 
 
+def check_apt_payload(upstream, tar, payload, inner, files):
+    patterns = upstream.payload
+    if upstream.license_from_package:
+        notice = f"usr/share/doc/{upstream.license_from_package}/copyright"
+        patterns = (*patterns, notice)
+        require(
+            payload[notice].isfile()
+            and tar.extractfile(payload[notice]).read() == files["LICENSE"],
+            "missing or inconsistent packaged license",
+        )
+    for name in payload.keys() - inner.keys():
+        relative = PurePosixPath(name)
+        require(
+            any(relative.full_match(pattern) for pattern in patterns)
+            and not any(relative.full_match(pattern) for pattern in upstream.exclude_payload),
+            f"unexpected upstream file {name}",
+        )
+    for pattern in upstream.payload:
+        require(
+            any(PurePosixPath(name).full_match(pattern) for name in payload)
+            or pattern.startswith(("lib/", "usr/lib/")),
+            f"missing upstream selection {pattern}",
+        )
+
+
 def check_spk(path, package, channel, arch):
     require(path.is_file() and not path.is_symlink(), "missing or linked SPK")
     rendered = assemble.render_templates(package, channel, arch)
@@ -263,29 +308,14 @@ def check_spk(path, package, channel, arch):
             for name in links:
                 require(deb.resolve(links, targets, name), f"invalid symlink {name}")
             upstream = package.upstream
-            patterns = upstream.payload
-            if upstream.license_from_package:
-                notice = f"usr/share/doc/{upstream.license_from_package}/copyright"
-                patterns = (*patterns, notice)
+            if isinstance(upstream, manifest.AptUpstream):
+                check_apt_payload(upstream, tar, payload, inner, files)
+            else:
                 require(
-                    payload[notice].isfile()
-                    and tar.extractfile(payload[notice]).read() == files["LICENSE"],
-                    "missing or inconsistent packaged license",
-                )
-            for name in payload.keys() - inner.keys():
-                relative = PurePosixPath(name)
-                require(
-                    any(relative.full_match(pattern) for pattern in patterns)
-                    and not any(
-                        relative.full_match(pattern) for pattern in upstream.exclude_payload
-                    ),
-                    f"unexpected upstream file {name}",
-                )
-            for pattern in upstream.payload:
-                require(
-                    any(PurePosixPath(name).full_match(pattern) for name in payload)
-                    or pattern.startswith(("lib/", "usr/lib/")),
-                    f"missing upstream selection {pattern}",
+                    upstream.install_as == PROGRAMS[package.name]
+                    and payload.keys() - inner.keys() == {upstream.install_as}
+                    and not binary.needed,
+                    "expected one static release executable",
                 )
             size = sum(m.size for m in payload.values())
         expected = assemble.info_file(
