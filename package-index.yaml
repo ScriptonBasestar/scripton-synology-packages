@@ -96,10 +96,14 @@ packages:
   # 개인용 클라우드
   - name: Memos
     status: planned
+    path: packages/memos
+    blocker: 두 아키텍처에서 검증 가능한 GPG 서명 배포물 미확보
     category: personal-cloud
     purpose: 메모 관리
   - name: Readeck
     status: planned
+    path: packages/readeck
+    blocker: 두 아키텍처에서 검증 가능한 GPG 서명 배포물 미확보
     category: personal-cloud
     purpose: 웹 문서 저장 및 나중에 읽기
   - name: Karakeep
