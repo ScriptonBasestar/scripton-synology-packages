@@ -1,6 +1,8 @@
 name: CI
 
 on:
+  push:
+    branches: [develop]
   pull_request:
   workflow_dispatch:
 
@@ -8,7 +10,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -24,6 +26,16 @@ jobs:
       - run: make lint
       - run: make validate
       - run: make public-check
+  full:
+    needs: check
+    if: github.event_name != 'push'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      - run: make sync
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: build/cache
@@ -36,13 +48,14 @@ jobs:
           pkgs=$(uv run --frozen spkbuild list --json | jq -r '[.[].package] | unique | .[]')
           test -n "$pkgs"
           while IFS= read -r pkg; do
-            if [[ $pkg == postgresql ]]; then
-              # pg-integration builds the x86_64 artifact in an empty directory.
+            if [[ $pkg == postgresql || $pkg == forgejo || $pkg == valkey ]]; then
+              # stack-integration builds the x86_64 artifact in an empty directory.
               uv run --frozen spkbuild build "$pkg" --arch aarch64
             else
               uv run --frozen spkbuild build "$pkg"
             fi
           done <<<"$pkgs"
-      - name: Exercise packaged PostgreSQL runtimes on Linux
-        timeout-minutes: 30
-        run: make pg-integration
+      - run: make package-check
+      - name: Exercise PostgreSQL and the Forgejo stack on Linux
+        timeout-minutes: 45
+        run: make stack-integration

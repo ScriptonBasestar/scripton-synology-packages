@@ -24,10 +24,12 @@ list: ## List packages, channels and ports
 	$(SPKBUILD) list
 
 validate: ## Validate manifests, templates and lock files (offline)
+	$(UV) run --frozen python .github/scripts/check-catalog.py
 	$(SPKBUILD) validate
 
 lint: ## ruff + shellcheck + CI script exec bits
 	$(UV) run --frozen ruff check src
+	$(UV) run --frozen ruff check --target-version py312 .github/scripts/*.py
 	$(UV) run --frozen ruff format --check src
 	$(UV) run --frozen python -c 'import ast, pathlib, sys; [ast.parse(pathlib.Path(p).read_text(), filename=p, feature_version=(3, 8)) for p in sys.argv[1:]]' $(wildcard packages/*/src/payload/app/manager.cgi packages/*/src/payload/lib/*.py)
 	shellcheck -s sh -x $(SCRIPTS) $(wildcard packages/*/src/wizard/*.sh)
@@ -74,3 +76,10 @@ public-history: ## Inspect all locally reachable refs in a full clone
 pg-integration: ## Build and exercise a fresh PostgreSQL SPK on a Linux x86_64 runner
 	$(UV) run --frozen ruff check --target-version py312 .github/scripts/pg-runtime-ci.py
 	UV="$(UV)" bash .github/scripts/pg-runtime-ci.sh
+
+.PHONY: stack-integration package-check
+stack-integration: ## Exercise PostgreSQL, Forgejo and Valkey in isolated Linux containers
+	UV="$(UV)" bash .github/scripts/pg-runtime-ci.sh --stack
+
+package-check: ## Inspect application SPKs for both architectures
+	$(UV) run --frozen python .github/scripts/package-ci.py dist

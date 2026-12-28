@@ -57,11 +57,7 @@ database_url() {
         "$db_port" "$db_name" "$db_name" "$db_password"
 }
 
-require_state() {
-    if [ ! -f "$data/.initialized" ] || [ ! -f "$dsn" ] || [ ! -s "$dsn" ] || [ -e "$bootstrap" ]; then
-        fail "incomplete Miniflux setup. Check the original share and database backup."
-        return 1
-    fi
+read_database() {
     saved=$(cat "$dsn") || { fail "cannot read the database configuration"; return 1; }
     # Read only the expected fields and reject any additional connection options.
     db_port=${saved#* port=}
@@ -76,6 +72,14 @@ require_state() {
         return 1
     fi
     unset saved
+}
+
+require_state() {
+    if [ ! -f "$data/.initialized" ] || [ ! -f "$dsn" ] || [ ! -s "$dsn" ] || [ -e "$bootstrap" ]; then
+        fail "incomplete Miniflux setup. Check the original share and database backup."
+        return 1
+    fi
+    read_database || return 1
     # Reinstall and upgrade must never initialize an empty or unrelated database.
     ready=$(query <<'SQL'
 SELECT CASE WHEN current_user = current_database()

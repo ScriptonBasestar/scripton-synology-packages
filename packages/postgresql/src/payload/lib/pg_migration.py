@@ -211,6 +211,18 @@ def pg_status(version, data):
 
 def stop(version, data):
     if pg_status(version, data):
+        # pg_ctl status alone can match a reused PID after an unclean reboot.
+        pid_file = data / "postmaster.pid"
+        if pid_file.is_symlink():
+            raise MigrationError("서버 PID 파일을 확인하세요.")
+        lines = pid_file.read_text(encoding="ascii").splitlines()
+        if len(lines) < 2 or not re.fullmatch("[1-9][0-9]*", lines[0]):
+            raise MigrationError("서버 PID 파일을 확인하세요.")
+        process = Path("/proc") / lines[0]
+        if (Path(lines[1]).resolve() != data.resolve()
+                or not os.path.samefile(process / "cwd", data)
+                or not os.path.samefile(process / "exe", runtime(version) / "postgres")):
+            raise MigrationError("실행 중인 서버의 데이터 경로 또는 런타임이 일치하지 않습니다.")
         command(
             version, "pg_ctl", ["stop", "-D", data, "-m", "fast", "-w", "-t", "90"], timeout=110
         )
@@ -480,6 +492,65 @@ def database_inventory(version, sock, port, secret, source_runtime):
     return result
 
 
+def checked_grants(work, version, socket, port, secret, original=None):
+    """Check exact source identities, or rebind only verified claims on the new cluster."""
+    import pg_issuer as issuer
+
+    try:
+        grants = issuer.issued_grants(work)
+        folder = work / "manager" / "issuance"
+        for package, name in issuer.CONSUMERS.items():
+            if name not in grants and os.path.lexists(folder / (package + ".json")):
+                raise MigrationError("완료되지 않은 앱 DB 발급 작업을 먼저 확인하세요.")
+        if original is not None and grants != original:
+            raise MigrationError("이관 중 앱 DB 발급 기록이 변경되었습니다.")
+        updated = {}
+        for name, record in grants.items():
+            lookup = issuer.grant_lookup(name, record["claim"]["request"])
+            current = query(version, socket, port, secret, lookup)
+            if (current["valid"] is not True
+                    or not all(issuer.valid_oid(current[key]) for key in ("role", "db"))
+                    or (original is None and current != record["complete"])):
+                raise MigrationError("앱 DB와 소유 역할의 발급 정보를 확인하세요.")
+            updated[name] = dict(record, complete=current)
+        return updated
+    except (OSError, ValueError, TypeError, KeyError, issuer.Refused) as error:
+        raise MigrationError("앱 DB 발급 기록을 확인하세요.") from error
+
+
+def reconcile_grants(work, job, state, *, target, write=False):
+    """Replay an interrupted batch only if every receipt matches one journal endpoint."""
+    import pg_issuer as issuer
+
+    try:
+        current = issuer.issued_grants(work)
+        journal = job / "issuance.json"
+        if "issuance_sha256" not in state:
+            # Older jobs cannot establish the binding of a newly created cluster.
+            if current:
+                raise MigrationError("발급 기록이 있는 이전 작업은 원본 복구 후 다시 이관하세요.")
+            return
+        if pg_preflight.checksum(journal) != state["issuance_sha256"]:
+            raise MigrationError("앱 DB 발급 기록의 이관 검증에 실패했습니다.")
+        records = json.loads(journal.read_text(encoding="utf-8"))
+        before, after = records["source"], records["target"]
+        if current.keys() != before.keys() or current.keys() != after.keys():
+            raise MigrationError("이관 중 앱 DB 발급 대상이 변경되었습니다.")
+        desired = after if target else before
+        for name, record in current.items():
+            if (record not in (before[name], after[name])
+                    or before[name]["claim"] != after[name]["claim"]
+                    or (not write and record != desired[name])):
+                raise MigrationError("이관 중 앱 DB 발급 기록이 변경되었습니다.")
+        if write:
+            for name, record in current.items():
+                if record != desired[name]:
+                    package = record["claim"]["consumer"]
+                    atomic_json(work / "manager" / "issuance" / (package + ".json"), desired[name])
+    except (OSError, ValueError, TypeError, KeyError, issuer.Refused) as error:
+        raise MigrationError("앱 DB 발급 기록을 복구할 수 없습니다.") from error
+
+
 def worker(request, share, work, directory, state):
     global _JOB_LOCK
     source = data_path(work, state["source_version"])
@@ -565,6 +636,7 @@ def worker(request, share, work, directory, state):
                 problems = pg_preflight.blockers(live)
                 if problems:
                     raise MigrationError("이관 제한 항목을 먼저 확인하세요. " + " · ".join(problems))
+                checked_grants(work, target_runtime, "127.0.0.1", port, secret)
             stage("stopping-source")
             stop(source_runtime, source)
             source_controlled = True
@@ -594,6 +666,7 @@ FROM pg_database WHERE datname='template0';
 """,
             )
             options = init_options(source_runtime, source, info, target_runtime)
+            grants = checked_grants(work, target_runtime, source_sock, port, secret)
             expected_inventory = database_inventory(target_runtime, source_sock, port, secret, source_runtime)
             for installed in expected_inventory["extensions"].values():
                 for name, version in installed:
@@ -718,6 +791,12 @@ FROM pg_database WHERE datname='template0';
             if restored_inventory != expected_inventory:
                 raise MigrationError("복원된 DB·역할·확장·객체 또는 권한이 원본과 다릅니다.")
             state["verified_catalog"] = pg_preflight.fingerprint(restored_inventory)
+            updated = checked_grants(
+                work, target_runtime, target_sock, port, secret, original=grants
+            )
+            journal = job / "issuance.json"
+            atomic_json(journal, {"source": grants, "target": updated})
+            state["issuance_sha256"] = pg_preflight.checksum(journal)
             stop(target_runtime, target)
             state["state"] = "ready"
             state["message"] = (
@@ -769,6 +848,10 @@ def active_job(directory, identifier=None):
         state = json.load(stream)
     if state.get("id") != active:
         raise MigrationError("작업 상태가 올바르지 않습니다.")
+    old, new = state["source_version"], state["target_version"]
+    if (not VERSIONS.fullmatch(old) or not VERSIONS.fullmatch(new)
+            or int(old.split(".")[0]) >= int(new.split(".")[0])):
+        raise MigrationError("이관 원본과 대상 버전을 확인하세요.")
     return job, state
 
 
@@ -807,11 +890,7 @@ def stop_migration(work):
             continue
         if marker.read_text(encoding="ascii").strip() != version.split(".")[0]:
             raise MigrationError("이관 데이터 버전이 일치하지 않습니다.")
-        if pg_status(version, path):
-            lines = pid.read_text().splitlines()
-            if len(lines) < 2 or Path(lines[1]).resolve() != path.resolve():
-                raise MigrationError("실행 중인 서버 경로가 일치하지 않습니다.")
-            stop(version, path)
+        stop(version, path)
 
 
 def restore_original(work, job, state):
@@ -835,39 +914,52 @@ def restore_original(work, job, state):
     published = data_path(work, new_version)
     saved = job / "source-data"
     target = job / "target-data"
-    if target.is_dir():
-        if (target / "PG_VERSION").is_file():
-            if pg_status(new_version, target):
-                stop(new_version, target)
-        elif (target / "postmaster.pid").exists():
-            raise MigrationError("대상 서버의 상태를 확인할 수 없습니다.")
-    if saved.exists():
-        if saved.is_symlink() or not (saved / "PG_VERSION").is_file():
-            raise MigrationError("보관된 원본 데이터가 올바르지 않습니다.")
-        if published.exists():
-            failed = job / "failed-target-data"
-            if failed.exists():
-                raise MigrationError("대상 데이터 보관 경로가 이미 있습니다.")
-            if pg_status(new_version, published):
-                raise MigrationError("대상 서버가 실행 중입니다. 자동 복원을 중단했습니다.")
-            os.rename(str(published), str(failed))
-            sync_directory(published.parent)
-            sync_directory(job)
-        if source.exists():
-            raise MigrationError("원본 경로가 이미 존재합니다.")
-        os.rename(str(saved), str(source))
-        sync_directory(source.parent)
-        sync_directory(job)
-    if source.is_symlink() or not (source / "PG_VERSION").is_file():
-        raise MigrationError("원본 데이터 디렉터리를 찾을 수 없습니다.")
-    if (source / "PG_VERSION").read_text(encoding="ascii").strip() != old_version.split(".")[0]:
-        raise MigrationError("원본 데이터 버전이 일치하지 않습니다.")
+    failed = job / "failed-target-data"
+    if saved.is_symlink() or target.is_symlink() or failed.is_symlink():
+        raise MigrationError("이관 데이터 링크를 확인하세요.")
+    if source.exists() == saved.exists():
+        raise MigrationError("이관 원본 위치를 확인할 수 없습니다.")
+    original_data = saved if saved.exists() else source
+    marker = original_data / "PG_VERSION"
+    if (original_data.is_symlink() or marker.is_symlink() or not marker.is_file()
+            or marker.read_text(encoding="ascii").strip() != old_version.split(".")[0]):
+        raise MigrationError("복구할 원본 데이터와 버전을 확인하세요.")
+    if published.exists() and (not saved.exists() or os.path.lexists(target)
+                               or os.path.lexists(failed)):
+        raise MigrationError("이관 대상과 보관 경로가 충돌합니다.")
     original = state.get("original_runtime")
     parts = original.split() if isinstance(original, str) else []
     if (len(parts) != 2 or parts[0] not in ("pin", "major")
             or not VERSIONS.fullmatch(parts[1])
             or parts[1].split(".")[0] != old_version.split(".")[0]):
         raise MigrationError("기존 런타임 설정을 복원할 수 없습니다.")
+    runtime_file = work / ".runtime"
+    if runtime_file.is_symlink() or runtime_file.read_text(encoding="ascii").split() not in (
+            parts, [state["target_policy"], new_version]):
+        raise MigrationError("이관 중 런타임 설정이 변경되었습니다.")
+    if target.is_dir():
+        if (target / "PG_VERSION").is_file():
+            if pg_status(new_version, target):
+                stop(new_version, target)
+        elif (target / "postmaster.pid").exists():
+            raise MigrationError("대상 서버의 상태를 확인할 수 없습니다.")
+    if published.exists():
+        marker = published / "PG_VERSION"
+        if (marker.is_symlink() or not marker.is_file()
+                or marker.read_text(encoding="ascii").strip() != new_version.split(".")[0]):
+            raise MigrationError("대상 데이터 버전이 일치하지 않습니다.")
+        if pg_status(new_version, published):
+            raise MigrationError("대상 서버가 실행 중입니다. 자동 복원을 중단했습니다.")
+    if state.get("phase") == "grant-switch":
+        reconcile_grants(work, job, state, target=False, write=True)
+    if saved.exists():
+        if published.exists():
+            os.rename(str(published), str(failed))
+            sync_directory(published.parent)
+            sync_directory(job)
+        os.rename(str(saved), str(source))
+        sync_directory(source.parent)
+        sync_directory(job)
     publish_runtime(work, parts[1], parts[0])
     if pg_status(old_version, source):
         stop(old_version, source)
@@ -880,6 +972,15 @@ def recover(share, work, identifier):
     lock = lock_package(share)
     try:
         job, state = active_job(directory, identifier)
+        if state.get("phase") in ("target-starting", "completed"):
+            raise MigrationError("대상 서버가 시작됐을 수 있어 원본 복구를 중단했습니다.")
+        if state.get("phase") == "recovered":
+            state["state"] = "recovered"
+            atomic_json(job / "status.json", state)
+            os.replace(str(directory / "active"), str(directory / "last"))
+            sync_directory(directory)
+            return {"job": state}
+        state["recovery_requested"] = True
         state["worker_pid"] = os.getpid()
         atomic_json(job / "status.json", state)
         restore_original(work, job, state)
@@ -917,6 +1018,8 @@ def finalize_cutover(work, job, directory, state, secret):
     expected = state["target_policy"] + " " + version
     if runtime_file.is_symlink() or runtime_file.read_text(encoding="ascii").strip() != expected:
         raise MigrationError("대상 런타임 설정이 일치하지 않습니다.")
+    if "issuance_sha256" in state:
+        reconcile_grants(work, job, state, target=True)
     actual_port = command(version, "postgres", ["-D", source, "-C", "port"], timeout=30)
     if actual_port.decode("ascii").strip() != str(state["port"]):
         raise MigrationError("대상 서버 포트가 일치하지 않습니다.")
@@ -994,6 +1097,9 @@ def cutover(request, share, work):
             return {"job": state}
         if state.get("phase") != "ready":
             raise MigrationError("검증이 완료된 작업만 전환할 수 있습니다.")
+        if state.get("recovery_requested"):
+            raise MigrationError("원본 복구를 요청한 작업은 전환할 수 없습니다.")
+        reconcile_grants(work, job, state, target=False)
         if "backup_sha256" in state:
             pg_preflight.verify_backup(sys.modules[__name__], job, state)
         if (not source.is_dir() or not target.is_dir() or saved.exists()
@@ -1049,6 +1155,10 @@ def cutover(request, share, work):
         state["phase"] = "runtime-switch"
         atomic_json(job / "status.json", state)
         publish_runtime(work, new, state["target_policy"])
+        if "issuance_sha256" in state:
+            state["phase"] = "grant-switch"
+            atomic_json(job / "status.json", state)
+            reconcile_grants(work, job, state, target=True, write=True)
         if state.get("was_running"):
             state["phase"] = "target-starting"
             atomic_json(job / "status.json", state)
@@ -1164,7 +1274,7 @@ def start(request, share, work):
     payload.update(share=str(share), work_dir=str(work), job_id=identifier)
     try:
         child = subprocess.Popen(
-            [sys.executable, "-I", str(Path(__file__).resolve()), "worker"],
+            [sys.executable, "-I", str(Path(__file__).resolve()), "worker", identifier],
             stdin=subprocess.PIPE,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
@@ -1172,6 +1282,7 @@ def start(request, share, work):
             close_fds=True,
         )
         state["worker_pid"] = child.pid
+        state["worker_boot"] = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
         atomic_json(job / "status.json", state)
         child.stdin.write(json.dumps(payload).encode("utf-8"))
         child.stdin.close()
@@ -1189,8 +1300,13 @@ def worker_alive(state):
     if not isinstance(pid, int) or pid <= 0:
         return False
     try:
+        boot = state.get("worker_boot")
+        if boot and boot != Path("/proc/sys/kernel/random/boot_id").read_text().strip():
+            return False
         with open("/proc/" + str(pid) + "/cmdline", "rb") as stream:
             cmdline = stream.read(16384).split(b"\0")
+        if boot and state["id"].encode("ascii") not in cmdline:
+            return False
         return any(part.endswith(b"/pg_migration.py") for part in cmdline)
     except OSError:
         return False
@@ -1203,6 +1319,8 @@ def allowed_actions(state):
     phase = state.get("phase")
     if phase in ("target-starting", "completed"):
         return ["cutover"]
+    if state.get("recovery_requested"):
+        return ["recover"]
     if phase == "ready":
         return ["cutover", "recover"]
     return ["recover"]
@@ -1257,7 +1375,7 @@ def launch_operation(request, share, work):
         payload["share"] = str(share)
         try:
             child = subprocess.Popen(
-                [sys.executable, "-I", str(Path(__file__).resolve()), mode],
+                [sys.executable, "-I", str(Path(__file__).resolve()), mode, identifier],
                 stdin=subprocess.PIPE,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
@@ -1265,6 +1383,9 @@ def launch_operation(request, share, work):
                 close_fds=True,
             )
             state["state"] = action + "-running"
+            state["worker_boot"] = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+            if action == "recover":
+                state["recovery_requested"] = True
             state["worker_pid"] = child.pid
             atomic_json(job / "status.json", state)
             child.stdin.write(json.dumps(payload).encode("utf-8"))
@@ -1273,7 +1394,9 @@ def launch_operation(request, share, work):
             lock = None
             child.stdin.close()
         except (OSError, BrokenPipeError) as error:
-            state["state"] = "ready" if action == "cutover" else "failed"
+            state["state"] = (
+                "ready" if action == "cutover" and state.get("phase") == "ready" else "failed"
+            )
             state["message"] = "작업을 시작하지 못했습니다."
             atomic_json(job / "status.json", state)
             raise MigrationError("작업을 시작하지 못했습니다.") from error
@@ -1306,7 +1429,9 @@ if __name__ == "__main__":
             stop_migration(Path(sys.argv[2]))
             raise SystemExit(0)
         payload = json.load(sys.stdin)
-        if len(sys.argv) == 2 and sys.argv[1] == "worker":
+        if len(sys.argv) == 3 and sys.argv[2] != payload.get("job_id"):
+            raise MigrationError("작업 식별자가 일치하지 않습니다.")
+        if len(sys.argv) == 3 and sys.argv[1] == "worker":
             share, work = resolve_work(payload)
             directory = migration_root(work)
             identifier = payload.get("job_id", "")
@@ -1315,7 +1440,7 @@ if __name__ == "__main__":
             with (directory / identifier / "status.json").open(encoding="utf-8") as stream:
                 state = json.load(stream)
             worker(payload, share, work, directory, state)
-        elif len(sys.argv) == 2 and sys.argv[1] == "cutover-worker":
+        elif len(sys.argv) == 3 and sys.argv[1] == "cutover-worker":
             share, work = resolve_work(payload)
             try:
                 cutover(payload, share, work)
@@ -1325,7 +1450,7 @@ if __name__ == "__main__":
                 state["state"] = "ready" if state.get("phase") == "ready" else "failed"
                 state["message"] = str(error)
                 atomic_json(job / "status.json", state)
-        elif len(sys.argv) == 2 and sys.argv[1] == "recover-worker":
+        elif len(sys.argv) == 3 and sys.argv[1] == "recover-worker":
             share, work = resolve_work(payload)
             try:
                 recover(share, work, payload.get("job_id"))

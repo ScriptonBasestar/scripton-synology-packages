@@ -6,8 +6,11 @@
   and the [upstream version](https://github.com/miniflux/v2/releases/tag/2.3.5) separately.
 - Inspect `src/scripts/common` and `postinst` for local PostgreSQL access. Require
   a dedicated empty database owned by its matching role before a fresh install.
-  The Scripton PostgreSQL wrapper supplies psql. Do not provision a role, change
-  privileges, or remove objects. Consult the [PostgreSQL guide](../postgresql/AGENTS.md)
+  The Scripton PostgreSQL wrapper supplies psql. Manual setup uses an existing
+  dedicated database. Automatic setup requests only the miniflux database and
+  role from PostgreSQL's package issuer through `src/payload/lib/pg_request.py`.
+  Keep provisioning limited to fresh installations. Preserve the original share
+  on failure and never take over existing objects. Consult the [PostgreSQL guide](../postgresql/AGENTS.md)
   when changing its interface.
 - Miniflux's [CLI](https://github.com/miniflux/v2/blob/2.3.5/internal/cli/cli.go)
   runs migrations separately and creates an administrator from file credentials

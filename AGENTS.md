@@ -9,7 +9,8 @@ Human docs are Korean (`README.md`, `docs/`); agent-facing text is English.
 - From any working directory, read the target `packages/<name>/AGENTS.md` before
   package work. Paths here are repository-relative. Use the local README for operator
   topics. For a new package, add both files and its index entry with the first manifest.
-- Use `package-index.yaml` to locate unfamiliar products. Only a local `package.toml`
+- Use `package-index.yaml` to locate unfamiliar products.
+  Keep the catalog in the JSON subset of YAML 1.2 for standard-library validation. Only a local `package.toml`
   identifies a build target. Read IDs, versions, ports and required DSM dependencies
   there. Optional integrations in the index describe implemented work across branches.
 - For integration work, check local support first and read only the relevant peer guide

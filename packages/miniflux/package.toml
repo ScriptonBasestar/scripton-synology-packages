@@ -45,8 +45,8 @@ packages = ["miniflux"]
 id = "scripton-miniflux"
 displayname = "Miniflux"
 version = "2.3.5"
-revision = 1
+revision = 2
 track = "latest"
-changelog = "Read feeds on the NAS using a dedicated PostgreSQL database and an administrator created during installation."
+changelog = "Optionally request a dedicated PostgreSQL database and role during installation."
 ports = { http = 8660 }
 vars = {}

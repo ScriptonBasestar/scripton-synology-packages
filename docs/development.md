@@ -42,3 +42,9 @@ make lock PKG=postgresql REFRESH=1      # apt 방식: 동봉 패키지를 최신
 CI와 별도 Linux x86_64 실행기는 저장소 루트에서 `make pg-integration`을 사용한다. 일반 사용자 계정과 로컬 rootless Podman, Bash, uv, sha256sum이 필요하다. 빌드와 고정 이미지 준비에는 네트워크가 필요하다. 같은 체크아웃에서 동일 아키텍처 빌드를 동시에 실행하지 않는다.
 
 매 실행마다 빈 디렉터리에 잠금 파일 기준으로 x86_64 SPK를 빌드하고 SHA-256을 출력한다. 기존 dist 파일은 사용하지 않는다. 컨테이너에는 빌드 결과와 검사 코드, 임시 사용자 정보 및 Python 실행 경로만 읽기 전용으로 연결한다. 외부 네트워크를 차단하고 임시 데이터로 이관과 복원 후 SQL 결과를 확인한다. 실패하면 최초 오류를 확인한다. 이 검증으로 DSM 패키지 센터 설치나 ARM 장비 호환성을 판정할 수 없다.
+
+### 통합 검사 범위
+
+develop push에는 lint, validate, public-check를 실행한다. PR과 수동 CI에서는 빌드를 추가하고 `make package-check`로 ntfy, Gatus, Grafana, VictoriaMetrics, Zot, Kopia, Miniflux의 두 아키텍처 SPK와 설치 마법사를 대조한다. 이 검사는 설치 후 서비스 기동을 확인하지 않는다.
+
+`make stack-integration`은 위 PostgreSQL 검사와 별도 컨테이너의 Forgejo LTS·Stable, PostgreSQL, Valkey 연동을 실행한다. Linux x86_64 전용이며 DSM 패키지 센터 설치, 앱별 사용자 권한, 재부팅과 실제 장비 복구는 별도로 확인한다.

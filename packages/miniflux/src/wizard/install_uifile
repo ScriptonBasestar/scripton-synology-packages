@@ -53,7 +53,49 @@
     "step_title": "Dedicated PostgreSQL database",
     "items": [
       {
-        "desc": "For a new installation, prepare an empty local database and a non-privileged owner of the same name. Reuse keeps the original settings."
+        "desc": "Automatic setup requires a running PostgreSQL 16+ instance in Scripton PostgreSQL 0.1.0-11 or later. Keep miniflux as the name and leave the database password blank. The port is detected automatically. Manual setup uses a dedicated empty database. Reuse keeps existing settings."
+      },
+      {
+        "type": "combobox",
+        "subitems": [
+          {
+            "key": "wizard_db_mode",
+            "desc": "Database setup",
+            "defaultValue": "manual",
+            "editable": false,
+            "store": [
+              [
+                "manual",
+                "Use a prepared database"
+              ],
+              [
+                "auto",
+                "Request a database automatically"
+              ]
+            ],
+            "validator": {
+              "allowBlank": false
+            }
+          }
+        ]
+      },
+      {
+        "type": "textfield",
+        "subitems": [
+          {
+            "key": "wizard_pg_instance",
+            "desc": "Automatic · PostgreSQL instance name",
+            "defaultValue": "primary",
+            "validator": {
+              "allowBlank": true,
+              "maxLength": 40,
+              "regex": {
+                "expr": "/^[a-z0-9]+(?:-[a-z0-9]+)*$/",
+                "errorText": "Check the instance name."
+              }
+            }
+          }
+        ]
       },
       {
         "type": "textfield",
@@ -77,7 +119,7 @@
         "subitems": [
           {
             "key": "wizard_db_port",
-            "desc": "PostgreSQL port on 127.0.0.1",
+            "desc": "Manual · PostgreSQL port on 127.0.0.1",
             "validator": {
               "allowBlank": true,
               "regex": {
@@ -94,7 +136,7 @@
         "subitems": [
           {
             "key": "wizard_db_password",
-            "desc": "Database password",
+            "desc": "Manual · Database password",
             "validator": {
               "allowBlank": true
             }

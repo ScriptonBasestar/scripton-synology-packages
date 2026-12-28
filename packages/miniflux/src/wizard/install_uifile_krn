@@ -53,7 +53,49 @@
     "step_title": "전용 PostgreSQL 데이터베이스",
     "items": [
       {
-        "desc": "새 설치 전에 빈 로컬 DB와 같은 이름의 전용 소유자 계정을 준비하세요. 기존 데이터를 사용하면 원래 설정을 유지합니다."
+        "desc": "자동 발급은 Scripton PostgreSQL 0.1.0-11 이상에서 실행 중인 PostgreSQL 16 이상을 선택합니다. DB 이름은 miniflux로 두고 비밀번호를 비워 두세요. 포트는 자동으로 가져옵니다. 직접 연결에는 빈 전용 DB가 필요합니다. 재설치는 기존 설정을 유지합니다."
+      },
+      {
+        "type": "combobox",
+        "subitems": [
+          {
+            "key": "wizard_db_mode",
+            "desc": "DB 연결 방식",
+            "defaultValue": "manual",
+            "editable": false,
+            "store": [
+              [
+                "manual",
+                "기존 전용 DB 직접 연결"
+              ],
+              [
+                "auto",
+                "PostgreSQL에서 자동 발급"
+              ]
+            ],
+            "validator": {
+              "allowBlank": false
+            }
+          }
+        ]
+      },
+      {
+        "type": "textfield",
+        "subitems": [
+          {
+            "key": "wizard_pg_instance",
+            "desc": "자동 발급 · PostgreSQL 인스턴스 이름",
+            "defaultValue": "primary",
+            "validator": {
+              "allowBlank": true,
+              "maxLength": 40,
+              "regex": {
+                "expr": "/^[a-z0-9]+(?:-[a-z0-9]+)*$/",
+                "errorText": "인스턴스 이름을 확인하세요."
+              }
+            }
+          }
+        ]
       },
       {
         "type": "textfield",
@@ -77,7 +119,7 @@
         "subitems": [
           {
             "key": "wizard_db_port",
-            "desc": "127.0.0.1의 PostgreSQL 포트",
+            "desc": "직접 연결 · 127.0.0.1의 PostgreSQL 포트",
             "validator": {
               "allowBlank": true,
               "regex": {
@@ -94,7 +136,7 @@
         "subitems": [
           {
             "key": "wizard_db_password",
-            "desc": "DB 비밀번호",
+            "desc": "직접 연결 · DB 비밀번호",
             "validator": {
               "allowBlank": true
             }

@@ -24,7 +24,13 @@ import private_dir
 
 OWNER = "@PKG_ID@"
 ADDRESS = "\0scripton-postgresql.issuer.v1"
-CONSUMERS = {"scripton-forgejo-lts": "forgejo_lts", "scripton-forgejo-stable": "forgejo_stable"}
+# An authenticated package account selects exactly one role and database.
+# Clients cannot supply arbitrary role names or choose a different consumer.
+CONSUMERS = {
+    "scripton-forgejo-lts": "forgejo_lts",
+    "scripton-forgejo-stable": "forgejo_stable",
+    "scripton-miniflux": "miniflux",
+}
 
 
 class Refused(Exception):
@@ -119,9 +125,10 @@ def install_auth(work, data, major, *, live=False):
             if previous == content:
                 continue
             # Only migrate configurations that the package itself generates.
-            allowed = [[], [CONSUMERS["scripton-forgejo-lts"]],
-                       [CONSUMERS["scripton-forgejo-stable"]], list(CONSUMERS.values())]
-            if not any(previous == auth_content(filename, major, group) for group in allowed):
+            # Previous releases may have generated any ordered subset of these grants.
+            words = previous.split()
+            old_names = [name for name in CONSUMERS.values() if name in words]
+            if previous != auth_content(filename, major, old_names):
                 raise Refused("issuer configuration conflict")
         elif live:
             raise Refused("missing issuer configuration")
@@ -216,7 +223,7 @@ def issue(work, package, details, secret, sql):
     if path.exists():
         previous = json.loads(path.read_text())
         if not isinstance(previous, dict) or previous.get("claim") != claim:
-            raise Refused("this channel already has a grant; recover its original configuration")
+            raise Refused("this package already has a grant; recover its original configuration")
         if previous.get("complete") and previous["complete"] != current:
             raise Refused("issued database identity changed; inspect it in PostgreSQL Manager")
     else:
@@ -232,6 +239,8 @@ def issue(work, package, details, secret, sql):
 
 
 def provision(request, package):
+    if package not in CONSUMERS:
+        raise Refused("unsupported application package")
     links = list((pg.ROOT / "shares").iterdir())
     if len(links) != 1 or not links[0].is_symlink():
         raise Refused("cannot identify PostgreSQL share")

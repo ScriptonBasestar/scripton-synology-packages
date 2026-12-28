@@ -13,13 +13,22 @@ if [ "${SYNOPKG_PKG_STATUS:-}" != INSTALL ]; then
     fail "only a new installation may initialize Miniflux"
     exit 1
 fi
+db_mode=${wizard_db_mode:-manual}
 db_name=${wizard_db_name:-}
 db_port=${wizard_db_port:-}
 db_password=${wizard_db_password:-}
 admin=${wizard_admin_username:-}
 password=${wizard_admin_password:-}
 unset wizard_db_password wizard_admin_password
-validate_database || exit 1
+case "$db_mode" in
+    manual) validate_database || exit 1 ;;
+    auto)
+        if [ "$db_name" != miniflux ] || [ -n "$db_password" ]; then
+            fail "automatic setup requires the name miniflux and a blank database password"
+            exit 1
+        fi ;;
+    *) fail "choose manual or automatic PostgreSQL setup"; exit 1 ;;
+esac
 case "$admin" in
     ''|[!a-zA-Z0-9]*|*[!a-zA-Z0-9_-]*) fail "invalid Miniflux administrator name"; exit 1 ;;
 esac
@@ -32,6 +41,10 @@ if [ "${#admin}" -gt 64 ] || [ "${#password}" -lt 12 ] || [ "${#password}" -gt 7
 fi
 for entry in "$share"/* "$share"/.[!.]* "$share"/..?*; do
     [ -e "$entry" ] || [ -L "$entry" ] || continue
+    if [ "$db_mode" = auto ] && [ "$entry" = "$data" ] && [ -d "$data" ]; then
+        # The issuer client verifies that this is an interrupted claim only.
+        continue
+    fi
     case "$entry" in
         "$share/@eaDir"|"$share/#recycle")
             if [ -d "$entry" ] && [ ! -L "$entry" ]; then continue; fi ;;
@@ -40,7 +53,17 @@ for entry in "$share"/* "$share"/.[!.]* "$share"/..?*; do
     exit 1
 done
 
-# Check the live session before making any changes to the database or share.
+if [ "$db_mode" = auto ]; then
+    if [ ! -x /usr/bin/python3 ]; then
+        fail "automatic setup requires the DSM Python 3 interpreter"
+        exit 1
+    fi
+    /usr/bin/python3 -I "$root/target/lib/pg_request.py" "${wizard_pg_instance:-primary}" "$data" ||
+        { fail "automatic provisioning failed. Keep the original share for recovery."; exit 1; }
+    read_database || exit 1
+fi
+
+# Verify the live database before migrating or creating an administrator.
 result=$(query <<'SQL'
 SELECT CASE
     WHEN current_user <> current_database() OR current_user <> session_user THEN 'identity'
@@ -70,9 +93,11 @@ case "$result" in
     *) fail "PostgreSQL readiness failed ($result). Use a writable UTF8 database owned by its dedicated application role."; exit 1 ;;
 esac
 
-mkdir "$data" || { fail "cannot create $data"; exit 1; }
 set -C
-database_url >"$dsn" || { fail "cannot write the private database configuration"; exit 1; }
+if [ "$db_mode" = manual ]; then
+    mkdir "$data" || { fail "cannot create $data"; exit 1; }
+    database_url >"$dsn" || { fail "cannot write the private database configuration"; exit 1; }
+fi
 trap 'rm -f "$bootstrap"' EXIT
 trap 'exit 1' HUP INT TERM
 printf '%s\n' "$password" >"$bootstrap" || { fail "cannot prepare the administrator password"; exit 1; }

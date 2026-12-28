@@ -372,42 +372,69 @@ function backupHistory(panel,item) {
     const cycle=selectField("예약 주기");
     for (const [key,label] of [["off","사용 안 함"],["daily","매일"],["weekly","매주 월요일"],["monthly","매월 1일"]])
         cycle.input.add(new Option(label,key));
-    const mode=selectField("백업 방식"), db=selectField("자동 발급한 DB");
-    mode.input.add(new Option("중지 후 전체 인스턴스","offline"));
-    mode.input.add(new Option("실행 중인 Forgejo DB","online"));
+    const target=selectField("예약 대상");
     const hint=el("p",undefined,"col-12 mb-0 text-secondary");
-    const inputs={frequency:cycle.input,mode:mode.input,database:db.input};
-    function showMode() {
-        const online=mode.input.value==="online";
-        db.label.hidden=!online;
-        db.input.disabled=!online;
-        db.input.required=online;
-        hint.textContent=online ? (policy?.targets?.length ?
-            "선택한 DB 하나를 실행 중에 백업합니다. 역할, 서버 설정, Git 저장소와 첨부 파일은 포함하지 않습니다." :
-            "자동 발급된 DB를 찾을 수 없습니다. 인스턴스 상태와 Forgejo 연결 방식을 확인하세요.") :
-            "대상 DB가 중지된 경우에만 물리 백업합니다. 실행 중인 DB는 자동 중지하지 않습니다.";
-    }
-    mode.input.onchange=showMode;
-    form.append(cycle.label,mode.label,db.label,hint);
+    const inputs={frequency:cycle.input};
+    form.append(target.label,cycle.label,hint);
     for (const [key,label,min,max] of [["hour","NAS 현지 시각 (0~23시)",0,23],["keep","최소 보존 개수",1,365],["days","최소 보존 일수",1,3650]]) {
         const l=el("label",label,"col-md-4 form-label"), input=el("input",undefined,"form-control");
         Object.assign(input,{type:"number",min,max,required:true}); l.append(input);form.append(l);inputs[key]=input;
     }
     const save=el("button","정책 저장","btn btn-primary"); save.disabled=true;
     const row=el("div",undefined,"col-12"); row.append(save); form.append(row);
-    drawer.append(el("summary","예약 및 보존 정책"),el("p","인스턴스마다 한 가지 예약을 설정합니다. 패키지가 실행 중일 때만 동작합니다. 같은 백업 유형과 대상별로 두 보존 기준을 모두 넘긴 예약 백업을 정리 후보로 표시합니다. 파일은 삭제하지 않습니다."),form,info);
+    const summary=el("summary","예약 및 보존 정책");
+    drawer.append(summary,el("p","전체 물리 백업과 자동 발급된 앱 DB별 논리 백업을 따로 예약합니다. 패키지가 실행 중일 때 같은 인스턴스의 백업을 한 번에 하나씩 실행합니다. 작업자를 일시적으로 생성할 수 없을 때만 예약 시간 안에 5분 간격으로 최대 3회 시도합니다. 저장 오류나 원인 미확인 실패는 즉시 중단합니다. 보존 개수와 기간을 모두 넘긴 예약 백업은 정리 후보로만 표시합니다."),form,info);
     panel.append(drawer,el("h4","백업 목록과 복원 검증","mt-3"),el("p","체크섬을 대조하고 물리 백업은 임시 복원, 논리 백업은 덤프 읽기 검사를 합니다. 실제 서버 기동 및 앱 접속 확인은 별도로 필요합니다."),refreshList,log,result,list);
     const call=(action,extra={})=>request({instance:item.name,action,...extra});
-    let policy, timer, busy=false, loaded=false;
+    let policy, timer, busy=false, dirty=false;
+    const targetLabel=name=>name ? "논리 · "+name : "물리 · 전체";
+    function selectPolicy() {
+        const selected=policy.policies.find(entry=>entry.database===target.input.value);
+        if (!selected) return;
+        for (const [key,input] of Object.entries(inputs)) input.value=selected[key];
+        const unavailable=selected.database && !policy.targets.includes(selected.database);
+        hint.textContent=unavailable ? "발급 기록을 확인하세요. 현재는 예약 해제만 가능합니다." :
+            selected.database ? "실행 중인 DB 하나를 백업합니다. 역할, 서버 설정과 앱 파일은 별도로 보관하세요." :
+            "중지된 인스턴스만 백업합니다. 실행 중인 DB를 자동으로 중지하지 않습니다.";
+        dirty=false;
+    }
+    target.input.onchange=selectPolicy;
+    for (const input of Object.values(inputs)) input.oninput=()=>{dirty=true;};
+    function showPolicies(current) {
+        const previous=policy?.id===current.id ? target.input.value : current.database;
+        const selected=current.policies.some(entry=>entry.database===previous) ? previous : current.database;
+        const preserve=dirty && policy?.id===current.id && selected===previous;
+        policy=current;
+        target.input.replaceChildren();
+        info.replaceChildren();
+        const failures=policy.policies.filter(entry=>entry.state==="failed");
+        summary.textContent="예약 및 보존 정책"+(failures.length?" · 실패 "+failures.length+"건":"");
+        summary.classList.toggle("text-danger",failures.length>0);
+        for (const entry of policy.policies) {
+            const label=targetLabel(entry.database);
+            target.input.add(new Option(label,entry.database));
+            const note=entry.last ? entry.last+" · "+entry.note : "예약 실행 기록 없음";
+            const cycleLabel=Array.from(cycle.input.options).find(option=>option.value===entry.frequency).text;
+            const status=entry.frequency==="off" ? cycleLabel : cycleLabel+" "+entry.hour+"시";
+            info.append(el("p",label+" · "+status+" · "+note,
+                           entry.state==="failed"?"text-danger":""));
+        }
+        target.input.value=selected;
+        if (!preserve) selectPolicy();
+    }
     form.onsubmit=async event=>{
         event.preventDefault();
         if (!policy || busy || save.disabled) return;
         save.disabled=true;
         try {
             const fields=Object.fromEntries(Object.entries(inputs).map(([k,v])=>[k,v.value]));
-            if (fields.mode==="offline") fields.database="";
-            policy=await call("schedule-set",{id:policy.id,...fields});
-            message("백업 정책을 저장했습니다."); await reload();
+            fields.database=target.input.value;
+            fields.mode=fields.database?"online":"offline";
+            const current=await call("schedule-set",{id:policy.id,...fields});
+            dirty=false;
+            showPolicies(current);
+            message("백업 정책을 저장했습니다.");
+            await reload();
         } catch(err) {message(err.message,true);}
         finally {save.disabled=false;}
     };
@@ -422,9 +449,12 @@ function backupHistory(panel,item) {
             }
             const scheduled=a.kind==="scheduled";
             const logical=a.format==="logical";
-            const key=logical?"논리 · "+a.database:"물리 · 전체";
+            const database=logical?a.database:"";
+            const key=targetLabel(database);
+            const retention=policy.policies.find(entry=>entry.database===database);
             if (scheduled) counts.set(key,(counts.get(key)||0)+1);
-            const old=scheduled && counts.get(key)>policy.keep && Date.now()/1000-a.created>policy.days*86400;
+            const old=scheduled && retention && counts.get(key)>retention.keep &&
+                Date.now()/1000-a.created>retention.days*86400;
             entry.append(el("summary",new Date(a.created*1000).toLocaleString()+" · PostgreSQL "+a.version+
                 " · "+key+" · "+humanSize(a.size)+(scheduled?" · 예약":" · 수동")+(old?" · 정리 후보":"")),
                 el("p",a.archive),el("code","SHA-256 "+a.sha256,"text-break"));
@@ -448,20 +478,14 @@ function backupHistory(panel,item) {
         busy=true; clearTimeout(timer); refreshList.disabled=true;
         try {
             const current=await call("schedule-get");
-            if (!loaded || policy?.id!==current.id) {
-                db.input.replaceChildren(new Option("대상 선택",""));
-                for (const name of current.targets) db.input.add(new Option(name,name));
-                for(const [k,v] of Object.entries(inputs)) v.value=current[k];
-                loaded=true;
-            }
-            policy=current; showMode();
-            info.textContent=policy.last ? policy.last+" · "+policy.note : "예약 실행 기록 없음";
+            showPolicies(current);
             const check=await call("backup-verification"), running=check.state==="running";
             result.textContent=check.state==="none"?"":[check.archive,check.message || check.stage || "검증 중"].filter(Boolean).join(" · ");
             const data=await call("backup-list");
             log.textContent="총 "+data.archives.length+"개";
             render(data.archives,running);
-            if (running) timer=setTimeout(reload,4000);
+            if (running || current.policies.some(entry=>entry.state==="running" || entry.retry_at))
+                timer=setTimeout(reload,running?4000:15000);
         } catch(err) {result.textContent=err.message; list.replaceChildren();}
         finally {busy=false; refreshList.disabled=false; save.disabled=!policy;}
     }

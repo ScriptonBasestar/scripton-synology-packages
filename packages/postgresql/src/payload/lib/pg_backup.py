@@ -1,5 +1,6 @@
-"""Instance-scoped physical backups and online Forgejo database snapshots."""
+"""Instance-scoped physical backups and online app database snapshots."""
 import contextlib
+import errno
 import fcntl
 import hashlib
 import json
@@ -137,6 +138,35 @@ def job_status(folder):
         return result
 
 
+class WorkerUnavailable(Exception):
+    """The OS temporarily refused to create a worker before any data was written."""
+
+
+def scheduled_result(share, work, archive, database):
+    """Reconcile the exact launch even after another target replaced latest.json."""
+    folder = share / "backups" / work.name / identity(work)
+    for path in (folder.parent.parent, folder.parent, folder):
+        directory(path)
+    # The worker owns this lock through publication. Once it is free, no
+    # concurrent writer can replace latest.json between the archive and status reads.
+    fd = os.open(folder / ".job.lock", os.O_RDONLY | os.O_NOFOLLOW)
+    with os.fdopen(fd, "rb") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return {"state": "running"}
+        record = published(folder, archive)
+        if record and record.get("database", "") == database and record["kind"] == "scheduled":
+            return {"state": "complete"}
+        failure = folder / (archive + ".failed.json")
+        if failure.is_symlink() or not failure.is_file() or failure.stat().st_size > 4096:
+            return {"state": "failed"}
+        state = json.loads(failure.read_text(encoding="utf-8"))
+        storage = (state.get("archive") == archive and state.get("database") == database
+                   and state.get("state") == "failed" and state.get("storage") is True)
+        return {"state": "failed", "storage": storage}
+
+
 def local_file(member):
     if not (member.isdir() or member.isfile() or member.islnk()):
         raise ValueError(
@@ -193,14 +223,25 @@ def write_archive(work, folder, basename, kind="manual", database=""):
         pg.sync_directory(folder)
         state = dict(record, state="complete", path=str(archive))
     except Exception as error:
-        state = {"state": "failed", "message": str(error)}
+        storage = isinstance(error, OSError) and error.errno in (errno.ENOSPC, errno.EDQUOT)
+        state = {
+            "state": "failed", "archive": basename, "storage": storage,
+            "message": "백업 공간 또는 할당량이 부족합니다." if storage else str(error),
+        }
     finally:
         with contextlib.suppress(FileNotFoundError):
             partial.unlink()
+    if kind == "scheduled" and state["state"] == "failed":
+        # A subsequent manual or scheduled job can replace latest.json before
+        # the next tick. Keep its failure classification with the exact attempt.
+        pg.atomic_json(folder / (basename + ".failed.json"), {
+            "archive": basename, "database": database, "state": "failed",
+            "storage": state["storage"],
+        })
     pg.atomic_json(folder / "latest.json", state)
 
 
-def handle(action, share, instance, archive=None):
+def handle(action, share, instance, archive=None, *, on_launch=None):
     if action not in ("status", "start", "scheduled", "online", "list", "verify", "verification"):
         raise ValueError("지원하지 않는 백업 작업입니다.")
     if (action in ("verify", "online")) != (archive is not None):
@@ -257,7 +298,7 @@ def handle(action, share, instance, archive=None):
         database = ""
         if action == "online":
             if not running or archive not in pg_online.targets(work):
-                raise ValueError("실행 중인 인스턴스에서 자동 발급한 Forgejo DB를 선택하세요.")
+                raise ValueError("실행 중인 인스턴스에서 자동 발급한 앱 DB를 선택하세요.")
             database = archive
         elif running:
             raise ValueError("이관을 완료하고 인스턴스를 중지한 뒤 백업하세요.")
@@ -275,12 +316,21 @@ def handle(action, share, instance, archive=None):
             if database:
                 state.update(format="logical", database=database)
             pg.atomic_json(folder / "latest.json", state)
-            subprocess.Popen(
-                [sys.executable, "-I", __file__, "worker", str(work), str(folder), basename, kind,
-                 database],
-                pass_fds=(lock, job.fileno()), stdin=subprocess.DEVNULL,
-                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
-            )
+            # Record the exact job before spawning. A crash cannot lose its identity
+            # or cause a second launch for a completed archive.
+            if on_launch is not None:
+                on_launch(basename)
+            try:
+                subprocess.Popen(
+                    [sys.executable, "-I", __file__, "worker", str(work), str(folder), basename,
+                     kind, database],
+                    pass_fds=(lock, job.fileno()), stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
+                )
+            except OSError as error:
+                if on_launch is not None and error.errno == errno.EAGAIN:
+                    raise WorkerUnavailable() from error
+                raise
         return state
     finally:
         os.close(lock)

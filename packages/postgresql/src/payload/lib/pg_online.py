@@ -1,7 +1,9 @@
-"""Online logical snapshots of databases provisioned to local Forgejo packages."""
+"""Online logical snapshots of databases provisioned to local app packages."""
 
 import os
+import selectors
 import subprocess
+import time
 
 import pg_admin as admin
 import pg_issuer as issuer
@@ -14,7 +16,31 @@ def targets(work):
     try:
         return list(issuer.issued_grants(work))
     except (OSError, KeyError, ValueError, TypeError, issuer.Refused) as error:
-        raise ValueError("Forgejo DB 발급 기록을 확인하세요.") from error
+        raise ValueError("앱 DB 발급 기록을 확인하세요.") from error
+
+
+def dump(command, env, stream):
+    """Own the file writes so the caller receives the actual filesystem errno."""
+    deadline = time.monotonic() + 3600
+    with subprocess.Popen(command, env=env, stdin=subprocess.DEVNULL,
+                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as process:
+        try:
+            with selectors.DefaultSelector() as ready:
+                ready.register(process.stdout, selectors.EVENT_READ)
+                while True:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0 or not ready.select(remaining):
+                        raise subprocess.TimeoutExpired(command, 3600)
+                    chunk = os.read(process.stdout.fileno(), 1024 * 1024)
+                    if not chunk:
+                        break
+                    if stream.write(chunk) != len(chunk):
+                        raise OSError("Short write during backup")
+            if process.wait(timeout=max(0, deadline - time.monotonic())):
+                raise subprocess.CalledProcessError(process.returncode, command)
+        except BaseException:
+            process.kill()
+            raise
 
 
 def snapshot(work, version, data, database, stream):
@@ -30,7 +56,7 @@ def snapshot(work, version, data, database, stream):
             raise ValueError("발급 서비스의 비공개 소켓을 확인하세요.")
         grant = issuer.issued_grants(work).get(database)
         if not grant:
-            raise ValueError("자동 발급이 완료된 Forgejo DB를 선택하세요.")
+            raise ValueError("자동 발급이 완료된 앱 DB를 선택하세요.")
         os.environ["SCRIPTON_PG_VERSION"] = version
         lookup = issuer.grant_lookup(database, grant["claim"]["request"])
 
@@ -48,17 +74,16 @@ def snapshot(work, version, data, database, stream):
             "PGREQUIREPEER": issuer.OWNER,
             "SCRIPTON_PG_VERSION": version,
         }
-        subprocess.run(
+        dump(
             [
                 pg.PG, "pg_dump", "--no-password", "--format=custom",
                 "--lock-wait-timeout=30s", "--host=" + str(directory),
                 "--port=" + str(port), "--username=" + database, "--dbname=" + database,
             ],
-            env=env, stdin=subprocess.DEVNULL, stdout=stream, stderr=subprocess.DEVNULL,
-            check=True, timeout=3600,
+            env, stream,
         )
         check_identity()
-    except (OSError, KeyError, TypeError, issuer.Refused, admin.ManagementError,
+    except (KeyError, TypeError, issuer.Refused, admin.ManagementError,
             subprocess.SubprocessError, pg.MigrationError) as error:
         raise ValueError(
             "온라인 백업 실패. 발급 상태와 DB 접속 및 디스크 공간을 확인하세요."

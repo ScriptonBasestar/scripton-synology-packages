@@ -162,6 +162,11 @@ def inspect(pg, share, work, info, source_version, target, secret, method):
         )
         if live["pending_restart"]:
             add("재시작 대기", "warn", f"재시작 대기 설정 {live['pending_restart']}개")
+        try:
+            grants = pg.checked_grants(work, target, "127.0.0.1", info["port"], secret)
+            add("앱 DB 발급", "ok", f"현재 발급된 DB {len(grants)}개 확인")
+        except pg.MigrationError as error:
+            add("앱 DB 발급", "block", str(error))
         report["clients"] = live["clients"]
         add(
             "접속 영향",

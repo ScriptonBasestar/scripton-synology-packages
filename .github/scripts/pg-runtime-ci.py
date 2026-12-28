@@ -172,9 +172,55 @@ def wait_for(query, expected):
     raise TimeoutError(f"waiting for {expected}")
 
 
-def migration_case(share, source, target, method, *, recover=False):
+def provision_apps(work):
+    import pg_issuer
+
+    grants = {}
+    for package in ("scripton-forgejo-lts", "scripton-forgejo-stable"):
+        request = {
+            "action": "issue",
+            "instance": "primary",
+            "id": (work / ".registered").read_text().strip(),
+            "secret": secrets.token_hex(32),
+        }
+        pg_issuer.provision(request, package)
+        grants[package] = request
+    return grants
+
+
+def simulate_interruption(work, job, state, checkpoint):
+    """Reproduce durable cutover checkpoints using a real, stopped migration fixture."""
+    import pg_migration as pg
+
+    old, new = state["source_version"], state["target_version"]
+    src, dst = pg.data_path(work, old), pg.data_path(work, new)
+    dst.parent.mkdir(mode=0o700, exist_ok=True)
+    src.rename(job / "source-data")
+    (job / "target-data").rename(dst)
+    pg.publish_runtime(work, new, state["target_policy"])
+    journal = json.loads((job / "issuance.json").read_text())
+    entries = list(journal["target"].values())
+    require(len(entries) == 2, "two issuance receipts required")
+    for entry in entries[:1] if checkpoint == "grant-switch" else entries:
+        package = entry["claim"]["consumer"]
+        pg.atomic_json(work / "manager/issuance" / (package + ".json"), entry)
+    # The worker is absent. No live process is stopped or signalled.
+    state.update(phase=checkpoint, state="cutover-running", worker_pid=0)
+    pg.atomic_json(job / "status.json", state)
+    if checkpoint == "target-starting":
+        pg.start_server(new, dst, job / "target.log")
+        sql(
+            new,
+            "CREATE TABLE project.after_cutover (v text); "
+            "INSERT INTO project.after_cutover VALUES ('new');",
+        )
+
+
+def migration_case(share, source, target, method, *, recover=False, checkpoint=None):
     create(source)
     seed(source)
+    work = share / "instances/primary"
+    grants = provision_apps(work) if source.startswith("18.") else {}
     fields = dict(
         source_version=source,
         target_version=target,
@@ -197,11 +243,22 @@ def migration_case(share, source, target, method, *, recover=False):
     job = migrate(share, "start", **fields)["job_id"]
 
     def status():
-        return migrate(share, "status")["job"]
+        result = migrate(share, "status")
+        state = result["job"]
+        if result["active"] and state["state"] in ("recovered", "completed"):
+            # The terminal record is durable before active is renamed to last.
+            return {"state": "running"}
+        return state
 
     state = wait_for(status, "ready")
     require(state["id"] == job and {"cutover", "recover"} <= set(state["actions"]), "ready actions")
-    if recover:
+    if checkpoint:
+        simulate_interruption(work, work / "manager/migration" / job, state, checkpoint)
+        interrupted = wait_for(status, "interrupted")
+        expected = "recover" if checkpoint == "grant-switch" else "cutover"
+        require(interrupted["actions"] == [expected], "unsafe action after interrupted cutover")
+        recover = expected == "recover"
+    elif recover:
         # The source is stopped, but even a valid job ID must not bypass backup verification.
         dump = share / "instances/primary/manager/migration" / job / "backup.sql"
         with dump.open("ab") as stream:
@@ -221,6 +278,22 @@ def migration_case(share, source, target, method, *, recover=False):
     wait_for(status, "recovered" if recover else "completed")
     require(not migrate(share, "status")["active"], "migration still active")
     verify(source if recover else target)
+    if grants:
+        import pg_issuer
+
+        for package, request in grants.items():
+            # Replaying the same claim requires the recorded and actual OIDs to match.
+            pg_issuer.provision(request, package)
+        if checkpoint == "grant-switch":
+            require(
+                (work / "manager/migration" / job / "failed-target-data").is_dir(),
+                "target lost during rollback",
+            )
+        elif checkpoint == "target-starting":
+            require(
+                sql(target, "SELECT v FROM project.after_cutover;") == "new",
+                "post-cutover writes were lost",
+            )
     if not recover:
         preserved = share / "instances/primary/manager/migration" / job / "source-data/PG_VERSION"
         require(preserved.read_text().strip() == source.split(".")[0], "original missing")
@@ -467,6 +540,10 @@ def main():
             isolated(migration_case, latest[source], latest[target], method)
     print("Recover original before cutover", flush=True)
     isolated(migration_case, latest[18], latest[19], "logical", recover=True)
+    isolated(migration_case, latest[18], latest[19], "copy", recover=True)
+    print("Resume interrupted grant refresh and target startup", flush=True)
+    isolated(migration_case, latest[18], latest[19], "copy", checkpoint="grant-switch")
+    isolated(migration_case, latest[18], latest[19], "logical", checkpoint="target-starting")
     older = next(item["version"] for item in catalog if item["major"] == 18 and not item["latest"])
     print(
         f"Pin, minor update, sibling and backup verification ({older} -> {latest[18]})", flush=True

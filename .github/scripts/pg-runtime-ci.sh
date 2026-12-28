@@ -13,7 +13,7 @@ mkdir -p build
 scratch=$(mktemp -d "$PWD/build/pg-ci.XXXXXXXX")
 cleanup() {
     rm -f -- "$scratch/passwd" "$scratch/python3" \
-        "$scratch"/scripton-postgresql_x86_64-*.spk "$scratch"/scripton-postgresql_x86_64-*.spk.part
+        "$scratch"/scripton-*_x86_64-*.spk "$scratch"/scripton-*_x86_64-*.spk.part
     rmdir "$scratch"
 }
 trap cleanup EXIT
@@ -31,6 +31,7 @@ printf '%s\n' '#!/bin/sh' 'exec /usr/local/bin/python3 "$@"' >"$scratch/python3"
 chmod 755 "$scratch/python3"
 
 image=docker.io/library/python:3.12-bookworm@sha256:1881c05f01b230414fa4b1fc23f0ac4890a34d1ebdfddbf8e06324dc0bf02ff3
+run_sandbox() {
 podman run --rm --init --userns=keep-id --user "$uid:$gid" --network none --pid private \
     --cap-drop ALL --security-opt no-new-privileges --read-only --pids-limit 128 \
     --tmpfs "/var/packages:rw,exec,nosuid,nodev,mode=0700,uid=$uid,gid=$gid,size=2g" \
@@ -39,4 +40,22 @@ podman run --rm --init --userns=keep-id --user "$uid:$gid" --network none --pid 
     --volume "$scratch/passwd:/etc/passwd:ro" --volume "$scratch/python3:/usr/bin/python3:ro" \
     --volume "${packages[0]}:/package.spk:ro" \
     --volume "$PWD/.github/scripts/pg-runtime-ci.py:/check.py:ro" \
-    "$image" /usr/bin/python3 -I /check.py
+    "$@" "$image" /usr/bin/python3 -I "$entry"
+}
+entry=/check.py
+run_sandbox
+if [[ ${1:-} == --stack ]]; then
+    for pkg in forgejo valkey; do
+        "${UV:-uv}" run --frozen spkbuild build "$pkg" --arch x86_64 --out "$scratch"
+    done
+    mounts=(--volume "$PWD/.github/scripts/stack-runtime.py:/stack.py:ro")
+    for name in forgejo-lts forgejo-stable valkey; do
+        files=("$scratch"/scripton-"$name"_x86_64-*.spk)
+        [[ ${#files[@]} == 1 && -f ${files[0]} && ! -L ${files[0]} ]] || fail "expected one $name SPK"
+        mounts+=(--volume "${files[0]}:/$name.spk:ro")
+    done
+    entry=/stack.py
+    for channel in lts stable; do
+        run_sandbox --env "STACK_CHANNEL=$channel" "${mounts[@]}"
+    done
+fi
