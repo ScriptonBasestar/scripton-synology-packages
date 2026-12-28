@@ -74,7 +74,10 @@ packages:
     category: monitoring
     purpose: 시계열 지표 저장 및 조회
   - name: Grafana
-    status: planned
+    status: implemented
+    path: packages/grafana
+    integrations:
+      optional: [victoriametrics]
     category: monitoring
     purpose: 모니터링 대시보드
   - name: VictoriaLogs
