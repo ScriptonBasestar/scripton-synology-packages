@@ -92,8 +92,7 @@ packages:
     purpose: 로그 저장 및 검색
   - name: Beszel
     path: packages/beszel
-    blocker: 첫 관리자 계정 생성과 기존 상태 보존 및 서비스 기동·중지 구현 필요
-    status: planned
+    status: implemented
     category: monitoring
     purpose: 서버 자원 모니터링
 

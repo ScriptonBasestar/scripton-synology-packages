@@ -1,0 +1,33 @@
+#!/bin/sh
+# shellcheck disable=SC2034 # Used by the lifecycle scripts that source this file.
+PATH="/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+export PATH
+umask 077
+
+root="/var/packages/@PKG_ID@"
+binary="$root/target/bin/beszel"
+pid_file="$root/var/beszel.pid"
+console="$root/var/beszel-console.log"
+
+fail() {
+    printf 'error: %s\n' "$*" >&2
+    if [ -n "${SYNOPKG_TEMP_LOGFILE:-}" ]; then
+        printf '%s\n' "$*" >>"$SYNOPKG_TEMP_LOGFILE"
+    fi
+    return 1
+}
+
+require_share() {
+    set -- "$root/shares/"*
+    if [ "$#" -ne 1 ] || [ ! -d "$1" ] || [ ! -r "$1" ] || [ ! -w "$1" ]; then
+        fail "expected one writable Beszel Hub shared folder under $root/shares"
+        return 1
+    fi
+    share=$1
+    data="$share/beszel_data"
+}
+
+check_state() {
+    /usr/bin/python3 -I -B "$root/target/lib/bootstrap.py" "$1" "$share" "$binary" ||
+        { fail "Beszel Hub data check failed. Check installation mode, administrator and backup."; return 1; }
+}

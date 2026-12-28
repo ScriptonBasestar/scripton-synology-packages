@@ -3,6 +3,31 @@
     "step_title": "Beszel Hub 데이터 폴더",
     "items": [
       {
+        "type": "combobox",
+        "desc": "새 설치는 빈 전용 공유 폴더를 사용합니다. 재설치 시 기존 데이터 사용을 선택하고 원래 폴더를 지정하세요.",
+        "subitems": [
+          {
+            "key": "wizard_install_mode",
+            "desc": "설치 방식",
+            "defaultValue": "fresh",
+            "editable": false,
+            "store": [
+              [
+                "fresh",
+                "새 설치"
+              ],
+              [
+                "reuse",
+                "기존 데이터 사용"
+              ]
+            ],
+            "validator": {
+              "allowBlank": false
+            }
+          }
+        ]
+      },
+      {
         "type": "textfield",
         "desc": "새 Hub에는 빈 전용 공유 폴더를 선택하세요. 재설치할 때는 beszel_data가 있는 원래 공유 폴더를 지정하세요.",
         "subitems": [
@@ -22,6 +47,43 @@
       },
       {
         "desc": "이 폴더에는 모니터링 기록과 개인 키가 저장됩니다. 패키지 계정과 신뢰할 수 있는 관리자만 접근하도록 제한하세요."
+      }
+    ]
+  },
+  {
+    "step_title": "Beszel Hub 관리자",
+    "items": [
+      {
+        "desc": "새 설치 시 Beszel 관리자와 PocketBase 최고관리자에 같은 이메일과 비밀번호를 사용합니다. 기존 데이터 사용 시 두 칸을 비워 두세요."
+      },
+      {
+        "type": "textfield",
+        "subitems": [
+          {
+            "key": "wizard_admin_email",
+            "desc": "관리자 이메일",
+            "validator": {
+              "allowBlank": true
+            }
+          }
+        ]
+      },
+      {
+        "type": "password",
+        "subitems": [
+          {
+            "key": "wizard_admin_password",
+            "desc": "비밀번호",
+            "validator": {
+              "allowBlank": true,
+              "minLength": 12,
+              "maxLength": 72
+            }
+          }
+        ]
+      },
+      {
+        "desc": "비밀번호는 공백을 제외한 인쇄 가능한 ASCII 문자 12~72자로 설정하세요. 서버는 NAS 내부의 127.0.0.1:@PORT_HTTP@에서만 수신합니다."
       }
     ]
   }
