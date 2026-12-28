@@ -1,0 +1,177 @@
+"""Compile a shared installation form and its translations into DSM wizard JSON."""
+
+from __future__ import annotations
+
+import json
+import re
+import tomllib
+from dataclasses import dataclass
+from pathlib import Path
+
+from .tomltable import ManifestError, Table
+
+_OUTPUTS = {"en": "install_uifile", "ko": "install_uifile_krn"}
+_KEY = re.compile(r"wizard_[a-z][a-z0-9_]*")
+_TOKEN = re.compile(r"@[A-Z][A-Z0-9_]*@")
+
+
+@dataclass(frozen=True)
+class Text:
+    en: str
+    ko: str
+
+    def translate(self, language: str) -> str:
+        return self.en if language == "en" else self.ko
+
+
+def _text(table: Table, name: str) -> Text:
+    translations = table.get_table(name)
+    text = Text(translations.get_str("en"), translations.get_str("ko"))
+    translations.finish()
+    if not text.en.strip() or not text.ko.strip():
+        raise ManifestError(f"{translations.ctx}: missing translation")
+    if sorted(_TOKEN.findall(text.en)) != sorted(_TOKEN.findall(text.ko)):
+        raise ManifestError(f"{translations.ctx}: placeholders differ between translations")
+    return text
+
+
+@dataclass(frozen=True)
+class WizardField:
+    """Language-independent input constraints and localized labels for a form field."""
+
+    key: str
+    kind: str
+    label: Text
+    required: bool
+    description: Text | None
+    default: str | None
+    choices: tuple[tuple[str, Text], ...]
+    pattern: str | None
+    error: Text | None
+    min_length: int | None
+    max_length: int | None
+
+    def render(self, language: str) -> dict:
+        item = {"type": self.kind}
+        if self.description:
+            item["desc"] = self.description.translate(language)
+        field = {"key": self.key, "desc": self.label.translate(language)}
+        if self.default is not None:
+            field["defaultValue"] = self.default
+        if self.choices:
+            field["editable"] = False
+            field["store"] = [[value, label.translate(language)] for value, label in self.choices]
+        validator = {"allowBlank": not self.required}
+        if self.pattern and self.error:
+            validator["regex"] = {"expr": self.pattern, "errorText": self.error.translate(language)}
+        if self.min_length is not None:
+            validator["minLength"] = self.min_length
+        if self.max_length is not None:
+            validator["maxLength"] = self.max_length
+        field["validator"] = validator
+        item["subitems"] = [field]
+        return item
+
+
+def _field(item: Table, kind: str) -> WizardField:
+    if kind not in ("textfield", "password", "combobox"):
+        raise ManifestError(f"{item.ctx}: unsupported field type {kind}")
+    key = item.get_str("key", _KEY)
+    label = _text(item, "label")
+    required = item.get_bool("required")
+    description = _text(item, "description") if item.has("description") else None
+    default = item.get_str("default") if item.has("default") else None
+    if kind == "password" and default is not None:
+        raise ManifestError(f"{item.ctx}: password fields cannot have defaults")
+    choices = {}
+    pattern = error = minimum = maximum = None
+    if kind == "combobox":
+        for index, raw in enumerate(item.get_list("choices")):
+            choice = Table(raw, f"{item.ctx}.choices[{index}]")
+            value = choice.get_str("value")
+            if value in choices:
+                raise ManifestError(f"{choice.ctx}: duplicate option {value}")
+            choices[value] = _text(choice, "label")
+            choice.finish()
+        if not choices or default not in choices:
+            raise ManifestError(f"{item.ctx}: expected choices and a matching default")
+    else:
+        if item.has("pattern"):
+            pattern = item.get_str("pattern")
+            error = _text(item, "error")
+        if item.has("min_length"):
+            minimum = item.get_int("min_length")
+        if item.has("max_length"):
+            maximum = item.get_int("max_length")
+        if (minimum is not None and minimum < 1) or (maximum is not None and maximum < 1):
+            raise ManifestError(f"{item.ctx}: lengths must be positive")
+        if minimum is not None and maximum is not None and minimum > maximum:
+            raise ManifestError(f"{item.ctx}: min_length exceeds max_length")
+    return WizardField(
+        key,
+        kind,
+        label,
+        required,
+        description,
+        default,
+        tuple(choices.items()),
+        pattern,
+        error,
+        minimum,
+        maximum,
+    )
+
+
+def load_wizard(path: Path) -> list[tuple[Text, list[WizardField | Text]]]:
+    """Read one form, rejecting duplicate fields and incomplete translations."""
+    try:
+        form = Table(tomllib.loads(path.read_text(encoding="utf-8")), str(path))
+    except (OSError, UnicodeError, tomllib.TOMLDecodeError) as exc:
+        raise ManifestError(f"{path}: {exc}") from exc
+    steps = []
+    keys = set()
+    for index, raw in enumerate(form.get_list("steps")):
+        step = Table(raw, f"{form.ctx}.steps[{index}]")
+        title = _text(step, "title")
+        items = []
+        for position, entry in enumerate(step.get_list("items")):
+            item = Table(entry, f"{step.ctx}.items[{position}]")
+            kind = item.get_str("type")
+            if kind == "notice":
+                items.append(_text(item, "description"))
+            else:
+                field = _field(item, kind)
+                if field.key in keys:
+                    raise ManifestError(f"{item.ctx}: duplicate field {field.key}")
+                keys.add(field.key)
+                items.append(field)
+            item.finish()
+        if not items:
+            raise ManifestError(f"{step.ctx}: empty step")
+        step.finish()
+        steps.append((title, items))
+    form.finish()
+    if not keys:
+        raise ManifestError(f"{path}: expected at least one input field")
+    return steps
+
+
+def render_wizards(directory: Path) -> dict[str, str]:
+    """Return templates before assembly substitutes package and channel values."""
+    steps = load_wizard(directory / "install.toml")
+    outputs = {}
+    for language, filename in _OUTPUTS.items():
+        pages = [
+            {
+                "step_title": title.translate(language),
+                "items": [
+                    item.render(language)
+                    if isinstance(item, WizardField)
+                    else {"desc": item.translate(language)}
+                    for item in items
+                ],
+            }
+            for title, items in steps
+        ]
+        outputs[filename] = json.dumps(pages, ensure_ascii=False, indent=2) + "\n"
+    return outputs

@@ -1,0 +1,46 @@
+[[steps]]
+title = { en = "VictoriaMetrics data folder", ko = "VictoriaMetrics 데이터 폴더" }
+
+[[steps.items]]
+type = "combobox"
+key = "wizard_install_mode"
+label = { en = "Installation mode", ko = "설치 방식" }
+required = true
+default = "fresh"
+choices = [
+  { value = "fresh", label = { en = "New installation", ko = "새 설치" } },
+  { value = "reuse", label = { en = "Reuse existing data", ko = "기존 데이터 사용" } },
+]
+
+[[steps.items]]
+type = "textfield"
+key = "wizard_share_name"
+label = { en = "Shared folder", ko = "공유 폴더" }
+description = { en = "Choose an empty, dedicated shared folder for time series and credentials. For reinstallation, use the original VictoriaMetrics share.", ko = "시계열과 인증 정보를 보관할 빈 전용 공유 폴더를 선택하세요. 재설치할 때는 기존 VictoriaMetrics 공유 폴더를 지정하세요." }
+required = true
+default = "@PKG_ID@"
+pattern = '/^[\w _-]+$/'
+error = { en = "Enter a top-level shared folder name.", ko = "최상위 공유 폴더 이름을 입력하세요." }
+
+[[steps.items]]
+type = "notice"
+description = { en = "Only administrators should have access to this folder. The HTTP API listens only on 127.0.0.1:@PORT_HTTP@. Use the metrics account for ingestion and queries.", ko = "공유 폴더 접근은 관리자에게만 허용하세요. HTTP API는 127.0.0.1:@PORT_HTTP@에서만 수신합니다. 지표 저장과 조회에는 metrics 계정을 사용하세요." }
+
+[[steps]]
+title = { en = "Authentication", ko = "인증 설정" }
+
+[[steps.items]]
+type = "notice"
+description = { en = "Set the metrics password on a fresh installation. Leave it blank to reuse existing data.", ko = "새 설치 시 metrics 계정의 비밀번호를 입력하세요. 기존 데이터를 다시 사용할 때는 비워 두세요." }
+
+[[steps.items]]
+type = "password"
+key = "wizard_metrics_password"
+label = { en = "Password", ko = "비밀번호" }
+required = false
+min_length = 12
+max_length = 72
+
+[[steps.items]]
+type = "notice"
+description = { en = "Use 12 to 72 printable ASCII characters without spaces. The password is stored in plaintext in the dedicated share.", ko = "공백을 제외한 인쇄 가능한 ASCII 문자 12~72자를 사용하세요. 비밀번호는 전용 공유 폴더에 평문으로 저장됩니다." }
