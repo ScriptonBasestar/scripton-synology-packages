@@ -1,16 +1,20 @@
 # DSM 패키지 개발 현황. implemented는 소스 구현 기준이며 배포나 실기 검증을 뜻하지 않는다.
+# path는 저장소 기준 안내 경로다. 현재 빌드 대상은 make list에서 확인한다.
+# optional은 연동 대상의 디렉터리 이름이다. 브랜치별 지원 여부는 각 안내서를 따른다.
 # priority는 최초 선정한 1~8번 순서다. 같은 제품의 여러 채널은 한 항목으로 묶는다.
 packages:
   - name: Forgejo
     status: implemented
     category: development
     purpose: Git 저장소 호스팅
-    package_ids: [scripton-forgejo, scripton-forgejo-lts]
+    path: packages/forgejo
+    integrations:
+      optional: [postgresql, valkey]
   - name: PostgreSQL
     status: implemented
     category: infrastructure
     purpose: 관계형 데이터베이스
-    package_ids: [scripton-postgresql-18]
+    path: packages/postgresql
 
   - name: ntfy
     priority: 1
@@ -42,7 +46,7 @@ packages:
     status: implemented
     category: infrastructure
     purpose: 인메모리 데이터 저장 및 캐시
-    package_ids: [scripton-valkey]
+    path: packages/valkey
     implementation_commit: e7db9a4
   - name: Vaultwarden
     priority: 7
