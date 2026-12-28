@@ -588,9 +588,10 @@ def main():
     print("Recover original before cutover", flush=True)
     isolated(migration_case, latest[18], latest[19], "logical", recover=True)
     isolated(migration_case, latest[18], latest[19], "copy", recover=True)
-    print("Resume interrupted grant refresh and target startup", flush=True)
-    isolated(migration_case, latest[18], latest[19], "copy", checkpoint="grant-switch")
-    isolated(migration_case, latest[18], latest[19], "logical", checkpoint="target-starting")
+    for method in ("logical", "copy"):
+        for checkpoint in ("grant-switch", "target-starting"):
+            print(f"Interrupted 18 -> 19 ({method}, {checkpoint})", flush=True)
+            isolated(migration_case, latest[18], latest[19], method, checkpoint=checkpoint)
     older = next(item["version"] for item in catalog if item["major"] == 18 and not item["latest"])
     print(
         f"Pin, minor update, sibling and backup verification ({older} -> {latest[18]})", flush=True
