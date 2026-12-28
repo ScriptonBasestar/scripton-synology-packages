@@ -1,0 +1,52 @@
+[
+  {
+    "step_title": "Readeck 저장 설정",
+    "items": [
+      {
+        "type": "combobox",
+        "subitems": [
+          {
+            "key": "wizard_install_mode",
+            "desc": "설치 방식",
+            "defaultValue": "fresh",
+            "editable": false,
+            "store": [
+              [
+                "fresh",
+                "새 설치"
+              ],
+              [
+                "reuse",
+                "기존 데이터 사용"
+              ]
+            ],
+            "validator": {
+              "allowBlank": false
+            }
+          }
+        ]
+      },
+      {
+        "type": "textfield",
+        "desc": "새 설치에는 빈 전용 공유 폴더를 선택하세요. 기존 데이터를 사용할 때는 readeck/config.toml과 readeck/data가 있는 원래 폴더를 지정하세요.",
+        "subitems": [
+          {
+            "key": "wizard_share_name",
+            "desc": "공유 폴더",
+            "defaultValue": "@PKG_ID@",
+            "validator": {
+              "allowBlank": false,
+              "regex": {
+                "expr": "/^[\\w _-]+$/",
+                "errorText": "최상위 공유 폴더 이름을 입력하세요."
+              }
+            }
+          }
+        ]
+      },
+      {
+        "desc": "SQLite는 NAS의 로컬 저장소에 두세요. 패키지 계정과 신뢰하는 관리자만 공유 폴더에 접근하도록 제한하세요."
+      }
+    ]
+  }
+]
