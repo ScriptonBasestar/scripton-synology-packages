@@ -1,0 +1,199 @@
+[
+  {
+    "step_title": "@DISPLAYNAME@ data folder",
+    "items": [
+      {
+        "type": "combobox",
+        "desc": "The primary instance accepts local connections only. Automatic installation reuses the existing instance or creates one in an empty folder.",
+        "subitems": [
+          {
+            "key": "wizard_install_mode",
+            "desc": "Installation mode",
+            "defaultValue": "auto",
+            "editable": false,
+            "store": [
+              [
+                "auto",
+                "Automatic setup (recommended)"
+              ],
+              [
+                "reuse",
+                "Use existing server data"
+              ],
+              [
+                "fresh",
+                "Set up a new server"
+              ]
+            ],
+            "validator": {
+              "allowBlank": false
+            }
+          }
+        ]
+      },
+      {
+        "type": "textfield",
+        "desc": "Choose a dedicated shared folder for data and backups. To reuse an installation, select its original folder.",
+        "subitems": [
+          {
+            "key": "wizard_share_name",
+            "desc": "Shared folder",
+            "defaultValue": "@PKG_ID@",
+            "validator": {
+              "allowBlank": false,
+              "regex": {
+                "expr": "/^[\\w _-]+$/",
+                "errorText": "Use a top-level shared folder name (letters, digits, space, _ and -)."
+              }
+            }
+          }
+        ]
+      },
+      {
+        "desc": "Restrict access to this folder to administrators."
+      },
+      {
+        "desc": "Removing the package retains the share and backups. To use another volume, create the share there first."
+      }
+    ]
+  },
+  {
+    "step_title": "Primary instance",
+    "items": [
+      {
+        "desc": "These settings apply only to new instances. Leave passwords blank when reusing data."
+      },
+      {
+        "type": "textfield",
+        "subitems": [
+          {
+            "key": "wizard_valkey_port",
+            "desc": "Local port",
+            "defaultValue": "@PORT_VALKEY@",
+            "validator": {
+              "allowBlank": false,
+              "regex": {
+                "expr": "/^[0-9]{1,5}$/",
+                "errorText": "Enter a port between 1024 and 65535."
+              }
+            }
+          }
+        ]
+      },
+      {
+        "type": "textfield",
+        "subitems": [
+          {
+            "key": "wizard_valkey_maxmemory_mb",
+            "desc": "Memory limit (MiB)",
+            "defaultValue": "128",
+            "validator": {
+              "allowBlank": false,
+              "regex": {
+                "expr": "/^[0-9]{1,5}$/",
+                "errorText": "Enter a value from 16 to 65536 MiB."
+              }
+            }
+          }
+        ]
+      },
+      {
+        "type": "combobox",
+        "subitems": [
+          {
+            "key": "wizard_valkey_persistence",
+            "desc": "Persistence",
+            "defaultValue": "rdb",
+            "validator": {
+              "allowBlank": false
+            },
+            "editable": false,
+            "store": [
+              [
+                "rdb",
+                "RDB snapshots"
+              ],
+              [
+                "aof",
+                "AOF log"
+              ],
+              [
+                "both",
+                "RDB + AOF"
+              ]
+            ]
+          }
+        ]
+      },
+      {
+        "type": "combobox",
+        "subitems": [
+          {
+            "key": "wizard_valkey_policy",
+            "desc": "When memory is full",
+            "defaultValue": "noeviction",
+            "validator": {
+              "allowBlank": false
+            },
+            "editable": false,
+            "store": [
+              [
+                "noeviction",
+                "Reject writes"
+              ],
+              [
+                "allkeys-lru",
+                "Evict least recently used keys"
+              ],
+              [
+                "allkeys-lfu",
+                "Evict least frequently used keys"
+              ]
+            ]
+          }
+        ]
+      },
+      {
+        "type": "textfield",
+        "subitems": [
+          {
+            "key": "wizard_valkey_username",
+            "desc": "Application user",
+            "defaultValue": "app",
+            "validator": {
+              "allowBlank": false,
+              "regex": {
+                "expr": "/^[a-z][a-z0-9_-]{0,31}$/",
+                "errorText": "Use up to 32 lowercase letters, digits, underscores or hyphens, starting with a letter."
+              }
+            }
+          }
+        ]
+      },
+      {
+        "type": "password",
+        "desc": "For a new installation, enter a password of 12–128 printable ASCII characters.",
+        "subitems": [
+          {
+            "key": "wizard_valkey_password",
+            "desc": "Password",
+            "validator": {
+              "allowBlank": true,
+              "minLength": 12,
+              "maxLength": 128
+            }
+          },
+          {
+            "key": "wizard_valkey_password_confirm",
+            "desc": "Confirm password",
+            "validator": {
+              "allowBlank": true,
+              "minLength": 12,
+              "maxLength": 128
+            }
+          }
+        ]
+      }
+    ]
+  }
+]

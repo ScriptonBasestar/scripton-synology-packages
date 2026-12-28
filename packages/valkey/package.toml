@@ -1,0 +1,72 @@
+schema = 1
+
+[package]
+name = "valkey"
+description = "Local Valkey instances with per-instance memory, persistence and access controls."
+description_krn = "NAS 내부에서 인스턴스별 메모리와 저장 방식, 접근 권한을 관리하는 Valkey 서버입니다."
+maintainer = "ScriptonBasestar"
+maintainer_url = "https://github.com/ScriptonBasestar"
+support_url = "https://github.com/ScriptonBasestar/scripton-synology-packages"
+helpurl = "https://valkey.io/topics/"
+license = "BSD-3-Clause"
+os_min_ver = "7.2-64570"
+arches = ["x86_64", "aarch64"]
+unverified_arches = ["x86_64", "aarch64"]
+install_dep_packages = []
+
+[upstream]
+kind = "apt"
+host_glibc = "2.36"
+# The manager invokes the matching Debian loader directly. All libc symbols
+# resolve in that private runtime. DSM's own Python and services stay untouched.
+host_libs = ["linux-vdso.so.1"]
+payload = [
+    "usr/bin/valkey-server", "usr/bin/valkey-check-rdb", "usr/bin/valkey-cli",
+    "usr/lib/*-linux-gnu/*.so*", "lib/*-linux-gnu/*.so*",
+    "usr/share/doc/*", "usr/share/doc/*/copyright",
+]
+source_url = "https://github.com/valkey-io/valkey/tree/{version}"
+
+[upstream.arch_map]
+x86_64 = "amd64"
+aarch64 = "arm64"
+
+[upstream.sources.debian]
+url = "https://deb.debian.org/debian"
+suites = ["trixie", "trixie-updates"]
+component = "main"
+archive_url = "https://snapshot.debian.org/file/{sha1}"
+source_page = "https://snapshot.debian.org/package/{source}/{source_version}/"
+signing_keys = [
+    { fpr = "04B54C3CDCA79751B16BC6B5225629DF75B188BD", url = "https://ftp-master.debian.org/keys/archive-key-13.asc" },
+]
+
+[upstream.sources.debian-security]
+url = "https://deb.debian.org/debian-security"
+suites = ["trixie-security"]
+component = "main"
+archive_url = "https://snapshot.debian.org/file/{sha1}"
+source_page = "https://snapshot.debian.org/package/{source}/{source_version}/"
+signing_keys = [
+    { fpr = "5E04A1E3223A19A20706E20F9904613D4CCE68C6", url = "https://ftp-master.debian.org/keys/archive-key-13-security.asc" },
+]
+
+[upstream.select.versioned]
+source = "debian"
+packages = ["valkey-server", "valkey-tools"]
+
+[upstream.select.libraries]
+sources = ["debian", "debian-security"]
+packages = ["gcc-14-base", "libatomic1", "libcap2", "libgcc-s1", "libc6",
+            "libjemalloc2", "liblzf1", "libssl3t64", "libstdc++6",
+            "libsystemd0", "libzstd1", "zlib1g"]
+
+[channels.stable]
+id = "scripton-valkey"
+displayname = "Scripton Valkey"
+version = "8.1.1"
+revision = 1
+track = "major"
+changelog = "로컬 인스턴스별 메모리, 저장 정책과 접근 계정, 백업을 관리합니다."
+ports = { valkey = 6379 }
+vars = {}

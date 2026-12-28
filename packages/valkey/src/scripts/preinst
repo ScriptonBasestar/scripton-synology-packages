@@ -1,0 +1,22 @@
+#!/bin/sh
+set -eu
+[ -x /usr/bin/python3 ] || { echo "DSM built-in Python 3 is required" >&2; exit 1; }
+if [ "$SYNOPKG_PKG_STATUS" = INSTALL ]; then
+    /usr/bin/python3 -I - <<'PY'
+import os
+import re
+import sys
+from pathlib import Path
+
+name = os.environ.get("wizard_share_name", "")
+if not name.strip() or not re.fullmatch(r"[\w -]+", name):
+    sys.exit("Choose a valid dedicated shared folder in the installation wizard")
+choice = os.environ.get("wizard_share_choice", "default")
+if choice not in ("default", "create", "select"):
+    sys.exit("Invalid shared folder selection")
+if choice != "default":
+    found = any(os.path.lexists(volume / name) for volume in Path("/").glob("volume[0-9]*"))
+    if found != (choice == "select"):
+        sys.exit("Shared folder selection has changed. Refresh the installation wizard")
+PY
+fi

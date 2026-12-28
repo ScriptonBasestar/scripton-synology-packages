@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from functools import cmp_to_key
 
 
@@ -19,7 +20,10 @@ def split_version(version: str) -> tuple[int, str, str]:
 
 
 def upstream_part(version: str) -> str:
-    return split_version(version)[1]
+    # Debian repacks upstream tarballs without non-DFSG content. Keep the full
+    # repack version for dpkg ordering, source attribution and the signed lock.
+    upstream = split_version(version)[1]
+    return re.sub(r"(?<=\d)\+dfsg\d*$", "", upstream)
 
 
 def _order(char: str) -> int:
