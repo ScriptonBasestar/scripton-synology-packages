@@ -21,7 +21,7 @@ PACKAGE = "@PKG_ID@"
 ROOT = "/var/packages/" + PACKAGE
 CONTROL = ROOT + "/scripts/instancectl"
 TOKEN_COOKIE = "postgresql_manager_csrf"
-MAX_BODY = 16384
+MAX_BODY = 262144
 def diagnostic(event):
     # Only caller-supplied stage names, status codes and numeric IDs go to syslog.
     syslog.syslog(syslog.LOG_NOTICE, "pid=%d %s" % (os.getpid(), event))
@@ -240,9 +240,16 @@ def migration(form, name):
     return reply["result"]
 
 
-def execute(form):
+def execute(form, user):
     action = form["action"]
     name = form.get("instance", "")
+    if action in ("settings-read", "settings-preview", "settings-apply"):
+        sys.path.insert(0, ROOT + "/target/lib")
+        import pg_settings
+        try:
+            return pg_settings.handle(form, user)
+        except pg_settings.Error as error:
+            raise UserError(str(error)) from error
     if action in ("backup-start", "backup-status"):
         shares = [os.path.realpath(entry.path) for entry in os.scandir(ROOT + "/shares") if entry.is_dir()]
         if len(shares) != 1:
@@ -333,7 +340,7 @@ def handle():
     form = read_form()
     if not hmac.compare_digest(form.get("token", ""), token) or not check_token(token, user, session, origin):
         raise UserError("요청 인증이 만료됐습니다. 새로고침하세요.", "403 Forbidden")
-    return execute(form), []
+    return execute(form, user), []
 
 
 try:

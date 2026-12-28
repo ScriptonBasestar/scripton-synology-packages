@@ -174,9 +174,9 @@ id = "scripton-postgresql"
 displayname = "Scripton PostgreSQL"
 version = "18.7"
 package_version = "0.1.0"
-revision = 6
+revision = 7
 # version selects the root runtime. package_version controls the DSM release line.
 track = "major"
-changelog = "Forgejo LTS와 Stable의 채널별 패키지 계정에만 전용 DB를 발급합니다."
+changelog = "인스턴스별 서버 설정과 접속 정책을 검토하고 변경 이력에서 복원할 수 있습니다."
 ports = { postgres = 5433 }
 vars = { PG_NEW_MAJOR = "19" }
