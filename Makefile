@@ -69,3 +69,8 @@ public-check: ## Inspect staged files for publication risks
 
 public-history: ## Inspect all locally reachable refs in a full clone
 	$(UV) run --frozen python .github/scripts/check-public.py --history
+
+.PHONY: pg-integration
+pg-integration: ## Build and exercise a fresh PostgreSQL SPK on a Linux x86_64 runner
+	$(UV) run --frozen ruff check --target-version py312 .github/scripts/pg-runtime-ci.py
+	UV="$(UV)" bash .github/scripts/pg-runtime-ci.sh
