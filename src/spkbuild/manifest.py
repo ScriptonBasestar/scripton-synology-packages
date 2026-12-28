@@ -16,7 +16,7 @@ from .tomltable import FPR_RE, NAME_RE, ManifestError, Table
 
 SCHEMA_VERSION = 1
 SUPPORTED_ARCHES = ("x86_64", "aarch64")
-SUPPORTED_COMPRESSION = ("xz", "none")
+SUPPORTED_COMPRESSION = ("xz", "none", "tar.gz")
 SUPPORTED_UPSTREAM_KINDS = ("release", "apt")
 # How a channel follows upstream: "latest" also reports newer major versions,
 # "major" stays on its major line silently (e.g. an LTS line).
@@ -37,6 +37,8 @@ class ReleaseUpstream:
 
     url: str
     compression: str
+    github_release: str | None
+    archive_member: str | None
     signature_suffix: str
     checksum_suffix: str
     signing_key_fpr: str
@@ -142,11 +144,31 @@ def _parse_release_upstream(t: Table, arches: tuple[str, ...]) -> ReleaseUpstrea
     for field in ("{version}", "{asset}"):
         if field not in url:
             raise ManifestError(f"{t.ctx}.url: must contain {field}")
+    repo = None
+    if t.has("github_release"):
+        repo = t.get_str(
+            "github_release", re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9][A-Za-z0-9_.-]*$")
+        )
+        tag = t.get_str("tag_format")
+        if (
+            tag not in ("v{version}", "{version}")
+            or url != f"https://github.com/{repo}/releases/download/{tag}/{{asset}}"
+        ):
+            raise ManifestError(
+                f"{t.ctx}: GitHub asset URL must match the repository and version tag"
+            )
+    member = None
+    if compression == "tar.gz":
+        member = t.get_str("archive_member", re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._+-]*$"))
     assets_t = t.get_table("assets")
     assets: dict[str, str] = {}
     for arch in arches:
         asset = assets_t.get_str(arch)
-        if "{version}" not in asset:
+        if repo and not re.fullmatch(
+            r"[a-zA-Z0-9][a-zA-Z0-9._+-]*", asset.replace("{version}", "1")
+        ):
+            raise ManifestError(f"{assets_t.ctx}.{arch}: invalid GitHub asset name")
+        if not repo and "{version}" not in asset:
             raise ManifestError(f"{assets_t.ctx}.{arch}: must contain {{version}}")
         assets[arch] = asset
     assets_t.finish()
@@ -159,10 +181,12 @@ def _parse_release_upstream(t: Table, arches: tuple[str, ...]) -> ReleaseUpstrea
     upstream = ReleaseUpstream(
         url=url,
         compression=compression,
-        signature_suffix=t.get_str("signature_suffix"),
-        checksum_suffix=t.get_str("checksum_suffix"),
-        signing_key_fpr=t.get_str("signing_key_fpr", FPR_RE),
-        signing_key_url=t.get_str("signing_key_url"),
+        github_release=repo,
+        archive_member=member,
+        signature_suffix="" if repo else t.get_str("signature_suffix"),
+        checksum_suffix="" if repo else t.get_str("checksum_suffix"),
+        signing_key_fpr="" if repo else t.get_str("signing_key_fpr", FPR_RE),
+        signing_key_url="" if repo else t.get_str("signing_key_url"),
         install_as=install_as,
         assets=assets,
         releases_api=t.get_str("releases_api"),

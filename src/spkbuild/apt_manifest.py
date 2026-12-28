@@ -27,7 +27,7 @@ class AptSource:
     name: str
     url: str
     suites: tuple[str, ...]
-    component: str
+    component: str | None
     signing_keys: tuple[SigningKey, ...]
     # Durable download fallback for pool files the repository later drops.
     archive_url: str
@@ -119,15 +119,21 @@ def _parse_source(name: str, t: Table) -> AptSource:
         key_t.finish()
     if not keys:
         raise ManifestError(f"{t.ctx}.signing_keys: at least one key is required")
+    flat = t.get_bool("flat") if t.has("flat") else False
+    suites = t.get_str_list("suites", NAME_RE)
+    if flat and (len(suites) != 1 or t.has("component")):
+        raise ManifestError(f"{t.ctx}: flat sources require one codename and no component")
     source = AptSource(
         name=name,
         url=t.get_str("url", HTTPS_RE).rstrip("/"),
-        suites=t.get_str_list("suites", NAME_RE),
-        component=t.get_str("component", NAME_RE),
+        suites=suites,
+        component=None if flat else t.get_str("component", NAME_RE),
         signing_keys=tuple(keys),
         archive_url=_url_template(t, "archive_url", _ARCHIVE_FIELDS),
         source_page=_url_template(t, "source_page", _SOURCE_PAGE_FIELDS),
     )
+    if flat and "{pool_dir}" in source.source_page:
+        raise ManifestError(f"{t.ctx}: flat sources have no pool directory")
     t.finish()
     return source
 

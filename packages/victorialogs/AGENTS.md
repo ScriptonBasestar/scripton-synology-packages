@@ -8,9 +8,12 @@ a build target.
 
 - The [v1.57.0 release](https://github.com/VictoriaMetrics/VictoriaLogs/releases/tag/v1.57.0)
   publishes Linux amd64 and arm64 archives with checksum text. Neither archive has
-  a detached OpenPGP signature. The current release loader handles raw or xz
-  binaries and requires a pinned signer. A signed tarball would also need safe
-  extraction of its single expected executable.
+  a detached OpenPGP signature.
+- The GitHub attestation lookup returned HTTP 404 for both Linux archive digests
+  on 2026-12-28. Check future releases for a verifiable release attestation or
+  detached OpenPGP signatures and checksums before locking. For verified tarballs,
+  set `compression = "tar.gz"` and name the exact top-level executable in
+  `archive_member`. Never trust a checksum alone.
 - The Debian main pool and [WakeMeOps catalog](https://docs.wakemeops.com/packages/)
   had no VictoriaLogs entry on 2026-12-28. Check for signed repository metadata
   and both architectures before selecting an apt source. Keep the server separate

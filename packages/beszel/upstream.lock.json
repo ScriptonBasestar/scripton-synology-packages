@@ -1,0 +1,23 @@
+{
+  "schema": 2,
+  "artifacts": {
+    "0.21.2": {
+      "aarch64": [
+        {
+          "asset": "beszel_linux_arm64.tar.gz",
+          "url": "https://github.com/henrygd/beszel/releases/download/v0.21.2/beszel_linux_arm64.tar.gz",
+          "sha256": "884f8b16b80032f2782ceead2cae8aaab020232d7277e724cd17bca2b8ef8327",
+          "signed_by": "github:henrygd/beszel@v0.21.2"
+        }
+      ],
+      "x86_64": [
+        {
+          "asset": "beszel_linux_amd64.tar.gz",
+          "url": "https://github.com/henrygd/beszel/releases/download/v0.21.2/beszel_linux_amd64.tar.gz",
+          "sha256": "7d0b8d9547e36aa05230763fed3d9b75fb5a72e37b9d813712ba1c0c21fed045",
+          "signed_by": "github:henrygd/beszel@v0.21.2"
+        }
+      ]
+    }
+  }
+}

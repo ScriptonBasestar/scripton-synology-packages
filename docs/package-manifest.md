@@ -36,7 +36,7 @@ install_dep_packages = ["Git"]   # DSM 패키지 ID, 없으면 []
 [upstream]
 kind = "release"
 url = "https://.../v{version}/{asset}"   # {version}, {asset} 필수
-compression = "xz"                         # xz | none
+compression = "xz"                         # xz | none | tar.gz
 signature_suffix = ".asc"                  # 분리 서명 = url + suffix
 checksum_suffix = ".sha256"                # 업스트림 체크섬 = url + suffix
 signing_key_fpr = "<40자리 대문자 주 키 지문>"
@@ -69,6 +69,23 @@ vars = { CHANNEL_DIR = "stable" }                         # 채널별 추가 템
 잠금 파일 갱신은 `make lock PKG=<name>`으로 한다.
 같은 메이저 안의 새 릴리스는 `upstream-update` 워크플로가 이 작업을 PR로 대신 올린다([release.md](release.md)).
 패키징만 바꾸면(스크립트, 설정) `revision`을 올린다. DSM은 버전 문자열이 커져야 업그레이드로 인식한다.
+
+### 릴리스 증명과 압축 파일
+
+기본 검증 방식은 GPG 분리 서명과 체크섬이다. GitHub에서 릴리스 증명을 발급하는 제품은
+`[upstream]`에 `github_release = "henrygd/beszel"`처럼 저장소를 명시할 수 있다.
+이 경우 네 가지 GPG 관련 필드(`signature_suffix`, `checksum_suffix`, `signing_key_fpr`,
+`signing_key_url`)를 생략한다. 두 방식을 섞거나 검증 실패 후 다른 방식으로 전환할 수 없다.
+
+- `tag_format`은 `v{version}` 또는 `{version}`이다. 예를 들어
+  `url = "https://github.com/henrygd/beszel/releases/download/v{version}/{asset}"`처럼
+  저장소와 태그가 일치해야 한다. GitHub 방식에서는 파일명에 버전이 없어도 된다.
+- 잠금 생성 시 [GitHub CLI의 릴리스 파일 검증](https://cli.github.com/manual/gh_release_verify-asset)을
+  지원하는 인증된 환경이 필요하다. 지정한 저장소와 태그의 증명으로 내려받은 파일을 검증한다.
+  빌드에서는 잠금 파일의 SHA-256을 대조한다.
+- `compression = "tar.gz"`이면 `archive_member = "beszel"`처럼 최상위 파일명을 지정한다.
+  이름이 정확히 일치하는 비어 있지 않은 일반 파일 하나만 읽는다. 링크, 중복, 누락은 오류다.
+  다른 항목은 풀지 않으므로 배포에 필요한 라이선스는 별도로 확인한다.
 
 ## apt 방식의 `[upstream]`
 
@@ -113,7 +130,13 @@ libpq5 = ["pgdg"]
   `1.145.0+ds1-2`는 채널 `1.145.0`과 대응한다. 잠금과 다운그레이드 검사는 Debian 버전 전체를 쓴다.
 - 선택하는 패키지는 모두 명시한다. `Depends:`를 따라가지 않는다. 빠진 라이브러리는 빌드의 ELF 검사가 알려 준다.
 - 정의한 저장소를 쓰지 않거나, 정의하지 않은 저장소를 참조하면 오류다. 한 패키지를 두 번 선택할 수 없다.
-- 서명된 색인의 `Filename`은 `pool/` 아래 또는 해당 색인과 같은 `dists/<suite>/<component>/binary-<arch>/` 바로 아래의 .deb 파일을 가리킨다.
+- 기본 형식에서 서명된 색인의 `Filename`은 `pool/` 아래 또는 해당 색인과 같은 `dists/<suite>/<component>/binary-<arch>/` 바로 아래의 .deb 파일을 가리킨다.
+- 저장소 루트에 `Release`, `Release.gpg`, `Packages` 색인이 함께 있는 경우에만 해당
+  `[upstream.sources.<이름>]`에 `flat = true`를 지정한다. `component`는 생략하고
+  `suites`에는 서명된 `Codename` 하나만 쓴다. 예를 들어 `suites = ["stable"]`이다.
+  색인은 기본 형식과 같은 압축 형식과 서명·만료·해시 검사를 거친다. 아키텍처는 각 항목에서 확인한다.
+  `Filename`은 루트 바로 아래의 `파일명.deb` 또는 `./파일명.deb`만 허용한다.
+  `archive_url`의 `{filename}`에는 앞의 `./`를 뺀 이름이 들어간다. `source_page`에는 `{pool_dir}`를 쓸 수 없다.
 - `archive_url`은 저장소가 파일을 지운 뒤의 대체 다운로드 위치다. `{sha1}`은 snapshot.debian.org의 `/file/<sha1>` 형식에 쓴다.
   릴리스 경로에는 소스 버전 `{source_version}`과 디렉터리를 제외한 파일명 `{asset}`을 쓸 수 있다.
 - `source_page`는 릴리스 노트의 대응 소스 링크다. `{pool_dir}`은 `.deb`가 있던 pool 디렉터리다.
@@ -139,11 +162,11 @@ lock은 `make lock`이 만든다. 직접 고치지 않는다. 형식은 `artifac
 | 필드 | 내용 |
 | --- | --- |
 | `asset`, `url`, `sha256` | 파일 이름, 다운로드 URL, 고정 해시 |
-| `signed_by` | 검증에 성공한 고정 주 키 지문 (여러 개면 쉼표로 구분) |
+| `signed_by` | GPG 서명 키 지문(apt는 주 키 지문) 또는 `github:소유자/저장소@태그` |
 | `repository`, `package`, `deb_version` | apt 전용. 저장소 이름, 바이너리 패키지와 버전 |
 | `source`, `source_version`, `archive_url` | apt 전용. 소스 패키지와 대체 다운로드 URL |
 
-- `release`: 산출물의 GPG 분리 서명을 고정 키로 확인하고 업스트림 `.sha256`과 대조한다. 항목은 아키텍처당 하나다.
+- `release`: 산출물의 GPG 분리 서명을 고정 키로 확인하고 업스트림 `.sha256`과 대조한다. GitHub 방식은 지정한 릴리스 증명을 검증한다. 항목은 아키텍처당 하나다.
 - `apt`: suite의 `Release`를 `Release.gpg`로 검증한다. 고정 키의 유효한 서명이 하나 이상 필요하고,
   잘못되었거나 만료·폐기된 서명이 있으면 거부한다. 고정하지 않은 키의 공동 서명(공개 키 없음)은 무시한다.
   그다음 `Release`의 SHA-256 → `Packages` 색인 → `.deb`의 SHA-256 순서로 확인한다.
@@ -177,7 +200,7 @@ NAS에서 정해지는 값(사용자, 경로, 주소)은 설치 스크립트가 
 ## 새 패키지 추가 (자체 제품 포함)
 
 1. 업스트림 방식을 고른다.
-   - `release`: 제품 저장소 CI가 아키텍처별 **정적 linux 바이너리**와 **분리 GPG 서명**, `.sha256`을 릴리스로 올리게 한다.
+   - `release`: 제품 저장소 CI가 아키텍처별 **정적 linux 바이너리**와 **분리 GPG 서명**, `.sha256`을 릴리스로 올리거나 GitHub 릴리스 증명을 사용한다.
    - `apt`: 서명된 저장소와 주 키 지문을 공식 문서에서 확인한다.
 2. `packages/<name>/`을 만들고 `package.toml`, `LICENSE`, `src/`를 채운다. 같은 방식의 기존 패키지를 출발점으로 쓴다.
 3. `ports`는 `make list`로 기존 포트를 확인해 겹치지 않게 고른다.

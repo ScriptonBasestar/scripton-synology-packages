@@ -374,10 +374,23 @@ class _DeterministicTar:
         self._tar.addfile(info)
 
 
-def _decompress(artifact: Path, compression: str, dest: Path) -> None:
+def _decompress(artifact: Path, compression: str, dest: Path, member: str | None) -> None:
     if compression == "xz":
         with lzma.open(artifact, "rb") as src, dest.open("wb") as out:
             shutil.copyfileobj(src, out, 1 << 20)
+    elif compression == "tar.gz":
+        # Never materialize archive paths, links, metadata or other entries.
+        try:
+            with tarfile.open(artifact, "r:gz") as archive:
+                matches = [item for item in archive if item.name == member]
+                if len(matches) != 1 or not matches[0].isfile() or matches[0].size <= 0:
+                    raise AssembleError(
+                        f"{artifact.name}: expected one regular file named {member}"
+                    )
+                with archive.extractfile(matches[0]) as src, dest.open("wb") as out:
+                    shutil.copyfileobj(src, out, 1 << 20)
+        except (tarfile.TarError, OSError, EOFError) as exc:
+            raise AssembleError(f"{artifact.name}: invalid tar.gz: {exc}") from exc
     elif compression == "none":
         shutil.copyfile(artifact, dest)
     else:
@@ -417,7 +430,7 @@ def _upstream_payload(
         return _apt_payload(pkg, up, arch, artifacts)
     (artifact,) = artifacts
     binary = work / "upstream-binary"
-    _decompress(artifact, up.compression, binary)
+    _decompress(artifact, up.compression, binary, up.archive_member)
     return [(up.install_as, binary, 0o755)]
 
 

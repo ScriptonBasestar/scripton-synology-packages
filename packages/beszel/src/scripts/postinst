@@ -1,0 +1,9 @@
+#!/bin/sh
+# shellcheck source-path=SCRIPTDIR source=common
+. "$(dirname "$0")/common"
+require_share || exit 1
+case "${SYNOPKG_PKG_STATUS:-}" in
+    INSTALL) check_state install ;;
+    UPGRADE) check_state reuse ;;
+    *) fail "unknown Beszel Hub installation status" ;;
+esac

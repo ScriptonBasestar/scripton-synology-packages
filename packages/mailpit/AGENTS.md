@@ -10,10 +10,11 @@ adding a build target.
   provides Linux amd64 and arm64 archives. Its [build workflow](https://github.com/axllent/mailpit/blob/v1.35.1/.github/workflows/build-release.yml)
   packages the binary, license and README without detached OpenPGP signatures
   or checksum sidecars. GitHub asset digests alone cannot establish signer identity.
-- For a release source, verify the upstream primary key fingerprint independently
-  and require signatures and checksums on both artifacts. The existing loader
-  accepts a raw or xz-compressed binary. A signed tarball would also need shared
-  support for extracting only the named regular file after verification.
+- The GitHub attestation lookup returned HTTP 404 for both Linux archive digests
+  on 2026-12-28. Check future releases for a verifiable release attestation or
+  detached OpenPGP signatures and checksums before locking. For verified tarballs,
+  set `compression = "tar.gz"` and name the exact top-level executable in
+  `archive_member`. Never trust a checksum alone.
 - For an apt source, verify signed repository metadata, both architectures and
   DSM runtime compatibility. Termux 1.35.1 uses Android's /system/bin/linker64
   on both architectures. Its packages cannot run on DSM.
