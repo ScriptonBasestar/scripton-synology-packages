@@ -118,7 +118,7 @@ amd64와 arm64 모두 같은 이름의 패키지는 없었다. 이름이 다른 
 ## 구현 자료
 
 - [빌드 구조와 검증](architecture.md) · [패키지 매니페스트와 소스 트리](package-manifest.md)
-- [관리 화면 설계](package-manager-ui.md) · [설치 마법사](package-wizard.md) · [관리 화면 구현](package-manager-screen.md)
+- [설치와 운영 모범 가이드](package-manager-ui.md) · [설치 마법사](package-wizard.md) · [관리 화면 구현](package-manager-screen.md)
 - [릴리스와 업스트림 갱신](release.md)
 
 변경한 패키지는 해당 채널과 아키텍처로 다시 빌드하세요. 정적 검사와 실제 DSM에서 확인한 결과는 구분해서 기록하세요.

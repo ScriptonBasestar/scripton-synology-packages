@@ -33,6 +33,8 @@
 
 데이터를 모두 보존하는 제품도 제거 대상 프로그램, 남는 공유 폴더의 실제 경로와 인스턴스, 재설치 때 선택할 폴더를 표시한다. 진행 중인 작업이 제거를 막으면 대상 이름과 관리 화면의 완료·복구 동작을 안내한다. 목록 조회 실패는 빈 목록과 구분하고, 조회 오류가 삭제로 이어지지 않는지 확인한다. [PostgreSQL 제거 단계](../packages/postgresql/src/wizard/uninstall_uifile.sh)
 
+단일 공유 폴더를 그대로 남기는 제품은 [마법사 설정](package-manifest.md#서비스와-마법사)의 `reinstall`로 [공통 제거 화면](../shared/wizard/uninstall_uifile.sh)을 사용한다. 폴더 이름과 실제 경로를 구분해 표시한다. 경로가 없거나 여러 개이면 원래 이름을 확인하라는 경고가 나와야 한다. [Gatus](../packages/gatus/src/wizard/install.toml)처럼 폴더 선택만 필요한 경우와 [Miniflux](../packages/miniflux/src/wizard/install.toml)처럼 별도 DB가 필요한 경우의 안내를 구분한다. 인스턴스 목록, 이관 상태나 삭제 선택이 필요한 제품은 전용 화면을 유지한다.
+
 ## 내부 백업의 보존 경계
 
 데이터 공유 폴더 안에 백업을 허용한다면 보존할 하위 경로를 하나 정해 백업과 삭제 양쪽에서 제외한다. 두 번째 백업에 첫 번째 백업 파일이 들어가지 않는지 확인한다. 폐기 가능한 데이터로 제거·재설치를 진행해 보존한 백업이 남고 다시 읽히는지도 별도로 확인한다. [Forgejo 백업·제거 구현](../packages/forgejo/src/payload/lib/lifecycle_backup.py)

@@ -191,7 +191,20 @@ def render_templates(pkg: Package, ch: Channel, arch: str) -> dict[str, tuple[by
         for path in _files(directory):
             rel = path.relative_to(directory).as_posix()
             if src_name == "wizard" and rel == "install.toml":
-                for filename, template in render_wizards(directory).items():
+                forms, reinstall = render_wizards(directory)
+                if reinstall:
+                    if any(directory.glob("uninstall_uifile*")):
+                        raise AssembleError(f"{path}: duplicate uninstall wizard source")
+                    source = pkg.root.parent.parent / "shared/wizard/uninstall_uifile.sh"
+                    variables = dict(
+                        values, REINSTALL_KO=ascii(reinstall.ko), REINSTALL_EN=ascii(reinstall.en)
+                    )
+                    script = render(
+                        source.read_text(encoding="utf-8"), variables, str(source)
+                    ).encode()
+                    for suffix in ("", "_krn"):
+                        rendered[f"{spk_name}/uninstall_uifile{suffix}.sh"] = (script, 0o755)
+                for filename, template in forms.items():
                     if any(
                         (directory / name).exists()
                         for name in (filename, "install_uifile.sh", "install_uifile_krn.sh")

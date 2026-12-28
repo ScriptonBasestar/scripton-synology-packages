@@ -46,7 +46,7 @@ packages = ["gatus"]
 id = "scripton-gatus"
 displayname = "Gatus"
 version = "5.38.0"
-revision = 2
+revision = 3
 track = "latest"
 changelog = "Recognize exited processes during shutdown while retaining live process identity checks."
 ports = { http = 8651 }

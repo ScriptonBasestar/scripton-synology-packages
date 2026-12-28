@@ -46,7 +46,7 @@ packages = ["zot"]
 id = "scripton-zot"
 displayname = "Zot"
 version = "2.1.24"
-revision = 3
+revision = 4
 track = "latest"
 changelog = "Recognize exited processes during shutdown while retaining live process identity checks."
 ports = { http = 8654 }

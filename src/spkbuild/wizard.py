@@ -122,7 +122,7 @@ def _field(item: Table, kind: str) -> WizardField:
     )
 
 
-def load_wizard(path: Path) -> list[tuple[Text, list[WizardField | Text]]]:
+def load_wizard(path: Path) -> tuple[list[tuple[Text, list[WizardField | Text]]], Text | None]:
     """Read one form, rejecting duplicate fields and incomplete translations."""
     try:
         form = Table(tomllib.loads(path.read_text(encoding="utf-8")), str(path))
@@ -150,15 +150,18 @@ def load_wizard(path: Path) -> list[tuple[Text, list[WizardField | Text]]]:
             raise ManifestError(f"{step.ctx}: empty step")
         step.finish()
         steps.append((title, items))
+    reinstall = _text(form, "reinstall") if form.has("reinstall") else None
+    if reinstall and _TOKEN.search(reinstall.en):
+        raise ManifestError(f"{path}: reinstall instructions must be plain text")
     form.finish()
     if not keys:
         raise ManifestError(f"{path}: expected at least one input field")
-    return steps
+    return steps, reinstall
 
 
-def render_wizards(directory: Path) -> dict[str, str]:
+def render_wizards(directory: Path) -> tuple[dict[str, str], Text | None]:
     """Return templates before assembly substitutes package and channel values."""
-    steps = load_wizard(directory / "install.toml")
+    steps, reinstall = load_wizard(directory / "install.toml")
     outputs = {}
     for language, filename in _OUTPUTS.items():
         pages = [
@@ -174,4 +177,4 @@ def render_wizards(directory: Path) -> dict[str, str]:
             for title, items in steps
         ]
         outputs[filename] = json.dumps(pages, ensure_ascii=False, indent=2) + "\n"
-    return outputs
+    return outputs, reinstall

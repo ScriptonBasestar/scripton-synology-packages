@@ -1,3 +1,5 @@
+reinstall = { en = "To reinstall, choose reuse and select the original shared folder. Keep the separate PostgreSQL database and application role as well.", ko = "재설치할 때 기존 데이터 사용을 선택하고 원래 공유 폴더를 지정하세요. 별도 PostgreSQL 데이터베이스와 앱 계정도 유지하세요." }
+
 [[steps]]
 title = { en = "Miniflux data folder", ko = "Miniflux 데이터 폴더" }
 

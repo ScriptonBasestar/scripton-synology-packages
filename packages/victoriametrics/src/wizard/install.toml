@@ -1,3 +1,5 @@
+reinstall = { en = "To reinstall, choose reuse and select the original shared folder.", ko = "재설치할 때 기존 데이터 사용을 선택하고 원래 공유 폴더를 지정하세요." }
+
 [[steps]]
 title = { en = "VictoriaMetrics data folder", ko = "VictoriaMetrics 데이터 폴더" }
 

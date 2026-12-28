@@ -308,4 +308,12 @@ Gatus의 `src/scripts/start-stop-status`를 참고한다. 공통 서비스는 �
 
 예를 들어 Beszel, Gatus, Grafana, Kopia, ntfy, VictoriaMetrics의 `src/wizard/install.toml`은 한영 문구, 입력 키와 제약을 함께 정의한다. 빌더가 설치용 JSON 두 개를 생성하므로 기존 설치 마법사 파일과 동시에 둘 수 없다. 동적 마법사를 사용하는 패키지는 기존 스크립트를 유지한다.
 
+전용 공유 폴더 하나의 내용을 모두 보존하는 제품은 [공통 제거 안내](package-wizard.md#제거-직전-안내)를 선택할 수 있다. `install.toml`의 첫 `[[steps]]` 앞에 다음처럼 치환 기호 없는 한영 문구를 둔다.
+
+```toml
+reinstall = { en = "Select the original share on reinstall.", ko = "재설치할 때 원래 공유 폴더를 선택하세요." }
+```
+
+이 항목은 안내 화면만 추가한다. 제거 스크립트의 데이터 처리 방식은 바꾸지 않는다. 자체 `uninstall_uifile*`과 함께 사용할 수 없다.
+
 카탈로그의 `compatibility.json`에서 채널, 아키텍처, DSM 최소 버전, 검증 보류 여부와 의존성 및 이관 정책을 확인할 수 있다. 기존 Package Center용 아키텍처별 인덱스 형식은 유지한다.
