@@ -14,6 +14,24 @@ make build PKG=postgresql
 make build PKG=valkey
 ```
 
+## 잠금 파일 기준의 장기 보관
+
+`spkbuild prefetch`는 현재 매니페스트가 요구하는 모든 채널과 런타임을 순회한다. 각 파일을 잠금 파일의 SHA-256과 대조한 후 보관한다. 기존 빌드 캐시에서 가져올 때도 같은 조건을 적용한다. 서명 검증과 잠금 파일 갱신은 기존 `lock` 절차에서만 수행한다. `lock`에서 새로 검증한 파일도 즉시 보관한다. 변경 없는 기존 항목까지 채우려면 `prefetch`를 실행한다.
+
+```sh
+uv run --frozen spkbuild prefetch
+uv run --frozen spkbuild prefetch --offline --arch x86_64 forgejo postgresql valkey
+uv run --frozen spkbuild build forgejo --arch x86_64 --offline
+```
+
+- 기본 위치는 `$XDG_DATA_HOME/spkbuild/objects`이며 XDG 설정이 없으면 `~/.local/share/spkbuild/objects`다. 별도 디스크에 보관하려면 `SPKBUILD_ARCHIVE`를 쓰기 가능한 절대 경로로 지정한다. 신뢰하는 사용자만 쓸 수 있게 한다.
+- 파일은 `sha256/<해시>/<원본 파일명>`에 저장한다. 별도 작업 트리와 이후 빌드가 재사용하며 매번 해시를 대조한다. `make clean`은 기본 보관소를 지우지 않는다. 이전 잠금 파일로 재빌드하려면 해당 객체도 보존해야 한다. 보관소와 잠금 파일을 함께 백업한다.
+- 기존 `build/cache`는 자동으로 참조한다. 다른 체크아웃의 파일은 `prefetch --from-cache` 뒤에 그 체크아웃의 `build/cache` 경로를 지정해 가져온다. 원본은 변경하지 않는다.
+- `--offline`은 패키지 원본 다운로드를 금지한다. 누락 또는 손상된 파일을 복구할 수 없으면 실패한다. `prefetch`와 `build`에 일괄 적용하려면 `SPKBUILD_OFFLINE=1`을 사용한다. uv 환경과 컨테이너 이미지는 별도로 준비해야 한다.
+- Linux CI는 전체 빌드와 x86_64 연동 검사의 캐시 키를 구분한다. 준비 단계에서 데이터를 검증하고 빌드 전에 Actions 캐시 저장을 요청한다. 호스팅 캐시는 만료될 수 있고 로컬 보관소가 자동으로 업로드되지 않는다. 첫 실행에는 원본 서버에 접근할 수 있어야 한다.
+
+## 잠금 파일 갱신
+
 업스트림 버전이나 동봉 패키지를 변경할 때는 다음 절차로 잠금 파일을 갱신합니다. 잠금 파일을 직접 편집하지 마세요.
 
 ```sh

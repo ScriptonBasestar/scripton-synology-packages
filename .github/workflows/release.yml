@@ -35,11 +35,12 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: build/cache
-          key: upstream-${{ hashFiles('packages/*/upstream.lock.json') }}
+          key: upstream-v2-release-${{ hashFiles('packages/*/upstream.lock.json') }}
           restore-keys: upstream-
       - name: Publish missing releases
         run: .github/scripts/publish-releases.sh
         env:
+          SPKBUILD_ARCHIVE: ${{ github.workspace }}/build/cache/objects
           GH_TOKEN: ${{ github.token }}
 
   package-source:

@@ -32,6 +32,8 @@ jobs:
       - run: make validate
       - run: make public-check
   full:
+    env:
+      SPKBUILD_ARCHIVE: ${{ github.workspace }}/build/cache/objects
     needs: check
     if: github.event_name != 'push'
     runs-on: ubuntu-24.04
@@ -41,11 +43,28 @@ jobs:
           persist-credentials: false
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
       - run: make sync
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: upstream
         with:
           path: build/cache
-          key: upstream-${{ hashFiles('packages/*/upstream.lock.json') }}
-          restore-keys: upstream-
+          key: upstream-v2-${{ inputs.stack_only && 'stack' || 'all' }}-${{ hashFiles('packages/*/upstream.lock.json') }}
+          restore-keys: |
+            upstream-v2-all-
+            upstream-v2-stack-
+            upstream-
+      - name: Verify and archive locked inputs before offline builds
+        run: |
+          if [[ "${{ inputs.stack_only == true }}" == true ]]; then
+            uv run --frozen spkbuild prefetch --arch x86_64 forgejo postgresql valkey
+          else
+            uv run --frozen spkbuild prefetch
+          fi
+          echo "SPKBUILD_OFFLINE=1" >> "$GITHUB_ENV"
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.upstream.outputs.cache-hit != 'true'
+        with:
+          path: build/cache
+          key: ${{ steps.upstream.outputs.cache-primary-key }}
       - name: Build packages except the PostgreSQL runtime check target
         if: inputs.stack_only != true
         run: |

@@ -34,6 +34,7 @@ from .upstream import (
     Lock,
     LockEntry,
     UpstreamError,
+    archive_verified,
     download,
     entry_problems,
     gnupg_home,
@@ -514,6 +515,7 @@ def lock_apt_package(
                         f"{entry.asset}: upstream bytes changed for a locked URL "
                         f"({pinned_bytes[entry.url]} -> {entry.sha256}); lock left unchanged"
                     )
+                archive_verified(pkg, entry, cache_dir)
                 entries.append(entry)
             downgrades.extend(_downgrades(selected_up, lock, version, arch, entries))
             updated.setdefault(version, {})[arch] = tuple(entries)

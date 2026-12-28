@@ -13,8 +13,11 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
+import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import urllib.request
 from collections.abc import Iterator
@@ -407,6 +410,7 @@ def lock_release_package(pkg: Package, cache_dir: Path, refresh: bool = False) -
             target.mkdir(parents=True, exist_ok=True)
             artifact.replace(target / asset)
             entry = LockEntry(asset=asset, url=url, sha256=digest, signed_by=signed_by)
+            archive_verified(pkg, entry, target)
             updated.setdefault(version, {})[arch] = (entry,)
             if existing != entry:
                 changes.append(f"locked {version}/{arch} sha256={digest}")
@@ -416,10 +420,53 @@ def lock_release_package(pkg: Package, cache_dir: Path, refresh: bool = False) -
     return changes
 
 
-def _fetch_entry(pkg: Package, entry: LockEntry, cache_dir: Path) -> Path:
-    artifact = cache_dir / entry.asset
-    if artifact.exists() and sha256_file(artifact) == entry.sha256:
-        return artifact
+def archive_verified(pkg: Package, entry: LockEntry, directory: Path) -> None:
+    """Preserve a freshly verified lock input without performing another download."""
+    _fetch_entry(pkg, entry, directory, offline=True)
+
+
+def archive_root() -> Path:
+    override = os.environ.get("SPKBUILD_ARCHIVE")
+    data = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
+    root = Path(override) if override else data / "spkbuild/objects"
+    if not root.is_absolute():
+        raise UpstreamError("SPKBUILD_ARCHIVE and XDG_DATA_HOME must be absolute")
+    return root
+
+
+def _fetch_entry(pkg: Package, entry: LockEntry, cache_dir: Path, *, offline: bool) -> Path:
+    if not re.fullmatch(r"[a-f0-9]{64}", entry.sha256):
+        raise UpstreamError(f"{pkg.name}: invalid locked SHA-256")
+    if Path(entry.asset).name != entry.asset or entry.asset in ("", ".", ".."):
+        raise UpstreamError(f"{pkg.name}: invalid locked filename")
+    root = archive_root()
+    directory = root / "sha256" / entry.sha256
+    artifact = directory / entry.asset
+    if directory.is_symlink() or directory.parent.is_symlink() or artifact.is_symlink():
+        raise UpstreamError(f"unexpected link in archive: {artifact}")
+    if artifact.is_file():
+        if sha256_file(artifact) == entry.sha256:
+            return artifact
+        print(f"warning: {artifact}: corrupt archive object", file=sys.stderr)
+    legacy = cache_dir / entry.asset
+    directory.mkdir(parents=True, exist_ok=True)
+    # Stage on the destination filesystem. Parallel builds never share partial files.
+    with tempfile.TemporaryDirectory(dir=directory, prefix=".incoming-") as tmp:
+        candidate = Path(tmp) / entry.asset
+        if legacy.is_file() and not legacy.is_symlink():
+            shutil.copyfile(legacy, candidate)
+            if sha256_file(candidate) == entry.sha256:
+                candidate.replace(artifact)
+                return artifact
+            print(f"warning: {legacy}: ignoring SHA-256 mismatch", file=sys.stderr)
+        if offline:
+            raise UpstreamError(f"{pkg.name}: offline cache miss: {entry.asset} ({entry.sha256})")
+        _download_locked(pkg, entry, candidate)
+        candidate.replace(artifact)
+    return artifact
+
+
+def _download_locked(pkg: Package, entry: LockEntry, artifact: Path) -> None:
     urls = [entry.url] if entry.apt is None else [entry.url, entry.apt.archive_url]
     failures: list[str] = []
     for url in urls:
@@ -430,7 +477,7 @@ def _fetch_entry(pkg: Package, entry: LockEntry, cache_dir: Path) -> Path:
             continue
         digest = sha256_file(artifact)
         if digest == entry.sha256:
-            return artifact
+            return
         artifact.unlink()
         failures.append(f"{url}: sha256 {digest} != locked {entry.sha256}")
     raise UpstreamError(
@@ -439,7 +486,9 @@ def _fetch_entry(pkg: Package, entry: LockEntry, cache_dir: Path) -> Path:
     )
 
 
-def fetch_locked(pkg: Package, version: str, arch: str, cache_dir: Path) -> list[Path]:
+def fetch_locked(
+    pkg: Package, version: str, arch: str, cache_dir: Path, *, offline: bool = False
+) -> list[Path]:
     """Return cached artifact paths whose SHA-256 match the lock, in lock order."""
     entries = read_lock(pkg).get(version, {}).get(arch)
     if entries is None:
@@ -451,4 +500,4 @@ def fetch_locked(pkg: Package, version: str, arch: str, cache_dir: Path) -> list
         raise UpstreamError(f"{pkg.name}: {version}/{arch} {'; '.join(problems)}")
     if isinstance(pkg.upstream, ReleaseUpstream) and pkg.upstream.github_release:
         cache_dir = cache_dir / version
-    return [_fetch_entry(pkg, entry, cache_dir) for entry in entries]
+    return [_fetch_entry(pkg, entry, cache_dir, offline=offline) for entry in entries]

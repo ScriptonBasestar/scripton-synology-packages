@@ -35,6 +35,7 @@ from .upstream import (
     lock_problems,
     lock_release_package,
     read_lock,
+    required_artifacts,
 )
 
 _ERRORS = (ManifestError, UpstreamError, AssembleError)
@@ -162,6 +163,26 @@ def cmd_lock(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_prefetch(args: argparse.Namespace) -> int:
+    root = _repo_root()
+    cache = Path(args.from_cache) if args.from_cache else root / "build/cache"
+    packages = (
+        [find_package(root, name) for name in args.packages]
+        if args.packages
+        else discover_packages(root)
+    )
+    for pkg in packages:
+        paths = set()
+        if args.arch and args.arch not in pkg.arches:
+            raise ManifestError(f"{pkg.name}: unsupported arch {args.arch}")
+        for version, arch in required_artifacts(pkg):
+            if args.arch and args.arch != arch:
+                continue
+            paths.update(fetch_locked(pkg, version, arch, cache / pkg.name, offline=args.offline))
+        print(f"{pkg.name}: {len(paths)} verified objects", flush=True)
+    return 0
+
+
 def cmd_build(args: argparse.Namespace) -> int:
     repo_root = _repo_root()
     pkg = find_package(repo_root, args.package)
@@ -178,11 +199,11 @@ def cmd_build(args: argparse.Namespace) -> int:
 
     for ch in channels:
         for arch in arches:
-            artifacts = fetch_locked(pkg, ch.version, arch, cache)
+            artifacts = fetch_locked(pkg, ch.version, arch, cache, offline=args.offline)
             runtimes = {}
             if isinstance(pkg.upstream, AptUpstream):
                 runtimes = {
-                    version: fetch_locked(pkg, version, arch, cache)
+                    version: fetch_locked(pkg, version, arch, cache, offline=args.offline)
                     for version in pkg.upstream.runtime_versions
                     if version != ch.version
                 }
@@ -321,8 +342,20 @@ def _parser() -> argparse.ArgumentParser:
     catalog.add_argument("--site-url", required=True, help="https URL the source is served at")
     catalog.add_argument("--out", required=True, help="output directory (must not exist)")
 
+    prefetch = sub.add_parser("prefetch", help="archive and verify locked artifacts")
+    prefetch.add_argument("packages", nargs="*", help="package names (default: all)")
+    prefetch.add_argument("--arch", help="limit to one DSM architecture")
+    prefetch.add_argument("--from-cache", help="import from a previous build/cache directory")
+
     build = sub.add_parser("build", help="build .spk files from locked artifacts")
     build.add_argument("package")
+    for command in (prefetch, build):
+        command.add_argument(
+            "--offline",
+            action="store_true",
+            default=os.environ.get("SPKBUILD_OFFLINE") == "1",
+            help="never download missing artifacts",
+        )
     build.add_argument("--channel", help="channel name (default: all)")
     build.add_argument("--arch", help="DSM arch (default: all declared)")
     build.add_argument("--out", help="output directory (default: dist/)")
@@ -337,6 +370,7 @@ def main(argv: list[str] | None = None) -> int:
         "candidates": cmd_candidates,
         "lock": cmd_lock,
         "build": cmd_build,
+        "prefetch": cmd_prefetch,
         "update": cmd_update,
         "release-notes": cmd_release_notes,
         "catalog": cmd_catalog,
