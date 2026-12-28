@@ -216,6 +216,32 @@ def simulate_interruption(work, job, state, checkpoint):
         )
 
 
+def diagnose_private_settings(work, version):
+    """Report setting names and errors from the synthetic CI cluster only."""
+    import pg_migration as pg
+
+    data = work / version.split(".")[0] / "data"
+    run(CONTROL, "stop", "primary")
+    with tempfile.TemporaryDirectory(dir="/tmp") as directory:
+        pg.start_server(
+            version, data, work / "diagnostic.log", pg.socket_options(directory, PORT, data)
+        )
+        try:
+            print(
+                pg.query(
+                    version,
+                    directory,
+                    PORT,
+                    ADMIN,
+                    "SELECT json_agg(json_build_array(name,error)) FROM pg_file_settings "
+                    "WHERE error IS NOT NULL",
+                ),
+                flush=True,
+            )
+        finally:
+            pg.stop(version, data)
+
+
 def migration_case(share, source, target, method, *, recover=False, checkpoint=None):
     create(source)
     seed(source)
@@ -250,7 +276,12 @@ def migration_case(share, source, target, method, *, recover=False, checkpoint=N
             return {"state": "running"}
         return state
 
-    state = wait_for(status, "ready")
+    try:
+        state = wait_for(status, "ready")
+    except AssertionError:
+        if status().get("phase") == "backup":
+            diagnose_private_settings(work, source)
+        raise
     require(state["id"] == job and {"cutover", "recover"} <= set(state["actions"]), "ready actions")
     if checkpoint:
         simulate_interruption(work, work / "manager/migration" / job, state, checkpoint)
