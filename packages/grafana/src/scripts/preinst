@@ -1,6 +1,10 @@
 #!/bin/sh
 # shellcheck source-path=SCRIPTDIR source=common
 . "$(dirname "$0")/common"
-for tool in awk cmp curl flock id nohup od readlink tr; do
+for tool in awk base64 cmp curl grep flock id nohup od readlink tr; do
     command -v "$tool" >/dev/null || { fail "Grafana requires $tool on DSM"; exit 1; }
 done
+if ! curl -q --version | grep -qi 'UnixSockets'; then
+    fail "Grafana setup requires curl with Unix socket support"
+    exit 1
+fi

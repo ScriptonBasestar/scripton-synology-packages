@@ -31,17 +31,61 @@ for entry in "$share"/* "$share"/.[!.]* "$share"/..?*; do
 done
 
 mkdir "$data" "$data/plugins" || { fail "cannot prepare $data"; exit 1; }
+cd "$data" || { fail "cannot enter Grafana data directory"; exit 1; }
 set -C
 secret=$(od -An -N32 -tx1 /dev/urandom | tr -d '[:space:]')
 if [ "${#secret}" -ne 64 ]; then
     fail "cannot generate the Grafana encryption key"
     exit 1
 fi
+# Bootstrap only inside the newly created, private data directory. No TCP
+# listener is needed until the administrator has been verified.
+child=
+cleanup() {
+    if [ -n "$child" ]; then
+        kill -TERM "$child" 2>/dev/null || :
+        wait "$child" 2>/dev/null || :
+        child=
+    fi
+    rm -f "$bootstrap" || { fail "cannot remove the initial Grafana password"; return 1; }
+}
+trap 'cleanup' EXIT
+trap 'exit 1' HUP INT TERM
 if ! cat "$template" >"$config" || ! printf '%s\n' "$secret" >"$key" ||
     ! printf '%s\n' "$password" >"$bootstrap"; then
     fail "cannot prepare Grafana configuration and credentials in $data"
     exit 1
 fi
-unset secret password
+unset secret
+socket=./setup.sock
+env -i PATH="$PATH" HOME="$data" GF_SERVER_PROTOCOL=socket GF_SERVER_SOCKET="$socket" \
+    GF_SERVER_SOCKET_MODE=0600 GF_SECURITY_DISABLE_INITIAL_ADMIN_CREATION=false \
+    "GF_SECURITY_ADMIN_PASSWORD=\$__file{$bootstrap}" "GF_SECURITY_SECRET_KEY=\$__file{$key}" \
+    GF_PATHS_DATA="$data" GF_PATHS_PLUGINS="$data/plugins" GF_PATHS_LOGS="$data/log" \
+    "$binary" server --homepath "$home" --config "$config" </dev/null >&2 &
+child=$!
+waited=0
+until curl -q -fs --max-time 2 --noproxy '*' --unix-socket "$socket" \
+    -o /dev/null http://localhost/api/health; do
+    if ! kill -0 "$child" 2>/dev/null || [ "$waited" -ge 90 ]; then
+        fail "Grafana setup failed to start. Check the installation log and Unix socket support."
+        exit 1
+    fi
+    sleep 1
+    waited=$((waited + 1))
+done
+# Feed the Basic header via stdin so neither the password nor its encoding is in argv.
+token=$(printf 'admin:%s' "$password" | base64 | tr -d '\r\n')
+unset password
+if ! profile=$(printf 'Authorization: Basic %s\n' "$token" | curl -q -fsS --max-time 10 \
+    --noproxy '*' --unix-socket "$socket" -H @- http://localhost/api/user) ||
+    ! printf '%s\n' "$profile" | grep -Eq '"isGrafanaAdmin"[[:space:]]*:[[:space:]]*true'; then
+    fail "Grafana administrator verification failed. Keep the incomplete directory for recovery."
+    exit 1
+fi
+unset token profile
+cleanup || exit 1
+trap - EXIT HUP INT TERM
+[ -s "$database" ] || { fail "Grafana setup did not create a database"; exit 1; }
 : >"$data/.initialized" || { fail "cannot mark Grafana setup complete in $data"; exit 1; }
 require_state || exit 1

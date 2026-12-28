@@ -47,13 +47,8 @@ require_state() {
         fail "Grafana configuration differs from the package defaults. Check $config."
         return 1
     fi
-    if [ -e "$bootstrap" ]; then
-        [ -f "$bootstrap" ] && [ -s "$bootstrap" ] || {
-            fail "missing or empty Grafana administrator password"
-            return 1
-        }
-    elif [ ! -f "$database" ] || [ ! -s "$database" ]; then
-        fail "missing Grafana database. Restore the database and secret key together."
+    if [ -e "$bootstrap" ] || [ ! -f "$database" ] || [ ! -s "$database" ]; then
+        fail "incomplete Grafana provisioning. Restore the database and secret key together."
         return 1
     fi
 }

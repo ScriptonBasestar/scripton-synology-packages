@@ -71,10 +71,6 @@ start() {
     # File providers keep credentials out of the command line and process environment.
     set -- "GF_SECURITY_SECRET_KEY=\$__file{$key}" "GF_PATHS_DATA=$data" \
         "GF_PATHS_PLUGINS=$data/plugins" "GF_PATHS_LOGS=$data/log"
-    if [ -f "$bootstrap" ]; then
-        set -- "$@" "GF_SECURITY_ADMIN_PASSWORD=\$__file{$bootstrap}" \
-            "GF_SECURITY_DISABLE_INITIAL_ADMIN_CREATION=false"
-    fi
     nohup env -i PATH="$PATH" HOME="$data" "$@" "$binary" server \
         --homepath "$home" --config "$config" </dev/null >>"$console" 2>&1 9>&- &
     pid=$!
@@ -93,11 +89,6 @@ start() {
         if code=$(curl -q -sS -w "%{http_code}" --noproxy '*' --max-time 2 -o /dev/null \
             "http://127.0.0.1:@PORT_HTTP@/api/health" 2>/dev/null) && [ "$code" = 200 ] &&
             check_process && [ -s "$database" ]; then
-            if [ -f "$bootstrap" ] && ! rm -f "$bootstrap"; then
-                stop || return 1
-                fail "cannot remove the initial password from $data"
-                return 1
-            fi
             return 0
         fi
         sleep 1
