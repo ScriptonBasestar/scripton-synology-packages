@@ -92,7 +92,7 @@ packages:
     purpose: 로그 저장 및 검색
   - name: Beszel
     path: packages/beszel
-    blocker: Hub의 GitHub 릴리스 증명과 tar.gz 형식을 현재 빌드 도구에서 지원하지 않음
+    blocker: 첫 관리자 계정 생성과 기존 상태 보존 및 서비스 기동·중지 구현 필요
     status: planned
     category: monitoring
     purpose: 서버 자원 모니터링

@@ -20,7 +20,7 @@ def _release_artifacts(pkg: Package, ch: Channel, lock: dict[str, tuple]) -> lis
         f"- 소스 코드 ({pkg.license}): {pkg.upstream.source(ch.version)}",
         "- 서명 검증을 거쳐 고정된 업스트림 바이너리:",
         "",
-        "| 아키텍처 | 파일 | SHA-256 | 서명 키 |",
+        "| 아키텍처 | 파일 | SHA-256 | 서명 키 또는 릴리스 |",
         "| --- | --- | --- | --- |",
     ]
     for arch in pkg.arches:

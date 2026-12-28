@@ -1,9 +1,9 @@
 """Maintain the lock file, fetch locked artifacts and lock release upstreams.
 
 Trust model:
-- ``lock`` verifies each artifact against pinned *primary* key fingerprints and
-  records its SHA-256 in ``upstream.lock.json``. A release upstream signs every
-  artifact (checked here, with the upstream checksum file as a cross-check); an
+- ``lock`` verifies each artifact against pinned keys or GitHub release identity and
+  records its SHA-256 in ``upstream.lock.json``. Release files require GPG and a checksum
+  or an explicit GitHub release attestation. An
   apt upstream signs repository metadata (checked in ``apt``).
 - ``build`` only accepts an artifact whose SHA-256 matches the lock entry, so
   builds are reproducible and every download location stays untrusted.
@@ -164,7 +164,15 @@ def _release_problems(
 ) -> list[str]:
     if len(entries) != 1 or entries[0].apt is not None:
         return ["expected exactly one release artifact"]
-    if entries[0].url != up.asset_url(arch, version):
+    entry = entries[0]
+    if entry.asset != up.asset_name(arch, version):
+        return ["lock asset differs from manifest"]
+    if up.github_release:
+        if entry.signed_by != _release_identity(up, version):
+            return ["GitHub release identity differs from manifest"]
+    elif entry.signed_by.startswith("github:"):
+        return ["expected a GPG signature, found a GitHub attestation"]
+    if entry.url != up.asset_url(arch, version):
         return ["lock url differs from manifest"]
     return []
 
@@ -312,6 +320,37 @@ def import_key(home: Path, url: str, dest: Path) -> None:
         raise UpstreamError(f"importing signing key {url} failed: {result.stderr.strip()}")
 
 
+def _release_identity(up: ReleaseUpstream, version: str) -> str:
+    return f"github:{up.github_release}@{up.tag_format.format(version=version)}"
+
+
+def _verify_github(up: ReleaseUpstream, version: str, artifact: Path) -> str:
+    tag = up.tag_format.format(version=version)
+    try:
+        result = subprocess.run(
+            [
+                "gh",
+                "release",
+                "verify-asset",
+                tag,
+                str(artifact.resolve()),
+                "--repo",
+                f"github.com/{up.github_release}",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=120,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise UpstreamError(f"{artifact.name}: cannot verify GitHub release: {exc}") from exc
+    if result.returncode:
+        raise UpstreamError(
+            f"{artifact.name}: GitHub release verification failed: {result.stderr.strip()}"
+        )
+    return _release_identity(up, version)
+
+
 def lock_release_package(pkg: Package, cache_dir: Path, refresh: bool = False) -> list[str]:
     """Bring a release upstream's lock in sync with the manifest; return changes."""
     up = pkg.upstream
@@ -321,35 +360,40 @@ def lock_release_package(pkg: Package, cache_dir: Path, refresh: bool = False) -
     updated: Lock = {}
     changes: list[str] = []
 
-    with tempfile.TemporaryDirectory(prefix="spkbuild-lock-") as tmp_name, gnupg_home() as home:
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    with (
+        tempfile.TemporaryDirectory(prefix="spkbuild-lock-", dir=cache_dir) as tmp_name,
+        gnupg_home() as home,
+    ):
         tmp = Path(tmp_name)
         key_imported = False
         for version, arch in required_artifacts(pkg):
             url = up.asset_url(arch, version)
             previous = lock.get(version, {}).get(arch)
             existing = previous[0] if previous else None
-            if existing is not None and existing.url == url and not refresh:
+            if previous and not refresh and not _release_problems(up, version, arch, previous):
                 updated.setdefault(version, {})[arch] = (existing,)
                 continue
 
-            if not key_imported:
-                import_key(home, up.signing_key_url, tmp / "signing-key.asc")
-                key_imported = True
-
             asset = up.asset_name(arch, version)
-            artifact = cache_dir / asset
-            signature = tmp / (asset + up.signature_suffix)
-            checksum = tmp / (asset + up.checksum_suffix)
+            # Verify an isolated file before publishing to the shared build cache.
+            artifact = tmp / asset
             download(url, artifact)
-            download(url + up.signature_suffix, signature)
-            download(url + up.checksum_suffix, checksum)
-
-            signed_by = verify_signature(home, artifact, signature, up.signing_key_fpr)
             digest = sha256_file(artifact)
-            published = _upstream_checksum(checksum, asset)
-            if digest != published:
-                artifact.unlink()
-                raise UpstreamError(f"{asset}: sha256 {digest} != published {published}")
+            if up.github_release:
+                signed_by = _verify_github(up, version, artifact)
+            else:
+                if not key_imported:
+                    import_key(home, up.signing_key_url, tmp / "signing-key.asc")
+                    key_imported = True
+                signature = tmp / (asset + up.signature_suffix)
+                checksum = tmp / (asset + up.checksum_suffix)
+                download(url + up.signature_suffix, signature)
+                download(url + up.checksum_suffix, checksum)
+                signed_by = verify_signature(home, artifact, signature, up.signing_key_fpr)
+                published = _upstream_checksum(checksum, asset)
+                if digest != published:
+                    raise UpstreamError(f"{asset}: sha256 {digest} != published {published}")
 
             if existing is not None and existing.url == url and existing.sha256 != digest:
                 # Same release URL, different bytes: upstream replaced a published
@@ -359,9 +403,12 @@ def lock_release_package(pkg: Package, cache_dir: Path, refresh: bool = False) -
                     f"({existing.sha256} -> {digest}); lock left unchanged"
                 )
 
+            target = cache_dir / version if up.github_release else cache_dir
+            target.mkdir(parents=True, exist_ok=True)
+            artifact.replace(target / asset)
             entry = LockEntry(asset=asset, url=url, sha256=digest, signed_by=signed_by)
             updated.setdefault(version, {})[arch] = (entry,)
-            if existing is None or existing.url != url:
+            if existing != entry:
                 changes.append(f"locked {version}/{arch} sha256={digest}")
 
     changes.extend(pruned_changes(lock, updated))
@@ -402,4 +449,6 @@ def fetch_locked(pkg: Package, version: str, arch: str, cache_dir: Path) -> list
     problems = entry_problems(pkg, version, arch, entries)
     if problems:
         raise UpstreamError(f"{pkg.name}: {version}/{arch} {'; '.join(problems)}")
+    if isinstance(pkg.upstream, ReleaseUpstream) and pkg.upstream.github_release:
+        cache_dir = cache_dir / version
     return [_fetch_entry(pkg, entry, cache_dir) for entry in entries]

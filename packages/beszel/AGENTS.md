@@ -6,16 +6,14 @@ The repository has no buildable manifest for it. Read the
 
 ## Distribution
 
-- The [v0.21.2 release](https://github.com/henrygd/beszel/releases/tag/v0.21.2)
-  publishes Linux amd64 and arm64 Hub tarballs and a checksum list without
-  detached OpenPGP signatures. GitHub release attestations use the
-  `https://in-toto.io/attestation/release/v0.2` predicate. The current loader
-  supports neither that verification route nor tarball extraction.
-- The [build configuration](https://github.com/henrygd/beszel/blob/v0.21.2/.goreleaser.yml)
-  produces Debian packages for the agent only. The Debian main pool and
-  [WakeMeOps catalog](https://docs.wakemeops.com/packages/) had no Hub package
-  on 2026-12-28. Require a supported signed source for both architectures
-  before generating the lock. Keep the agent separate from the Hub.
+- Both Hub assets of [v0.21.2](https://github.com/henrygd/beszel/releases/tag/v0.21.2)
+  passed GitHub release attestation verification. Use `github_release = "henrygd/beszel"`,
+  `tag_format = "v{version}"`, `compression = "tar.gz"` and `archive_member = "beszel"`.
+  The assets are `beszel_linux_amd64.tar.gz` and `beszel_linux_arm64.tar.gz`.
+  The selected binaries have ELF machine IDs 62 and 183 respectively and no DT_NEEDED
+  entries. This does not establish DSM compatibility. Preserve the upstream license.
+- Package the Hub only. The Debian packages in the upstream release are for the agent.
+  Complete the offline administrator setup and lifecycle below before enabling builds.
 
 ## Installation contract
 
@@ -34,6 +32,6 @@ The repository has no buildable manifest for it. Read the
   together. Use `serve --http 127.0.0.1:8656` and check `/api/health`.
   Verify first-run state independently of health. Keep the binary read-only and
   use package upgrades for updates.
-- With a verified source, run `make lock PKG=beszel`, `make lint`,
+- After adding the manifest, run `make lock PKG=beszel`, `make lint`,
   `make validate` and `make build PKG=beszel` for both architectures.
   Keep both architectures unverified until installed on real devices.
