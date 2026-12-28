@@ -192,10 +192,7 @@ function backups(parent, item) {
     const panel = section(parent, "백업 및 복원");
     panel.append(element("p", "RDB 스냅샷은 전용 공유 폴더에 보관됩니다. 복원하려면 인스턴스를 중지하세요.", "mt-2"),
         button("백업 생성", () => operate({action: "backup", instance: item.name}, "백업 생성")));
-    if (item.backup_error) {
-        panel.append(element("p", "백업 목록 조회 실패 · 백업 폴더 권한과 backup.json을 확인한 뒤 새로고침하세요.", "alert alert-danger"));
-        return;
-    }
+    if (item.backup_error) return;
     const list = element("ul", undefined, "list-unstyled mt-2");
     for (const backup of item.backups) {
         const row = element("li", undefined, "d-flex flex-wrap align-items-center gap-2 mb-2");
@@ -225,6 +222,9 @@ function card(item) {
     status.className = "badge " + (item.failed ? "bg-red-lt" : item.running ? "bg-green-lt" : "bg-secondary-lt");
     slot("meta").textContent = "127.0.0.1:" + item.port + " · " + item.username + " · " +
         item.maxmemory_mb + " MiB · " + persistence[item.persistence] + " · " + (item.enabled ? "자동 시작" : "수동 시작");
+    if (item.backup_error) {
+        slot("sections").append(element("p", "백업 목록 조회 실패 · 백업 폴더 권한과 backup.json을 확인한 뒤 새로고침하세요.", "alert alert-danger"));
+    }
     if (item.status_unknown) {
         status.textContent = "상태 확인 불가";
         slot("sections").append(element("p",
