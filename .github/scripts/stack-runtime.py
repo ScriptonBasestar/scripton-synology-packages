@@ -3,6 +3,7 @@
 import base64
 import hashlib
 import http.client
+import itertools
 import json
 import os
 import pwd
@@ -46,12 +47,19 @@ def unpack(name):
     return target
 
 
-def request(method, path, body=None, headers=None, expected=200):
-    conn = http.client.HTTPConnection(HOST, 18630, timeout=8)
+class HTTPFailure(AssertionError):
+    def __init__(self, method, status):
+        super().__init__(f"Forgejo {method} failed: {status}")
+        self.status = status
+
+
+def request(method, path, body=None, headers=None, expected=200, timeout=8):
+    conn = http.client.HTTPConnection(HOST, 18630, timeout=timeout)
     try:
         conn.request(method, path, body, {"Authorization": AUTH, **(headers or {})})
         response = conn.getresponse()
-        require(response.status == expected, f"Forgejo {method} failed: {response.status}")
+        if response.status != expected:
+            raise HTTPFailure(method, response.status)
         return response.read()
     finally:
         conn.close()
@@ -100,7 +108,7 @@ def git(work, *args):
 
 
 @contextmanager
-def web(command, work):
+def web(command, work, after_launch=None):
     child = subprocess.Popen(
         [*command, "web", "--config", work / "app.ini", "--work-path", work],
         cwd=work,
@@ -110,6 +118,8 @@ def web(command, work):
         stderr=subprocess.DEVNULL,
     )
     try:
+        if after_launch is not None:
+            after_launch()
         for _ in range(90):
             require(child.poll() is None, "Forgejo exited before ready")
             try:
@@ -119,7 +129,7 @@ def web(command, work):
                 time.sleep(1)
         else:
             raise TimeoutError("Forgejo readiness")
-        yield
+        yield child
     finally:
         if child.poll() is None:
             child.terminate()
@@ -161,13 +171,15 @@ def cache(share, channel):
     else:
         raise AssertionError("foreign claim accepted")
 
-    def client(*words):
+    def client(*words, database=0):
         with (
             socket.create_connection((HOST, credentials["port"]), timeout=5) as conn,
             conn.makefile("rb") as stream,
         ):
             vk.command(conn, "AUTH", credentials["username"], credentials["password"])
             require(vk.reply(stream) == b"OK", "Valkey authentication")
+            vk.command(conn, "SELECT", str(database))
+            require(vk.reply(stream) == b"OK", "Valkey SELECT")
             vk.command(conn, *words)
             line = stream.readline(512)
             return line + stream.read(7) if line == b"$5\r\n" else line
@@ -177,7 +189,103 @@ def cache(share, channel):
     item.stop()
     item.start()
     require(client("GET", "fixture") == b"$5\r\nsaved\r\n", "RDB key missing")
-    return item, credentials, claim
+    require(client("SET", "fixture", "saved", database=1) == b"+OK\r\n", "session write")
+
+    def verify_cache():
+        for database in (0, 1):
+            require(
+                client("GET", "fixture", database=database) == b"$5\r\nsaved\r\n",
+                f"Valkey DB {database} lost its marker",
+            )
+
+    return item, credentials, claim, verify_cache
+
+
+def diagnostics(work):
+    # Never publish raw logs, DSNs, server responses or generated credentials.
+    patterns = {
+        "db-shutdown": b"terminating connection due to administrator command",
+        "db-starting": b"database system is starting up",
+        "connection-refused": b"connection refused",
+        "connection-reset": b"connection reset",
+        "broken-pipe": b"broken pipe",
+        "bad-connection": b"bad connection",
+        "eof": b"eof",
+    }
+    matches = set()
+    for path in (work / "log").glob("*.log"):
+        with path.open("rb") as stream:
+            stream.seek(max(0, path.stat().st_size - 32768))
+            tail = stream.read(32768).lower()
+        matches.update(label for label, marker in patterns.items() if marker in tail)
+    print("Recent log markers:", sorted(matches), flush=True)
+
+
+def recovered(child, work, label, expected):
+    # Probe only the authenticated, read-only repository endpoint. Never replay writes.
+    started = time.monotonic()
+    deadline = started + 30
+    consecutive = 0
+    outcomes = []
+    while time.monotonic() < deadline:
+        require(child.poll() is None, f"{label}: Forgejo process exited")
+        try:
+            data = request(
+                "GET",
+                f"/api/v1/repos/{USER}/fixture",
+                timeout=max(0.01, min(3, deadline - time.monotonic())),
+            )
+            repo = json.loads(data)
+            require(
+                repo["full_name"] == f"{USER}/fixture" and repo["private"],
+                "unexpected repository after restart",
+            )
+            outcome = "200"
+        except HTTPFailure as error:
+            if error.status not in (500, 502, 503, 504):
+                raise
+            outcome = str(error.status)
+        except (OSError, http.client.HTTPException) as error:
+            outcome = type(error).__name__
+        outcomes.append(outcome)
+        consecutive = consecutive + 1 if outcome == "200" else 0
+        if consecutive == 3:
+            break
+        time.sleep(0.5)
+    elapsed = time.monotonic() - started
+    print(f"{label}: GET {','.join(outcomes)} stable after {elapsed:.2f}s", flush=True)
+    if any(code != "200" for code in outcomes):
+        diagnostics(work)
+    require(consecutive == 3 and elapsed <= 30, f"{label}: recovery deadline exceeded")
+    ref = git(work, "ls-remote", URL + REPO, "refs/heads/main")
+    require(ref.split() == [expected, "refs/heads/main"], f"{label}: Git ref changed")
+    lfs("download")
+
+
+def boot_orders(command, work, item, verify_cache, expected):
+    def start_services(order):
+        for name in order:
+            if name == "db":
+                run(CONTROL, "start", "primary")
+            else:
+                item.start()
+
+    for order in itertools.permutations(("db", "cache", "app")):
+        label = "cold start " + "/".join(order)
+        print(label, flush=True)
+        item.stop()
+        run(CONTROL, "stop", "primary")
+        index = order.index("app")
+        start_services(order[:index])
+
+        def late_services(remaining=order[index + 1 :]):
+            if remaining:
+                time.sleep(1)
+                start_services(remaining)
+
+        with web(command, work, late_services) as child:
+            verify_cache()
+            recovered(child, work, label, expected)
 
 
 def fixture(share, version, channel, target):
@@ -246,7 +354,7 @@ def fixture(share, version, channel, target):
         store.restore_values(proxy, current)["ROOT_URL"] == proxy["ROOT_URL"],
         "proxy URL overwritten",
     )
-    item, creds, claim = cache(share / "vk", channel)
+    item, creds, claim, verify_cache = cache(share / "vk", channel)
     try:
         linked = valkey_link.render(
             text,
@@ -281,7 +389,7 @@ def fixture(share, version, channel, target):
             "--admin",
             "--must-change-password=false",
         )
-        with web(command, work):
+        with web(command, work) as child:
             request(
                 "POST",
                 "/api/v1/user/repos",
@@ -310,9 +418,15 @@ def fixture(share, version, channel, target):
             )
             git(checkout, "push", URL + REPO, "main")
             expected = git(checkout, "rev-parse", "HEAD")
-            PG["run"](CONTROL, "stop", "primary")
-            PG["run"](CONTROL, "start", "primary")
-            request("GET", f"/api/v1/repos/{USER}/fixture")
+            for cycle in (1, 2):
+                run(CONTROL, "stop", "primary")
+                run(CONTROL, "start", "primary")
+                recovered(child, work, f"PostgreSQL restart {cycle}", expected)
+                item.stop()
+                item.start()
+                verify_cache()
+                recovered(child, work, f"Valkey restart {cycle}", expected)
+        boot_orders(command, work, item, verify_cache, expected)
         # Stop writers, then capture files and a matching physical DB archive.
         run(CONTROL, "stop", "primary")
         shutil.copytree(work, share / "snapshot")
@@ -348,6 +462,7 @@ def fixture(share, version, channel, target):
             )
             lfs("download")
             git(share / "recovered", "push", "origin", "HEAD:refs/heads/recovery-check")
+            print(f"{channel}: restored repository, Git push and LFS content verified", flush=True)
     finally:
         if item.status():
             item.stop()
