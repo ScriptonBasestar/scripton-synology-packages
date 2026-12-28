@@ -45,6 +45,22 @@ podman run --rm --init --userns=keep-id --user "$uid:$gid" --network none --pid 
 entry=/check.py
 run_sandbox
 if [[ ${1:-} == --stack ]]; then
+    # Export only validated readiness values, keeping the checkout outside the guest.
+    health=$("${UV:-uv}" run --frozen python - <<'PYTHON'
+import json
+from pathlib import Path
+
+from spkbuild.manifest import load_package
+from spkbuild.scenarios import load_scenarios
+
+cases = load_scenarios(load_package(Path("packages/forgejo")))
+if cases.suite != "stack" or not cases.health_path or cases.health_status is None:
+    raise SystemExit("forgejo/tests.toml: stack requires health.path and health.status")
+if not 200 <= cases.health_status < 300:
+    raise SystemExit("forgejo/tests.toml: readiness requires a successful HTTP status")
+print(json.dumps([cases.health_path, cases.health_status]))
+PYTHON
+)
     for pkg in forgejo valkey; do
         "${UV:-uv}" run --frozen spkbuild build "$pkg" --arch x86_64 --out "$scratch"
     done
@@ -56,6 +72,6 @@ if [[ ${1:-} == --stack ]]; then
     done
     entry=/stack.py
     for channel in lts stable; do
-        run_sandbox --env "STACK_CHANNEL=$channel" "${mounts[@]}"
+        run_sandbox --env "STACK_CHANNEL=$channel" --env "FORGEJO_HEALTH=$health" "${mounts[@]}"
     done
 fi

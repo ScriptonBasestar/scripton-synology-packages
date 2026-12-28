@@ -27,6 +27,7 @@ PG = runpy.run_path("/check.py")
 require = PG["require"]
 run = PG["run"]
 CONTROL = PG["CONTROL"]
+HEALTH_PATH, HEALTH_STATUS = json.loads(os.environ["FORGEJO_HEALTH"])
 HOST = "127.0.0.1"
 URL = "http://127.0.0.1:18630"
 USER = "ciowner"
@@ -185,7 +186,7 @@ def web(command, work, after_launch=None):
         for _ in range(90):
             require(child.poll() is None, "Forgejo exited before ready")
             try:
-                request("GET", "/api/healthz")
+                request("GET", HEALTH_PATH, expected=HEALTH_STATUS)
                 break
             except (OSError, http.client.HTTPException, AssertionError):
                 time.sleep(1)
