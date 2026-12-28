@@ -1,0 +1,3 @@
+#!/bin/sh
+# Give Zot time to finish active requests before DSM replaces the binaries.
+exec "$(dirname "$0")/start-stop-status" stop

@@ -1,0 +1,6 @@
+#!/bin/sh
+# shellcheck source-path=SCRIPTDIR source=common
+. "$(dirname "$0")/common"
+for tool in awk cmp curl flock id nohup readlink; do
+    command -v "$tool" >/dev/null || { fail "Zot requires $tool on DSM"; exit 1; }
+done

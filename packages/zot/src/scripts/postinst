@@ -1,0 +1,44 @@
+#!/bin/sh
+# shellcheck source-path=SCRIPTDIR source=common
+. "$(dirname "$0")/common"
+require_share || exit 1
+mode=${wizard_install_mode:-fresh}
+if [ "${SYNOPKG_PKG_STATUS:-}" = UPGRADE ]; then mode=reuse; fi
+case "$mode" in
+    reuse) require_state || exit 1; exit 0 ;;
+    fresh) ;;
+    *) fail "choose a new installation or reuse existing data"; exit 1 ;;
+esac
+
+username=${wizard_registry_username:-}
+hash=${wizard_registry_hash:-}
+unset wizard_registry_hash
+valid_username "$username" || { fail "invalid Zot registry username"; exit 1; }
+valid_hash "$hash" || { fail "provide a bcrypt hash with cost 10, 11 or 12"; exit 1; }
+
+for entry in "$share"/* "$share"/.[!.]* "$share"/..?*; do
+    [ -e "$entry" ] || [ -L "$entry" ] || continue
+    case "$entry" in
+        "$share/@eaDir" | "$share/#recycle")
+            if [ -d "$entry" ] && [ ! -L "$entry" ]; then continue; fi ;;
+    esac
+    fail "a new Zot installation requires an empty dedicated shared folder"
+    exit 1
+done
+
+if ! mkdir "$data" || ! mkdir "$data/registry" || ! cd "$data"; then
+    fail "cannot prepare $data. Check the shared folder permissions."
+    exit 1
+fi
+set -C
+if ! cat "$template" >"$config" || ! printf '%s:%s\n' "$username" "$hash" >"$credentials"; then
+    fail "cannot prepare registry configuration and credentials in $data"
+    exit 1
+fi
+unset hash
+if ! env -i PATH="$PATH" HOME="$data" "$binary" verify "$config"; then
+    fail "Zot rejected its configuration. Keep $data for recovery."
+    exit 1
+fi
+: >.initialized || { fail "cannot mark Zot setup complete in $data"; exit 1; }
+require_state || exit 1

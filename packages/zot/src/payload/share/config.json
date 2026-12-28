@@ -1,0 +1,10 @@
+{
+  "distSpecVersion": "1.1.1",
+  "storage": {"rootDirectory": "registry"},
+  "http": {
+    "address": "127.0.0.1",
+    "port": "@PORT_HTTP@",
+    "auth": {"htpasswd": {"path": "htpasswd"}}
+  },
+  "log": {"level": "info"}
+}

@@ -1,0 +1,35 @@
+{
+  "schema": 2,
+  "artifacts": {
+    "2.1.24": {
+      "aarch64": [
+        {
+          "asset": "zot_2.1.24-1~ops2deb_arm64.deb",
+          "url": "https://s3.eu-west-3.amazonaws.com/deb.wakemeops.com/wakemeops/pool/devops/z/zot/zot_2.1.24-1~ops2deb_arm64.deb",
+          "sha256": "820719cbc3ee875108965468c9e462cb8ea69ad42bec6cab2c2a21a3da362629",
+          "signed_by": "A40BA0788E148E2623814ED40CB4FDDCE33DEC9C",
+          "repository": "wakemeops",
+          "package": "zot",
+          "deb_version": "2.1.24-1~ops2deb",
+          "source": "zot",
+          "source_version": "2.1.24-1~ops2deb",
+          "archive_url": "https://s3.eu-west-3.amazonaws.com/deb.wakemeops.com/wakemeops/pool/devops/z/zot/zot_2.1.24-1~ops2deb_arm64.deb"
+        }
+      ],
+      "x86_64": [
+        {
+          "asset": "zot_2.1.24-1~ops2deb_amd64.deb",
+          "url": "https://s3.eu-west-3.amazonaws.com/deb.wakemeops.com/wakemeops/pool/devops/z/zot/zot_2.1.24-1~ops2deb_amd64.deb",
+          "sha256": "71ca89aa25810fbe20fa81d12c760b49f7e62fc2eaadfa49e62279bbb732903a",
+          "signed_by": "A40BA0788E148E2623814ED40CB4FDDCE33DEC9C",
+          "repository": "wakemeops",
+          "package": "zot",
+          "deb_version": "2.1.24-1~ops2deb",
+          "source": "zot",
+          "source_version": "2.1.24-1~ops2deb",
+          "archive_url": "https://s3.eu-west-3.amazonaws.com/deb.wakemeops.com/wakemeops/pool/devops/z/zot/zot_2.1.24-1~ops2deb_amd64.deb"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,75 @@
+#!/bin/sh
+# shellcheck disable=SC2034 # Settings are used by the lifecycle scripts.
+PATH="/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+LC_ALL=C
+export PATH LC_ALL
+umask 077
+
+root="/var/packages/@PKG_ID@"
+binary="$root/target/usr/bin/zot"
+template="$root/target/share/config.json"
+pid_file="$root/var/zot.pid"
+console="$root/var/zot-console.log"
+
+fail() {
+    printf 'error: %s\n' "$*" >&2
+    if [ -n "${SYNOPKG_TEMP_LOGFILE:-}" ]; then
+        printf '%s\n' "$*" >>"$SYNOPKG_TEMP_LOGFILE"
+    fi
+    return 1
+}
+
+require_share() {
+    set -- "$root/shares/"*
+    if [ "$#" -ne 1 ] || [ ! -d "$1" ] || [ ! -r "$1" ] || [ ! -w "$1" ]; then
+        fail "expected one writable Zot shared folder under $root/shares"
+        return 1
+    fi
+    share=$1
+    data="$share/zot"
+    config="$data/config.json"
+    credentials="$data/htpasswd"
+    for path in "$data" "$config" "$credentials" "$data/registry" "$data/.initialized"; do
+        if [ -L "$path" ]; then fail "unexpected symbolic link at $path"; return 1; fi
+    done
+}
+
+valid_username() {
+    case "$1" in
+        ''|*[!a-zA-Z0-9_.-]*|[.-]*) return 1 ;;
+    esac
+    [ "${#1}" -le 64 ]
+}
+
+valid_hash() {
+    # htpasswd -B produces a 60-character bcrypt hash with a 22-character salt.
+    [ "${#1}" -eq 60 ] || return 1
+    case "$1" in
+        \$2[aby]\$1[012]\$*) ;;
+        *) return 1 ;;
+    esac
+    hash_body=${1#???????}
+    case "$hash_body" in *[!a-zA-Z0-9./]*) return 1 ;; esac
+}
+
+require_state() {
+    if [ ! -d "$data/registry" ] || [ ! -f "$data/.initialized" ] ||
+        [ ! -f "$config" ] || [ ! -f "$credentials" ] || [ ! -s "$credentials" ]; then
+        fail "incomplete Zot state in $data. Select the original folder or restore a backup."
+        return 1
+    fi
+    if ! cmp -s "$config" "$template"; then
+        fail "Zot configuration differs from the packaged defaults. Check $config."
+        return 1
+    fi
+    # Reject malformed entries before exposing the registry, including an unterminated final entry.
+    count=0
+    while IFS= read -r entry || [ -n "$entry" ]; do
+        if ! valid_username "${entry%%:*}" || ! valid_hash "${entry#*:}"; then
+            fail "invalid Zot account file in $data. Check the username and bcrypt hash."
+            return 1
+        fi
+        count=$((count + 1))
+    done <"$credentials" || return 1
+    [ "$count" -gt 0 ] || { fail "no Zot accounts in $credentials"; return 1; }
+}

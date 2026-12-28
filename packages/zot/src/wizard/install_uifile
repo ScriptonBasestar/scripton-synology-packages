@@ -1,0 +1,78 @@
+[
+  {
+    "step_title": "Zot storage",
+    "items": [
+      {
+        "type": "combobox",
+        "subitems": [
+          {
+            "key": "wizard_install_mode",
+            "desc": "Installation mode",
+            "defaultValue": "fresh",
+            "editable": false,
+            "store": [["fresh", "New installation"], ["reuse", "Reuse existing data"]],
+            "validator": {"allowBlank": false}
+          }
+        ]
+      },
+      {
+        "type": "textfield",
+        "subitems": [
+          {
+            "key": "wizard_share_name",
+            "desc": "Shared folder",
+            "defaultValue": "@PKG_ID@",
+            "validator": {
+              "allowBlank": false,
+              "regex": {
+                "expr": "/^[\\w _-]+$/",
+                "errorText": "Use letters, digits, spaces, underscores or hyphens."
+              }
+            }
+          }
+        ]
+      },
+      {
+        "desc": "Use an empty dedicated folder for a new installation or the original folder to reuse data. Restrict access to administrators and the package account."
+      }
+    ]
+  },
+  {
+    "step_title": "Registry credentials",
+    "items": [
+      {
+        "desc": "For a new installation, enter the username and bcrypt hash from an htpasswd entry. Leave both fields empty when reusing existing data."
+      },
+      {
+        "type": "textfield",
+        "subitems": [
+          {
+            "key": "wizard_registry_username",
+            "desc": "Username",
+            "validator": {
+              "allowBlank": true,
+              "maxLength": 64,
+              "regex": {
+                "expr": "/^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$/",
+                "errorText": "Use letters, digits, underscores, dots or hyphens. Do not start with a dot or hyphen."
+              }
+            }
+          }
+        ]
+      },
+      {
+        "type": "password",
+        "subitems": [
+          {
+            "key": "wizard_registry_hash",
+            "desc": "bcrypt hash only",
+            "validator": {"allowBlank": true, "minLength": 60, "maxLength": 60}
+          }
+        ]
+      },
+      {
+        "desc": "Example for registryadmin: htpasswd -nB -C 12 registryadmin. Paste only the 60 characters after the colon. The registry listens on 127.0.0.1:@PORT_HTTP@ inside the NAS."
+      }
+    ]
+  }
+]
