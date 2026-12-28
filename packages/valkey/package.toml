@@ -65,9 +65,9 @@ packages = ["gcc-14-base", "libatomic1", "libcap2", "libgcc-s1", "libc6",
 id = "scripton-valkey"
 displayname = "Scripton Valkey"
 version = "8.1.1"
-revision = 3
+revision = 4
 track = "major"
-changelog = "Forgejo 설치별 계정과 연결 해제, 인스턴스별 장애 격리 및 캐시 적중률을 지원합니다."
+changelog = "상태 조회 실패 시 변경 버튼을 숨기고 백업 목록 오류와 생성 시 체크섬을 표시합니다."
 ports = { valkey = 6379 }
 vars = {}
 

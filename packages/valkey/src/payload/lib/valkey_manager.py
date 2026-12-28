@@ -561,12 +561,14 @@ class Instance:
                 "revision",
             )
         }
+        result["status_unknown"] = False
         try:
             result["running"] = self.status()
             result["failed"] = self.state["enabled"] and not result["running"]
             if result["running"] and read_json(self.pid).get("bootstrap"):
                 result["failed"] = True
         except INSTANCE_ERRORS:
+            result["status_unknown"] = True
             result["running"] = False
             result["failed"] = True
         if "forgejo" in self.state:
@@ -581,7 +583,7 @@ class Instance:
                 for entry in directory(self.backups).iterdir():
                     if ID.fullmatch(entry.name):
                         meta = self.backup_info(entry.name)
-                        result["backups"].append(dict(id=entry.name, date=meta["date"]))
+                        result["backups"].append(dict(id=entry.name, date=meta["date"], sha256=meta["sha256"]))
             result["backups"].sort(key=lambda item: item["date"], reverse=True)
         except INSTANCE_ERRORS:
             result["backups"] = []

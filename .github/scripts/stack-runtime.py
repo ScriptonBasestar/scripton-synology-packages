@@ -20,6 +20,7 @@ from contextlib import contextmanager
 from html.parser import HTMLParser
 from http.cookiejar import CookieJar
 from pathlib import Path
+from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.parse import urlencode, urlsplit
 from urllib.request import HTTPCookieProcessor, ProxyHandler, build_opener
@@ -267,6 +268,11 @@ def cache(share, channel):
             dict(channel=channel, instance="primary", installation=claim["installation"])
         )
     ]
+    with patch.object(item, "status", side_effect=OSError("unavailable")):
+        require(item.view()["status_unknown"], "unreadable Valkey status reported as stopped")
+    with patch.object(item, "status", return_value=False):
+        stopped = item.view()
+        require(not stopped["status_unknown"] and not stopped["running"], "known stop lost")
     try:
         vk.provision(share, channel, dict(claim, proof=secrets.token_hex(32)))
     except vk.Error:

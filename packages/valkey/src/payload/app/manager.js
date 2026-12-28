@@ -192,10 +192,15 @@ function backups(parent, item) {
     const panel = section(parent, "백업 및 복원");
     panel.append(element("p", "RDB 스냅샷은 전용 공유 폴더에 보관됩니다. 복원하려면 인스턴스를 중지하세요.", "mt-2"),
         button("백업 생성", () => operate({action: "backup", instance: item.name}, "백업 생성")));
+    if (item.backup_error) {
+        panel.append(element("p", "백업 목록 조회 실패 · 백업 폴더 권한과 backup.json을 확인한 뒤 새로고침하세요.", "alert alert-danger"));
+        return;
+    }
     const list = element("ul", undefined, "list-unstyled mt-2");
     for (const backup of item.backups) {
         const row = element("li", undefined, "d-flex flex-wrap align-items-center gap-2 mb-2");
         row.append(element("span", backup.date + " · " + backup.id));
+        row.append(element("code", "생성 시 SHA-256 · " + backup.sha256, "text-break"));
         if (!item.running) {
             row.append(button("복원", () => {
                 if (!window.confirm(item.name + "을 " + backup.date + " 백업으로 복원할까요? 기존 데이터는 별도 보관됩니다.")) return;
@@ -220,6 +225,13 @@ function card(item) {
     status.className = "badge " + (item.failed ? "bg-red-lt" : item.running ? "bg-green-lt" : "bg-secondary-lt");
     slot("meta").textContent = "127.0.0.1:" + item.port + " · " + item.username + " · " +
         item.maxmemory_mb + " MiB · " + persistence[item.persistence] + " · " + (item.enabled ? "자동 시작" : "수동 시작");
+    if (item.status_unknown) {
+        status.textContent = "상태 확인 불가";
+        slot("sections").append(element("p",
+            "프로세스와 관리 소켓 상태를 읽지 못했습니다. 패키지 로그와 접근 권한을 확인한 뒤 새로고침하세요. 상태 확인 전에는 이 인스턴스를 변경할 수 없습니다.",
+            "alert alert-danger"));
+        return node;
+    }
     if (!item.forgejo || (item.enabled && !item.running)) {
         const label = item.running ? "중지" : "시작";
         slot("actions").append(button(label, () => {
@@ -235,7 +247,6 @@ function card(item) {
     }
     const sections = slot("sections");
     if (item.running) monitor(sections, item);
-    if (item.backup_error) sections.append(element("p", "백업 목록을 확인할 수 없습니다.", "alert alert-danger"));
     if (item.forgejo) {
         const installation = item.forgejo.installation || "기존 설치";
         sections.append(element("p", "설치 ID " + installation + " · " + policies[item.policy], "mt-2"));
