@@ -155,6 +155,45 @@ def lfs(operation):
         )
 
 
+def upload_attachment():
+    issues = f"/api/v1/repos/{USER}/fixture/issues"
+    issue = json.loads(
+        request(
+            "POST",
+            issues,
+            json.dumps({"title": "Restore attachment"}),
+            {"Content-Type": "application/json"},
+            201,
+        )
+    )
+    assets = f"{issues}/{issue['number']}/assets"
+    content = secrets.token_hex(128).encode()
+    boundary = secrets.token_hex(24)
+    body = (
+        f"--{boundary}\r\n"
+        'Content-Disposition: form-data; name="attachment"; filename="restore.txt"\r\n'
+        "Content-Type: text/plain\r\n\r\n"
+    ).encode() + content + f"\r\n--{boundary}--\r\n".encode()
+    headers = {"Content-Type": f"multipart/form-data; boundary={boundary}"}
+    attachment = json.loads(request("POST", assets, body, headers, 201))
+    return f"{assets}/{attachment['id']}", attachment["uuid"], hashlib.sha256(content).digest()
+
+
+def verify_attachment(asset, uuid, digest):
+    attachment = json.loads(request("GET", asset))
+    require(
+        attachment["uuid"] == uuid and attachment["name"] == "restore.txt",
+        "Forgejo issue attachment identity changed",
+    )
+    url = urlsplit(attachment["browser_download_url"])
+    require(
+        url.scheme == "http" and url.netloc == urlsplit(URL).netloc,
+        "unexpected attachment origin",
+    )
+    path = url.path + ("?" + url.query if url.query else "")
+    require(hashlib.sha256(request("GET", path)).digest() == digest, "attachment content changed")
+
+
 def git(work, *args):
     return run(
         "git",
@@ -495,6 +534,8 @@ def fixture(share, version, channel, target):
             )
             git(checkout, "push", URL + REPO, "main")
             expected = git(checkout, "rev-parse", "HEAD")
+            attachment = upload_attachment()
+            verify_attachment(*attachment)
             check_session = web_login()
             for cycle in (1, 2):
                 run(CONTROL, "stop", "primary")
@@ -526,12 +567,10 @@ def fixture(share, version, channel, target):
         files = {
             "configuration": (config, secret),
             "data": (work / "data/ci-restore-marker",),
-            "attachments": (work / "data/attachments/ci-restore-marker",),
         }
-        for name in ("data", "attachments"):
-            marker = files[name][0]
-            marker.parent.mkdir(parents=True, exist_ok=True)
-            marker.write_bytes(secrets.token_bytes(32))
+        marker = files["data"][0]
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        marker.write_bytes(secrets.token_bytes(32))
         before = {
             path: hashlib.sha256(path.read_bytes()).digest()
             for group in files.values()
@@ -581,6 +620,8 @@ def fixture(share, version, channel, target):
             )
             lfs("download")
             verified.add("lfs")
+            verify_attachment(*attachment)
+            verified.add("attachments")
             git(share / "recovered", "push", "origin", "HEAD:refs/heads/recovery-check")
             verified.add("repositories")
             declared = backup_components()
