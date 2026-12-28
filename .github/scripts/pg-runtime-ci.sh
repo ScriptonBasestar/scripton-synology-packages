@@ -64,7 +64,10 @@ PYTHON
     for pkg in forgejo valkey; do
         "${UV:-uv}" run --frozen spkbuild build "$pkg" --arch x86_64 --out "$scratch"
     done
-    mounts=(--volume "$PWD/.github/scripts/stack-runtime.py:/stack.py:ro")
+    mounts=(
+        --volume "$PWD/.github/scripts/stack-runtime.py:/stack.py:ro"
+        --volume "$PWD/packages/forgejo/package.toml:/forgejo.toml:ro"
+    )
     for name in forgejo-lts forgejo-stable valkey; do
         files=("$scratch"/scripton-"$name"_x86_64-*.spk)
         [[ ${#files[@]} == 1 && -f ${files[0]} && ! -L ${files[0]} ]] || fail "expected one $name SPK"

@@ -15,6 +15,7 @@ import subprocess
 import sys
 import tarfile
 import time
+import tomllib
 from contextlib import contextmanager
 from html.parser import HTMLParser
 from http.cookiejar import CookieJar
@@ -353,6 +354,17 @@ def boot_orders(command, work, item, verify_cache, expected):
             recovered(child, work, label, expected)
 
 
+def backup_components():
+    with Path("/forgejo.toml").open("rb") as manifest:
+        declared = tomllib.load(manifest)["lifecycle"]["backup"]
+    require(
+        isinstance(declared, list) and declared and all(isinstance(name, str) for name in declared),
+        "invalid Forgejo backup declaration",
+    )
+    require(len(declared) == len(set(declared)), "duplicate Forgejo backup component")
+    return set(declared)
+
+
 def fixture(share, version, channel, target):
     import pg_backup_verify
     import pg_issuer
@@ -496,8 +508,35 @@ def fixture(share, version, channel, target):
                 check_session()
                 print(f"{channel} cycle {cycle}: browser session retained", flush=True)
         boot_orders(command, work, item, verify_cache, expected)
+
+        # Compare the actual repository row in the issued database across the restore.
+        def repository_row():
+            return PG["sql"](
+                version,
+                "SELECT id, owner_id FROM repository WHERE name = 'fixture';",
+                user="postgres",
+                database=db["name"],
+                port=db["port"],
+            )
+
+        expected_row = repository_row()
+        require(expected_row, "missing Forgejo repository row before backup")
         # Stop writers, then capture files and a matching physical DB archive.
         run(CONTROL, "stop", "primary")
+        files = {
+            "configuration": (config, secret),
+            "data": (work / "data/ci-restore-marker",),
+            "attachments": (work / "data/attachments/ci-restore-marker",),
+        }
+        for name in ("data", "attachments"):
+            marker = files[name][0]
+            marker.parent.mkdir(parents=True, exist_ok=True)
+            marker.write_bytes(secrets.token_bytes(32))
+        before = {
+            path: hashlib.sha256(path.read_bytes()).digest()
+            for group in files.values()
+            for path in group
+        }
         shutil.copytree(work, share / "snapshot")
         PG["backup"](share, "start")
         record = PG["wait_for"](lambda: PG["backup"](share, "status"), "complete")
@@ -512,6 +551,15 @@ def fixture(share, version, channel, target):
         restored.rename(data)
         work.rename(share / "saved-service")
         (share / "snapshot").rename(work)
+        # Verify the original configuration before deliberately switching away from Valkey.
+        verified = set()
+        for name, paths in files.items():
+            for path in paths:
+                require(
+                    hashlib.sha256(path.read_bytes()).digest() == before[path],
+                    f"restored {name} changed",
+                )
+            verified.add(name)
         (work / "app.ini").write_text(
             valkey_link.render(
                 (work / "app.ini").read_text(),
@@ -523,6 +571,8 @@ def fixture(share, version, channel, target):
         vk.provision(share / "vk", channel, dict(claim, release=True))
         require(not item.status(), "dedicated Valkey still running")
         run(CONTROL, "start", "primary")
+        require(repository_row() == expected_row, "restored Forgejo repository row changed")
+        verified.add("database")
         with web(command, work):
             git(share, "clone", "--branch", "main", URL + REPO, "recovered")
             require(
@@ -530,8 +580,16 @@ def fixture(share, version, channel, target):
                 "restored Git ref changed",
             )
             lfs("download")
+            verified.add("lfs")
             git(share / "recovered", "push", "origin", "HEAD:refs/heads/recovery-check")
-            print(f"{channel}: restored repository, Git push and LFS content verified", flush=True)
+            verified.add("repositories")
+            declared = backup_components()
+            require(
+                verified == declared,
+                f"Forgejo backup coverage mismatch: missing={sorted(declared - verified)}, "
+                f"undeclared={sorted(verified - declared)}",
+            )
+            print(f"{channel}: restored Forgejo components: {sorted(verified)}", flush=True)
     finally:
         if item.status():
             item.stop()
