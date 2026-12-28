@@ -1,0 +1,18 @@
+schema = 1
+suite = "archive"
+programs = ["usr/bin/zot"]
+integration = []
+
+[install]
+fresh = true
+reuse = true
+
+[upgrade]
+previous_revision = true
+
+[recovery]
+backup = true
+restore = true
+
+[health]
+path = "/v2/"

@@ -1,0 +1,18 @@
+schema = 1
+suite = "archive"
+programs = ["usr/bin/ntfy"]
+integration = []
+
+[install]
+fresh = true
+reuse = true
+
+[upgrade]
+previous_revision = true
+
+[recovery]
+backup = true
+restore = true
+
+[health]
+path = "/v1/health"

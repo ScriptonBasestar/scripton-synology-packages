@@ -1,0 +1,18 @@
+schema = 1
+suite = "stack"
+programs = ["bin/forgejo"]
+integration = ["postgresql", "valkey"]
+
+[install]
+fresh = true
+reuse = true
+
+[upgrade]
+previous_revision = true
+
+[recovery]
+backup = true
+restore = true
+
+[health]
+path = "/api/healthz"
