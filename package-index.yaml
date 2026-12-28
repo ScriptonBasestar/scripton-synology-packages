@@ -44,7 +44,8 @@ packages:
     purpose: 개발용 이메일 수신 및 확인
   - name: Zot
     priority: 5
-    status: planned
+    status: implemented
+    path: packages/zot
     category: development
     purpose: OCI 컨테이너 이미지 저장소
   - name: Valkey
