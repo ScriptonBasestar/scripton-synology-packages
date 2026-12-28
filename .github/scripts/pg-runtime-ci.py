@@ -10,6 +10,7 @@ import tarfile
 import tempfile
 import time
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path("/var/packages/scripton-postgresql")
 TARGET = ROOT / "target"
@@ -530,9 +531,55 @@ def isolated(case, *args, **kwargs):
             link.unlink()
 
 
+def marker_transition():
+    import pg_migration as pg
+
+    with tempfile.TemporaryDirectory(dir="/volume1") as folder:
+        work = Path(folder)
+        directory = pg.migration_root(work, create=True)
+        identifier = secrets.token_hex(12)
+        job = directory / identifier
+        job.mkdir()
+        state = {"id": identifier, "state": "completed", "phase": "completed"}
+        pg.atomic_json(job / "status.json", state)
+        active, last = directory / "active", directory / "last"
+        active.write_text(identifier + "\n")
+        original = os.open
+
+        def finish_during_open(path, flags, *args, **kwargs):
+            fd = original(path, flags, *args, **kwargs)
+            if path == str(active):
+                active.replace(last)
+            return fd
+
+        with patch.object(pg.os, "open", finish_during_open):
+            result = pg.status(work)
+        require(last.exists(), "completion race was not exercised")
+        require(result == {"active": False, "job": dict(state, actions=[])}, "stale actions")
+        last.replace(active)
+        pg.atomic_json(job / "status.json", dict(state, state="cutover-running"))
+
+        def finish_during_probe(_state):
+            pg.atomic_json(job / "status.json", state)
+            return False
+
+        with patch.object(pg, "worker_alive", finish_during_probe):
+            result = pg.status(work)
+        require(result["job"]["state"] == "completed", "false interruption after worker exit")
+        active.replace(last)
+        active.symlink_to(last)
+        try:
+            pg.status(work)
+        except (OSError, pg.MigrationError):
+            pass
+        else:
+            raise AssertionError("invalid active marker hidden by last")
+
+
 def main():
     catalog = install()
     sys.path.insert(0, str(LIB))
+    marker_transition()
     latest = {item["major"]: item["version"] for item in catalog if item["latest"]}
     for source, target in ROUTES:
         for method in ("logical", "copy"):

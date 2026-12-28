@@ -7,6 +7,7 @@ import os
 import re
 import secrets
 import shlex
+import stat
 import shutil
 import subprocess
 import sys
@@ -1326,6 +1327,26 @@ def allowed_actions(state):
     return ["recover"]
 
 
+def status_marker(directory):
+    # Completion atomically renames active to last. Only a missing marker
+    # permits fallback, never a malformed record, symlink or permission error.
+    for name in ("active", "last"):
+        try:
+            fd = os.open(str(directory / name), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        except FileNotFoundError:
+            continue
+        try:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                raise MigrationError("작업 상태 파일이 올바르지 않습니다.")
+            identifier = os.read(fd, 64).decode("ascii").strip()
+            if not JOB.fullmatch(identifier) or os.read(fd, 1):
+                raise MigrationError("작업 식별자가 올바르지 않습니다.")
+            return identifier, name == "active"
+        finally:
+            os.close(fd)
+    return None, False
+
+
 def status(work):
     try:
         directory = migration_root(work)
@@ -1333,30 +1354,33 @@ def status(work):
         if not (work / "manager" / "migration").exists():
             return {"job": None, "active": False}
         raise
-    active = directory / "active"
-    is_active = os.path.lexists(active)
-    if not is_active:
-        active = directory / "last"
-    if not active.exists():
-        return {"job": None, "active": False}
-    if active.is_symlink():
-        raise MigrationError("작업 상태 파일이 올바르지 않습니다.")
-    identifier = active.read_text(encoding="ascii").strip()
-    if not JOB.fullmatch(identifier):
-        raise MigrationError("작업 식별자가 올바르지 않습니다.")
-    job = directory / identifier
-    if job.is_symlink():
-        raise MigrationError("작업 상태 폴더가 올바르지 않습니다.")
-    with (job / "status.json").open(encoding="utf-8") as stream:
-        state = json.load(stream)
-    if state.get("state") in ("running", "cutover-running", "recover-running"):
-        alive = worker_alive(state)
-        state["worker_alive"] = alive
-        if not alive:
-            state["state"] = "interrupted"
-            state["message"] = "작업이 중단됐습니다. 상태를 확인하고 복구하세요."
-    state["actions"] = allowed_actions(state) if is_active else []
-    return {"job": state, "active": is_active}
+    for _ in range(3):
+        identifier, is_active = status_marker(directory)
+        if identifier is None:
+            return {"job": None, "active": False}
+        job = directory / identifier
+        status_file = job / "status.json"
+        if job.is_symlink() or status_file.is_symlink():
+            raise MigrationError("작업 상태 경로가 올바르지 않습니다.")
+        with status_file.open(encoding="utf-8") as stream:
+            state = json.load(stream)
+            if not isinstance(state, dict) or state.get("id") != identifier:
+                raise MigrationError("작업 상태가 올바르지 않습니다.")
+            if state.get("state") in ("running", "cutover-running", "recover-running"):
+                state["worker_alive"] = worker_alive(state)
+                if not state["worker_alive"]:
+                    state["state"] = "interrupted"
+                    state["message"] = "작업이 중단됐습니다. 상태를 확인하고 복구하세요."
+            state["actions"] = (
+                allowed_actions(state) if is_active and not state.get("worker_alive") else []
+            )
+            # A worker publishes a new JSON inode before retiring the marker.
+            # Keep the original open so it cannot be recycled during the check.
+            if not os.path.samestat(os.fstat(stream.fileno()), status_file.lstat()):
+                continue
+            if status_marker(directory) == (identifier, is_active):
+                return {"job": state, "active": is_active}
+    raise MigrationError("이관 작업이 변경됐습니다. 상태를 다시 조회하세요.")
 
 
 def launch_operation(request, share, work):
