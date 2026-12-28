@@ -12,7 +12,7 @@ ARCH ?=
 REFRESH ?=
 ALLOW_DOWNGRADE ?=
 
-.PHONY: help sync list validate lint format lock build clean
+.PHONY: help sync list candidates validate lint format lock build clean
 
 help: ## Show targets
 	@awk 'BEGIN {FS = ":.*## "} /^[a-z-]+:.*## / {printf "  %-8s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -23,8 +23,12 @@ sync: ## Install the tool environment (uv)
 list: ## List packages, channels and ports
 	$(SPKBUILD) list
 
+candidates: ## List planned products (PKG=name, REFRESH=1 for upstream metadata)
+	$(SPKBUILD) candidates $(if $(filter 1,$(REFRESH)),--refresh) -- $(if $(PKG),"$$PKG")
+
 validate: ## Validate manifests, templates and lock files (offline)
 	$(UV) run --frozen python .github/scripts/check-catalog.py
+	$(SPKBUILD) candidates --json >/dev/null
 	$(SPKBUILD) validate
 
 lint: ## ruff + shellcheck + CI script exec bits

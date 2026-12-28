@@ -61,7 +61,8 @@
       "priority": 4,
       "status": "planned",
       "category": "development",
-      "purpose": "개발용 이메일 수신 및 확인"
+      "purpose": "개발용 이메일 수신 및 확인",
+      "upstream": "https://github.com/axllent/mailpit"
     },
     {
       "name": "Zot",
@@ -87,7 +88,8 @@
       "status": "planned",
       "category": "personal-cloud",
       "purpose": "비밀번호 관리",
-      "path": "packages/vaultwarden"
+      "path": "packages/vaultwarden",
+      "upstream": "https://github.com/dani-garcia/vaultwarden"
     },
     {
       "name": "Kopia",
@@ -122,7 +124,8 @@
       "blocker": "두 아키텍처에서 검증 가능한 GPG 서명 배포물 미확보",
       "status": "planned",
       "category": "monitoring",
-      "purpose": "로그 저장 및 검색"
+      "purpose": "로그 저장 및 검색",
+      "upstream": "https://github.com/VictoriaMetrics/VictoriaLogs"
     },
     {
       "name": "Beszel",
@@ -137,7 +140,8 @@
       "path": "packages/memos",
       "blocker": "두 아키텍처에서 검증 가능한 GPG 서명 배포물 미확보",
       "category": "personal-cloud",
-      "purpose": "메모 관리"
+      "purpose": "메모 관리",
+      "upstream": "https://github.com/usememos/memos"
     },
     {
       "name": "Readeck",
@@ -145,7 +149,8 @@
       "path": "packages/readeck",
       "blocker": "두 아키텍처에서 검증 가능한 GPG 서명 배포물 미확보",
       "category": "personal-cloud",
-      "purpose": "웹 문서 저장 및 나중에 읽기"
+      "purpose": "웹 문서 저장 및 나중에 읽기",
+      "upstream": "https://codeberg.org/readeck/readeck"
     },
     {
       "name": "Karakeep",
@@ -153,7 +158,8 @@
       "status": "planned",
       "category": "personal-cloud",
       "purpose": "북마크 관리 및 웹 아카이빙",
-      "path": "packages/karakeep"
+      "path": "packages/karakeep",
+      "upstream": "https://github.com/karakeep-app/karakeep"
     },
     {
       "name": "FreshRSS",
@@ -161,7 +167,8 @@
       "status": "planned",
       "category": "personal-cloud",
       "purpose": "RSS 구독 및 읽기",
-      "path": "packages/freshrss"
+      "path": "packages/freshrss",
+      "upstream": "https://github.com/FreshRSS/FreshRSS"
     },
     {
       "name": "Paperless-ngx",
@@ -169,7 +176,8 @@
       "status": "planned",
       "category": "personal-cloud",
       "purpose": "문서 관리 및 광학 문자 인식",
-      "path": "packages/paperless-ngx"
+      "path": "packages/paperless-ngx",
+      "upstream": "https://github.com/paperless-ngx/paperless-ngx"
     },
     {
       "name": "Immich",
@@ -177,7 +185,8 @@
       "status": "planned",
       "category": "personal-cloud",
       "purpose": "사진과 동영상 관리",
-      "path": "packages/immich"
+      "path": "packages/immich",
+      "upstream": "https://github.com/immich-app/immich"
     },
     {
       "name": "Audiobookshelf",
@@ -185,7 +194,8 @@
       "status": "planned",
       "category": "personal-cloud",
       "purpose": "오디오북 및 팟캐스트 관리",
-      "path": "packages/audiobookshelf"
+      "path": "packages/audiobookshelf",
+      "upstream": "https://advplyr.github.io/audiobookshelf-ppa"
     }
   ]
 }

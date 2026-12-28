@@ -9,6 +9,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+from . import candidates
 from .apt import lock_apt_package
 from .assemble import (
     AssembleError,
@@ -263,6 +264,18 @@ def cmd_catalog(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_candidates(args: argparse.Namespace) -> int:
+    rows = candidates.planned(_repo_root(), args.package)
+    for row in rows:
+        if args.refresh:
+            row.update(candidates.inspect(row))
+        if not args.json:
+            print(candidates.describe(row), flush=True)
+    if args.json:
+        print(json.dumps(rows, ensure_ascii=False, indent=2))
+    return int(any("error" in row for row in rows))
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="spkbuild", description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -270,6 +283,11 @@ def _parser() -> argparse.ArgumentParser:
     sub.add_parser("validate", help="validate manifests, templates and lock files (no network)")
     list_p = sub.add_parser("list", help="list packages and channels")
     list_p.add_argument("--json", action="store_true", help="machine-readable output")
+
+    pending = sub.add_parser("candidates", help="list planned packages and their blockers")
+    pending.add_argument("package", nargs="?", help="planned product name (default: all)")
+    pending.add_argument("--refresh", action="store_true", help="read upstream metadata online")
+    pending.add_argument("--json", action="store_true", help="machine-readable output")
 
     lock = sub.add_parser("lock", help="verify upstream artifacts and update upstream.lock.json")
     lock.add_argument("package", nargs="?", help="package name (default: all)")
@@ -316,6 +334,7 @@ def main(argv: list[str] | None = None) -> int:
     handler = {
         "validate": cmd_validate,
         "list": cmd_list,
+        "candidates": cmd_candidates,
         "lock": cmd_lock,
         "build": cmd_build,
         "update": cmd_update,
