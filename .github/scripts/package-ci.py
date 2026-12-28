@@ -106,7 +106,7 @@ def check_wizards(name, channel, files):
     return fields
 
 
-def check_config(name, channel, files, payload, arch, health_path):
+def check_config(name, channel, files, payload, arch, cases):
     """Check persistence and access defaults that matter on fresh install and reuse."""
     if name == "kopia":
         require(
@@ -119,12 +119,17 @@ def check_config(name, channel, files, payload, arch, health_path):
         return
     require(channel.mode == "service", "service must be startable")
     port = str(channel.ports["http"])
-    endpoint = f"http://127.0.0.1:{port}{health_path}"
+    endpoint = f"http://127.0.0.1:{port}{cases.health_path}"
     service = files["scripts/start-stop-status"].decode()
     require(
         any(f"{quote}{endpoint}{quote}" in service for quote in ("'", '"')),
         "service does not probe its declared health endpoint",
     )
+    if cases.health_status is not None:
+        require(
+            f'[ "$code" = {cases.health_status} ]' in service,
+            "service does not check the declared HTTP status",
+        )
     if name == "ntfy":
         # The template uses only flat YAML scalars. Reject ambiguous or duplicate keys.
         values = {}
@@ -350,7 +355,7 @@ def check_spk(path, package, channel, arch, cases):
         },
         "invalid shared folder permissions",
     )
-    check_config(package.name, channel, files, payload, arch, cases.health_path)
+    check_config(package.name, channel, files, payload, arch, cases)
     return check_wizards(package.name, channel, files)
 
 

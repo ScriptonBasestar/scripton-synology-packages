@@ -10,9 +10,14 @@ reuse = true
 [upgrade]
 previous_revision = true
 
+[upgrade.from]
+lts = "15.0.14-16"
+stable = "17.0.4-16"
+
 [recovery]
 backup = true
 restore = true
 
 [health]
 path = "/api/healthz"
+status = 200

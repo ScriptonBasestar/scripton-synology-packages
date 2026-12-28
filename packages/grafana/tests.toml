@@ -16,3 +16,4 @@ restore = true
 
 [health]
 path = "/api/health"
+status = 200
