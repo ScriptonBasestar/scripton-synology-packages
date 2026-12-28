@@ -1,0 +1,80 @@
+[
+  {
+    "step_title": "VictoriaLogs 저장 설정",
+    "items": [
+      {
+        "type": "combobox",
+        "subitems": [
+          {
+            "key": "wizard_install_mode",
+            "desc": "설치 방식",
+            "defaultValue": "fresh",
+            "editable": false,
+            "store": [
+              [
+                "fresh",
+                "새 설치"
+              ],
+              [
+                "reuse",
+                "기존 데이터 사용"
+              ]
+            ],
+            "validator": {
+              "allowBlank": false
+            }
+          }
+        ]
+      },
+      {
+        "type": "textfield",
+        "desc": "새 설치에는 빈 전용 공유 폴더를 선택하세요. 기존 데이터를 사용할 때는 원래 폴더를 지정하세요.",
+        "subitems": [
+          {
+            "key": "wizard_share_name",
+            "desc": "공유 폴더",
+            "defaultValue": "@PKG_ID@",
+            "validator": {
+              "allowBlank": false,
+              "regex": {
+                "expr": "/^[\\w _-]+$/",
+                "errorText": "최상위 공유 폴더 이름을 입력하세요."
+              }
+            }
+          }
+        ]
+      },
+      {
+        "type": "combobox",
+        "subitems": [
+          {
+            "key": "wizard_retention",
+            "desc": "새 설치의 로그 보관 기간",
+            "defaultValue": "7d",
+            "editable": false,
+            "store": [
+              [
+                "7d",
+                "7일"
+              ],
+              [
+                "14d",
+                "14일"
+              ],
+              [
+                "30d",
+                "30일"
+              ]
+            ],
+            "validator": {
+              "allowBlank": false
+            }
+          }
+        ]
+      },
+      {
+        "desc": "보관 기간이 지난 로그는 자동으로 삭제됩니다. 기존 데이터를 사용하면 저장된 보관 기간을 유지합니다. NAS 내부에서 127.0.0.1:8658의 대시보드와 API에 접근할 수 있습니다. 공유 폴더는 패키지 계정과 신뢰하는 관리자만 사용하도록 제한하세요."
+      }
+    ]
+  }
+]
