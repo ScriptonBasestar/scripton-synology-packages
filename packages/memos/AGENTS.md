@@ -12,8 +12,11 @@ verified under the [manifest contract](../../docs/package-manifest.md).
   generates SHA-256 checksums without detached OpenPGP signatures. The Debian
   pool and WakeMeOps catalog had no Memos server package on 2026-12-28.
 - Require a signed APT source or signed release artifacts for both architectures.
-  Using the tarballs would also require safe extraction of the named executable
-  after verification. Never generate a lock from checksums alone.
+- The GitHub attestation lookup returned HTTP 404 for both Linux archive digests
+  on 2026-12-28. Check future releases for a verifiable release attestation or
+  detached OpenPGP signatures and checksums before locking. For verified tarballs,
+  set `compression = "tar.gz"` and name the exact top-level executable in
+  `archive_member`. Never trust a checksum alone.
 
 ## Installation and lifecycle
 
