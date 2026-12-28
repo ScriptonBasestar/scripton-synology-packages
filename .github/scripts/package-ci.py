@@ -99,6 +99,14 @@ def check_wizards(name, channel, files):
     for key, limits in passwords.items():
         field = fields[key]
         validator = field[4]
+        if key in {"admin_password", "metrics_password", "db_password"}:
+            expr = validator["regex"]
+            require(expr.startswith("/") and expr.endswith("/"), "missing password expression")
+            rule = re.compile(expr[1:-1])
+            require(rule.fullmatch(""), "reuse must accept an empty credential")
+            for code in range(129):
+                allowed = 33 <= code <= 126 and not (key == "db_password" and code in (39, 92))
+                require(bool(rule.fullmatch(chr(code))) == allowed, f"{name}: {key} byte {code}")
         require(
             field[:2] == ("password", None)
             and validator["allowBlank"] is True

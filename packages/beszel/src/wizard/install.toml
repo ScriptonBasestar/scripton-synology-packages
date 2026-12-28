@@ -47,9 +47,14 @@ type = "password"
 key = "wizard_admin_password"
 label = { en = "Password", ko = "비밀번호" }
 required = false
+printable_ascii = true
 min_length = 12
 max_length = 72
 
 [[steps.items]]
 type = "notice"
-description = { en = "Use 12 to 72 printable ASCII characters without spaces. The server listens only on 127.0.0.1:@PORT_HTTP@ inside the NAS.", ko = "비밀번호는 공백을 제외한 인쇄 가능한 ASCII 문자 12~72자로 설정하세요. 서버는 NAS 내부의 127.0.0.1:@PORT_HTTP@에서만 수신합니다." }
+description = { en = "Use 12 to 72 printable ASCII characters without spaces.", ko = "비밀번호는 공백을 제외한 인쇄 가능한 ASCII 문자 12~72자로 설정하세요." }
+
+[[steps.items]]
+type = "notice"
+description = { en = "After installation, check Package Center and connect from the NAS at http://127.0.0.1:@PORT_HTTP@ only. Check that the Hub shows the login page.", ko = "설치 후 패키지 센터에서 실행 상태를 확인하세요. http://127.0.0.1:@PORT_HTTP@ 주소는 NAS 내부 전용입니다. Hub 로그인 화면을 확인하세요." }

@@ -45,7 +45,7 @@ packages = ["miniflux"]
 id = "scripton-miniflux"
 displayname = "Miniflux"
 version = "2.3.5"
-revision = 5
+revision = 6
 track = "latest"
 changelog = "Recognize exited processes during shutdown while retaining live process identity checks."
 ports = { http = 8660 }

@@ -52,7 +52,7 @@ packages = ["grafana"]
 id = "scripton-grafana"
 displayname = "Grafana OSS"
 version = "13.4.1"
-revision = 3
+revision = 4
 track = "latest"
 changelog = "Recognize exited processes during shutdown while retaining live process identity checks."
 ports = { http = 8659 }

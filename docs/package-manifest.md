@@ -304,6 +304,8 @@ backup = ["configuration", "data", "repositories", "lfs", "attachments", "databa
 
 ## 서비스와 마법사
 
+비밀번호 입력에 `printable_ascii = true`를 지정하면 생성기가 두 언어 모두 공백 없는 ASCII(33~126)만 허용하는 검증식과 오류 안내를 넣는다. 별도 `pattern`과 함께 쓸 수 없다. 기존 데이터 재사용 때는 비워 둘 수 있도록 하고, 새 설치의 필수 여부와 길이·문자 범위는 서버에서 다시 검사한다. Miniflux 수동 DB 비밀번호는 작은따옴표와 역슬래시도 제외하므로 전용 식을 쓴다.
+
 Gatus의 `src/scripts/start-stop-status`를 참고한다. 공통 서비스는 빌드 중 `framework/service/lifecycle.sh`에 준비, 실행, 기동 확인, 시간 초과 처리 코드를 삽입한다. NAS에는 각 SPK가 독립적으로 실행 가능한 스크립트를 포함한다. ntfy처럼 실행 인자를 확인해야 하는 서비스는 준비 단계 앞에 선택 항목 `# spkbuild: identity`를 둔다. 이 코드는 소유자와 실행 파일을 확인한 직후 `check_process` 안에서 실행한다. 다른 프로세스는 3, 검사 오류는 1을 반환한다.
 
 예를 들어 Beszel, Gatus, Grafana, Kopia, ntfy, VictoriaMetrics의 `src/wizard/install.toml`은 한영 문구, 입력 키와 제약을 함께 정의한다. 빌더가 설치용 JSON 두 개를 생성하므로 기존 설치 마법사 파일과 동시에 둘 수 없다. 동적 마법사를 사용하는 패키지는 기존 스크립트를 유지한다.

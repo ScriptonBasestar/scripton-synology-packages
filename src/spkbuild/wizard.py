@@ -96,7 +96,13 @@ def _field(item: Table, kind: str) -> WizardField:
         if not choices or default not in choices:
             raise ManifestError(f"{item.ctx}: expected choices and a matching default")
     else:
-        if item.has("pattern"):
+        if kind == "password" and item.has("printable_ascii") and item.get_bool("printable_ascii"):
+            pattern = "/^[!-~]*$/"
+            error = Text(
+                "Use printable ASCII characters without spaces.",
+                "공백을 제외한 인쇄 가능한 ASCII 문자만 사용하세요.",
+            )
+        if pattern is None and item.has("pattern"):
             pattern = item.get_str("pattern")
             error = _text(item, "error")
         if item.has("min_length"):

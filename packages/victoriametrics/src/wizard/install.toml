@@ -40,9 +40,14 @@ type = "password"
 key = "wizard_metrics_password"
 label = { en = "Password", ko = "비밀번호" }
 required = false
+printable_ascii = true
 min_length = 12
 max_length = 72
 
 [[steps.items]]
 type = "notice"
 description = { en = "Use 12 to 72 printable ASCII characters without spaces. The password is stored in plaintext in the dedicated share.", ko = "공백을 제외한 인쇄 가능한 ASCII 문자 12~72자를 사용하세요. 비밀번호는 전용 공유 폴더에 평문으로 저장됩니다." }
+
+[[steps.items]]
+type = "notice"
+description = { en = "After installation, check Package Center and connect from the NAS at http://127.0.0.1:@PORT_HTTP@ only. Check /health, then use authentication for queries.", ko = "설치 후 패키지 센터에서 실행 상태를 확인하세요. http://127.0.0.1:@PORT_HTTP@ 주소는 NAS 내부 전용입니다. /health를 확인한 뒤 인증하여 조회하세요." }
