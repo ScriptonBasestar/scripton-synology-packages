@@ -5,7 +5,8 @@ VictoriaLogs는 로그를 저장하고 LogsQL로 검색하는 서비스입니다
 
 [공식 v1.57.0 릴리스](https://github.com/VictoriaMetrics/VictoriaLogs/releases/tag/v1.57.0)는
 Linux amd64와 arm64용 압축 파일과 체크섬을 제공합니다. 이 저장소의 검증 방식에 필요한
-GPG 분리 서명이 없어 서명된 배포물을 확보한 뒤 패키지를 빌드해야 합니다.
+GPG 분리 서명은 확인되지 않았습니다. [소스 태그와 커밋](AGENTS.md#source-build-assessment)의
+서명은 확인했지만, 공식 릴리스 키 확인과 [소스 빌드 검증](../../docs/architecture.md#소스-빌드-도입-검토)이 남아 있습니다.
 
 ## 예정된 설치와 보관 정책
 
