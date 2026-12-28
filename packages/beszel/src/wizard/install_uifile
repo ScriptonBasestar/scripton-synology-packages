@@ -1,0 +1,28 @@
+[
+  {
+    "step_title": "Beszel Hub data folder",
+    "items": [
+      {
+        "type": "textfield",
+        "desc": "Use an empty dedicated share for a new Hub. For reinstallation, select the original share containing beszel_data.",
+        "subitems": [
+          {
+            "key": "wizard_share_name",
+            "desc": "Shared folder",
+            "defaultValue": "@PKG_ID@",
+            "validator": {
+              "allowBlank": false,
+              "regex": {
+                "expr": "/^[\\w _-]+$/",
+                "errorText": "Enter a top-level shared folder name."
+              }
+            }
+          }
+        ]
+      },
+      {
+        "desc": "The folder contains monitoring history and private keys. Limit access to the package account and trusted administrators."
+      }
+    ]
+  }
+]

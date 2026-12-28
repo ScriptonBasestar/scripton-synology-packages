@@ -1,0 +1,28 @@
+[
+  {
+    "step_title": "Beszel Hub 데이터 폴더",
+    "items": [
+      {
+        "type": "textfield",
+        "desc": "새 Hub에는 빈 전용 공유 폴더를 선택하세요. 재설치할 때는 beszel_data가 있는 원래 공유 폴더를 지정하세요.",
+        "subitems": [
+          {
+            "key": "wizard_share_name",
+            "desc": "공유 폴더",
+            "defaultValue": "@PKG_ID@",
+            "validator": {
+              "allowBlank": false,
+              "regex": {
+                "expr": "/^[\\w _-]+$/",
+                "errorText": "최상위 공유 폴더 이름을 입력하세요."
+              }
+            }
+          }
+        ]
+      },
+      {
+        "desc": "이 폴더에는 모니터링 기록과 개인 키가 저장됩니다. 패키지 계정과 신뢰할 수 있는 관리자만 접근하도록 제한하세요."
+      }
+    ]
+  }
+]
