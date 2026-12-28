@@ -76,6 +76,6 @@ CI와 별도 Linux x86_64 실행기는 저장소 루트에서 `make pg-integrati
 
 ### 통합 검사 범위
 
-develop push에는 lint, validate, public-check를 실행한다. PR과 수동 CI에서는 빌드를 추가하고 `make package-check`로 ntfy, Gatus, Grafana, VictoriaMetrics, Zot, Kopia, Miniflux의 두 아키텍처 SPK와 설치 마법사를 대조한다. 이 검사는 설치 후 서비스 기동을 확인하지 않는다.
+develop push에는 lint, validate, public-check를 실행한다. PR과 수동 CI에서는 빌드를 추가하고 `make package-check`로 Beszel, ntfy, Gatus, Grafana, VictoriaMetrics, Zot, Kopia, Miniflux, FFmpeg의 두 아키텍처 SPK를 검사한다. FFmpeg는 설치 마법사가 없고 두 명령이 전용 실행 경로를 사용하는지 확인한다. 이 검사는 설치 후 서비스 기동을 확인하지 않는다.
 
 `make stack-integration`은 위 PostgreSQL 검사와 별도 컨테이너의 Forgejo LTS·Stable, PostgreSQL, Valkey 연동을 실행한다. Linux x86_64 전용이며 DSM 패키지 센터 설치, 앱별 사용자 권한, 재부팅과 실제 장비 복구는 별도로 확인한다.

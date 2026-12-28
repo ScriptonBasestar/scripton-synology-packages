@@ -1,0 +1,3 @@
+#!/bin/sh
+# Stateless tools have no service or persistent data to migrate.
+exit 0

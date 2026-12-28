@@ -176,7 +176,8 @@ x86_64 = ["libmfx1", "libquadmath0"]
 `[upstream]`에 `library_subdirs = ["blas", "lapack", "pulseaudio"]`를 지정하면
 기본 경로 `usr/lib/<multiarch>`, `lib/<multiarch>` 뒤에 첫 번째 경로의 직계
 하위 디렉터리를 선언 순서대로 추가한다. 각 경로의 파일을 `payload`에도 명시한다.
-이때 `src/scripts/start-stop-status`에서 서비스 실행 직전에 다음 한 줄이 필요하다.
+서비스는 `src/scripts/start-stop-status`에, CLI는 `src/payload/bin/`의 모든 실행 스크립트에
+다음 한 줄이 필요하다.
 다른 DSM 명령에 영향을 주지 않도록 서비스 전용 서브셸 안에서 사용한다.
 
 ```sh
@@ -189,8 +190,8 @@ export LD_LIBRARY_PATH="@APT_LIBRARY_PATH@"
 
 ### FFmpeg와 FFprobe의 Debian 번들 검토
 
-[분석 입력](ffmpeg.toml)은 2026-12-28에 두 실행 파일의 ELF 의존성을 조사한 목록이다.
-각 아키텍처에서 `packages.common`에 해당 아키텍처 목록을 더했다.
+2026-12-28에 두 실행 파일의 ELF 의존성을 조사했다. 분석 목록은
+[FFmpeg 매니페스트](../packages/ffmpeg/package.toml)의 공통 패키지와 `by_arch`로 통합했다.
 PostgreSQL 매니페스트의 Debian Bookworm 및 보안 저장소 키로 색인을 검증하고,
 각 이름의 최신 후보를 Debian 버전 순으로 골라 파일 크기와 SHA-256을 대조했다.
 FFmpeg 버전은 `7:5.1.9-0+deb12u1`이다. 이 목록은 패키지별 잠금 파일을 대체하지 않는다.
@@ -208,8 +209,8 @@ x86_64에만 `libmfx1`과 `libquadmath0`이 추가된다.
 `usr/lib/<multiarch>/` 아래의 `blas`, `lapack`, `pulseaudio`까지 검색 대상으로
 계산했을 때만 `libblas.so.3`, `liblapack.so.3`, `libpulsecommon-16.1.so`가 모두 해소됐다.
 이 조건에서 PostgreSQL과 동일한 호스트 라이브러리 및 glibc 2.36 기준으로
-`load_problems`가 보고한 오류는 없었다. 실제 적용 시 위의 `by_arch`와
-`library_subdirs`를 사용하고 제품별 잠금 파일을 생성한다.
+`load_problems`가 보고한 오류는 없었다. 공용 패키지는 위의 `by_arch`와
+`library_subdirs`를 사용한다. [연동 경로](../packages/ffmpeg/README.md)는 두 도구에 공통이다.
 동적 플러그인 로딩, 코덱 동작과 DSM 실행은 확인하지 않았다.
 
 ## 검증과 `upstream.lock.json` (schema 2)

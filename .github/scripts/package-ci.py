@@ -19,6 +19,7 @@ PROGRAMS = {
     "grafana": "usr/share/grafana/bin/grafana",
     "zot": "usr/bin/zot",
     "kopia": "usr/bin/kopia",
+    "ffmpeg": "usr/bin/ffmpeg",
     "miniflux": "usr/bin/miniflux",
 }
 PASSWORDS = {
@@ -296,6 +297,21 @@ def check_spk(path, package, channel, arch):
             require(program.isfile() and program.mode == 0o755, "missing executable")
             binary = elf.parse_elf(tar.extractfile(program).read())
             require(binary.machine == MACHINES[arch], "wrong executable architecture")
+            if package.name == "ffmpeg":
+                probe = payload["usr/bin/ffprobe"]
+                require(probe.isfile() and probe.mode == 0o755, "missing FFprobe executable")
+                require(
+                    elf.parse_elf(tar.extractfile(probe).read()).machine == MACHINES[arch],
+                    "wrong FFprobe architecture",
+                )
+                for tool in ("ffmpeg", "ffprobe"):
+                    wrapper = f"bin/{tool}"
+                    command = f'exec "/var/packages/{channel.id}/target/usr/bin/{tool}" "$@"'
+                    require(
+                        payload[wrapper].mode == 0o755
+                        and files[wrapper].decode().splitlines()[-1] == command,
+                        f"invalid {tool} wrapper",
+                    )
             links = {
                 p: deb.Member(deb.Symlink(m.linkname), m.mode, "")
                 for p, m in payload.items()
@@ -327,6 +343,11 @@ def check_spk(path, package, channel, arch):
         == {"defaults": {"run-as": "package"}, "username": channel.id, "groupname": channel.id},
         "invalid package identity",
     )
+    if package.name == "ffmpeg":
+        require(channel.mode == "cli" and not channel.ports, "expected a port-free CLI")
+        require("conf/resource" not in files, "FFmpeg must not request DSM resources")
+        require(not any(p.startswith("WIZARD_UIFILES/") for p in files), "unexpected wizard")
+        return {}
     require(
         json.loads(files["conf/resource"])
         == {

@@ -1,0 +1,4 @@
+#!/bin/sh
+# Keep the caller's identity, working directory, file descriptors and arguments.
+export LD_LIBRARY_PATH="@APT_LIBRARY_PATH@"
+exec "/var/packages/@PKG_ID@/target/usr/bin/ffmpeg" "$@"

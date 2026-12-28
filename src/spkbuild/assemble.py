@@ -192,15 +192,6 @@ def render_templates(pkg: Package, ch: Channel, arch: str) -> dict[str, tuple[by
             ):
                 rendered[f"{spk_name}/{rel[:-3]}_krn.sh"] = (data, mode)
 
-    if isinstance(pkg.upstream, AptUpstream) and pkg.upstream.library_subdirs:
-        script = rendered["scripts/start-stop-status"][0]
-        assignment = b'export LD_LIBRARY_PATH="' + values["APT_LIBRARY_PATH"].encode() + b'"'
-        if not any(line.strip() == assignment for line in script.splitlines()):
-            raise AssembleError(
-                f"{scripts_dir}/start-stop-status: library_subdirs requires "
-                'export LD_LIBRARY_PATH="@APT_LIBRARY_PATH@"'
-            )
-
     payload_dir = src / "payload"
     if payload_dir.is_dir():
         for path in _files(payload_dir):
@@ -225,6 +216,24 @@ def render_templates(pkg: Package, ch: Channel, arch: str) -> dict[str, tuple[by
                 "lib/channel_layout.py",
             ):
                 rendered[f"scripts/{path.name}"] = (data, 0o644)
+
+    if isinstance(pkg.upstream, AptUpstream) and pkg.upstream.library_subdirs:
+        entrypoints = ["scripts/start-stop-status"]
+        if ch.mode == "cli":
+            entrypoints = [
+                name
+                for name, (_, mode) in rendered.items()
+                if name.startswith("payload/bin/") and mode == 0o755
+            ]
+            if not entrypoints:
+                raise AssembleError(f"{src}: library_subdirs requires executable CLI wrappers")
+        assignment = b'export LD_LIBRARY_PATH="' + values["APT_LIBRARY_PATH"].encode() + b'"'
+        for name in entrypoints:
+            if not any(line.strip() == assignment for line in rendered[name][0].splitlines()):
+                raise AssembleError(
+                    f"{src / name}: library_subdirs requires "
+                    'export LD_LIBRARY_PATH="@APT_LIBRARY_PATH@"'
+                )
 
     _include_manager_ui(pkg, ch, rendered)
     port_config = _port_config(rendered)

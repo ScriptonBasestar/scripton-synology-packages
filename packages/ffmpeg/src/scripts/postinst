@@ -1,0 +1,7 @@
+#!/bin/sh
+root="/var/packages/@PKG_ID@/target"
+for tool in ffmpeg ffprobe; do
+    for path in "$root/bin/$tool" "$root/usr/bin/$tool"; do
+        [ -x "$path" ] || { echo "Missing executable: $path" >&2; exit 1; }
+    done
+done

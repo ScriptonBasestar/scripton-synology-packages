@@ -1,7 +1,36 @@
-# Debian Bookworm FFmpeg 정적 분석 입력 (2026-12-28). 빌드 매니페스트나 잠금 파일이 아닙니다.
-# docs/package-manifest.md의 FFmpeg 절에서 검증 범위와 경로 제약을 확인하세요.
-ffmpeg_deb_version = "7:5.1.9-0+deb12u1"
-suites = ["bookworm", "bookworm-security"]
+schema = 1
+
+[package]
+name = "ffmpeg"
+description = "Shared FFmpeg and FFprobe command-line tools for media conversion and inspection."
+description_krn = "미디어 변환과 분석을 위한 공용 FFmpeg 및 FFprobe 명령줄 도구입니다."
+maintainer = "ScriptonBasestar"
+maintainer_url = "https://github.com/ScriptonBasestar"
+support_url = "https://github.com/ScriptonBasestar/scripton-synology-packages"
+helpurl = "https://ffmpeg.org/documentation.html"
+license = "GPL-2.0-or-later"
+os_min_ver = "7.2-64570"
+arches = ["x86_64", "aarch64"]
+unverified_arches = ["x86_64", "aarch64"]
+install_dep_packages = []
+
+[upstream]
+kind = "apt"
+library_subdirs = ["blas", "lapack", "pulseaudio"]
+source_url = "https://ffmpeg.org/releases/ffmpeg-{version}.tar.xz"
+host_glibc = "2.36"
+host_libs = [
+    "libc.so.6",
+    "libm.so.6",
+    "ld-linux-x86-64.so.2",
+    "ld-linux-aarch64.so.1",
+    "libpthread.so.0",
+    "libdl.so.2",
+    "librt.so.1",
+    "libresolv.so.2",
+    "libutil.so.1",
+    "libanl.so.1",
+]
 payload = [
     "usr/bin/ffmpeg",
     "usr/bin/ffprobe",
@@ -14,11 +43,40 @@ payload = [
     "usr/share/doc/*/copyright",
 ]
 
-[packages]
-x86_64 = ["libmfx1", "libquadmath0"]
-aarch64 = []
-common = [
-    "ffmpeg",
+[upstream.arch_map]
+x86_64 = "amd64"
+aarch64 = "arm64"
+
+[upstream.sources.debian]
+url = "https://deb.debian.org/debian"
+suites = ["bookworm", "bookworm-updates"]
+component = "main"
+archive_url = "https://snapshot.debian.org/file/{sha1}"
+source_page = "https://snapshot.debian.org/package/{source}/{source_version}/"
+# Debian 12 archive key (https://ftp-master.debian.org/keys.html).
+signing_keys = [
+    { fpr = "B8B80B5B623EAB6AD8775C45B7C5D7D6350947F8", url = "https://ftp-master.debian.org/keys/archive-key-12.asc" },
+]
+
+[upstream.sources.debian-security]
+url = "https://deb.debian.org/debian-security"
+suites = ["bookworm-security"]
+component = "main"
+archive_url = "https://snapshot.debian.org/file/{sha1}"
+source_page = "https://snapshot.debian.org/package/{source}/{source_version}/"
+# bookworm-security is still signed with the Debian 11 security archive key.
+signing_keys = [
+    { fpr = "AC530D520F2F3269F5E98313A48449044AAD5C5D", url = "https://ftp-master.debian.org/keys/archive-key-11-security.asc" },
+    { fpr = "05AB90340C0C5E797F44A8C8254CF3B5AEC0A8F0", url = "https://ftp-master.debian.org/keys/archive-key-12-security.asc" },
+]
+
+[upstream.select.versioned]
+source = "debian"
+packages = ["ffmpeg"]
+
+[upstream.select.libraries]
+sources = ["debian", "debian-security"]
+packages = [
     "gcc-12-base",
     "libaom3",
     "libasound2",
@@ -209,3 +267,17 @@ common = [
     "ocl-icd-libopencl1",
     "zlib1g",
 ]
+
+[upstream.select.libraries.by_arch]
+x86_64 = ["libmfx1", "libquadmath0"]
+
+[channels.stable]
+id = "scripton-ffmpeg"
+displayname = "FFmpeg"
+version = "5.1.9"
+revision = 1
+track = "major"
+changelog = "Provide shared FFmpeg and FFprobe executables with private Debian libraries."
+mode = "cli"
+ports = {}
+vars = {}
