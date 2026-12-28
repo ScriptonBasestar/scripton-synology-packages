@@ -50,7 +50,7 @@ def _apt_artifacts(pkg: Package, ch: Channel, lock: dict[str, tuple]) -> list[st
         f"- {pkg.license} 소스 코드: {up.source(ch.version)}",
         "- 이 SPK는 아래 Debian 패키지를 다시 포장한 것입니다. 저장소 서명(`Release.gpg`)을",
         "  고정한 키로 검증하고, 서명된 색인의 SHA-256과 일치하는 파일만 씁니다.",
-        "- 동봉한 패키지는 각자의 라이선스를 따릅니다(GPL·LGPL 포함). 라이선스 전문은 SPK 안",
+        "- 동봉한 패키지는 각자의 라이선스를 따릅니다. 라이선스 정보는 SPK 안",
         "  `usr/share/doc/<패키지>/copyright`에 있고, 대응 소스 코드는 아래 표에 있습니다.",
     ]
     for arch in pkg.arches:

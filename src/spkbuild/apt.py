@@ -23,6 +23,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from pathlib import Path
+from urllib.parse import quote
 
 from .apt_manifest import AptSource, AptUpstream
 from .debversion import compare_versions, upstream_part, version_key
@@ -394,7 +395,12 @@ def _pin(up: AptUpstream, candidate: Candidate, cache_dir: Path) -> LockEntry:
             deb_version=candidate.version,
             source=candidate.source,
             source_version=candidate.source_version,
-            archive_url=source.archive_url.format(filename=candidate.filename, sha1=sha1),
+            archive_url=source.archive_url.format(
+                filename=candidate.filename,
+                sha1=sha1,
+                source_version=quote(candidate.source_version, safe="+~"),
+                asset=quote(asset, safe="+~"),
+            ),
         ),
     )
 

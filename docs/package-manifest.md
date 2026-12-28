@@ -86,7 +86,7 @@ aarch64 = "arm64"
 url = "https://apt.postgresql.org/pub/repos/apt"
 suites = ["bookworm-pgdg"]
 component = "main"
-archive_url = "https://apt-archive.postgresql.org/pub/repos/apt/{filename}"  # {filename} 또는 {sha1}
+archive_url = "https://apt-archive.postgresql.org/pub/repos/apt/{filename}"
 source_page = "https://apt-archive.postgresql.org/pub/repos/apt/{pool_dir}/" # {source} {source_version} {pool_dir}
 signing_keys = [{ fpr = "<40자리 주 키 지문>", url = "https://.../key.asc" }]
 
@@ -107,6 +107,7 @@ libpq5 = ["pgdg"]
 - 선택하는 패키지는 모두 명시한다. `Depends:`를 따라가지 않는다. 빠진 라이브러리는 빌드의 ELF 검사가 알려 준다.
 - 정의한 저장소를 쓰지 않거나, 정의하지 않은 저장소를 참조하면 오류다. 한 패키지를 두 번 선택할 수 없다.
 - `archive_url`은 저장소가 파일을 지운 뒤의 대체 다운로드 위치다. `{sha1}`은 snapshot.debian.org의 `/file/<sha1>` 형식에 쓴다.
+  릴리스 경로에는 소스 버전 `{source_version}`과 디렉터리를 제외한 파일명 `{asset}`을 쓸 수 있다.
 - `source_page`는 릴리스 노트의 대응 소스 링크다. `{pool_dir}`은 `.deb`가 있던 pool 디렉터리다.
 - payload에는 Debian 상대 경로를 그대로 둔다. 심볼릭 링크는 payload 안을 가리키는 상대 링크만 허용하고,
   절대·바깥 링크, 하드 링크, 장치 파일은 거부한다.

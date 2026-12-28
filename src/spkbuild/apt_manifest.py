@@ -9,7 +9,7 @@ from .tomltable import FPR_RE, HTTPS_RE, NAME_RE, ManifestError, Table
 
 _DEB_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9+.-]+$")
 _GLIBC_VERSION_RE = re.compile(r"^\d+\.\d+$")
-_ARCHIVE_FIELDS = ("{filename}", "{sha1}")
+_ARCHIVE_FIELDS = ("{filename}", "{sha1}", "{source_version}", "{asset}")
 _SOURCE_PAGE_FIELDS = ("{source}", "{source_version}", "{pool_dir}")
 
 
