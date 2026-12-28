@@ -118,18 +118,21 @@ def parse_apt_upstream(t: Table, arches: tuple[str, ...]) -> AptUpstream:
     versioned_source = versioned_t.get_str("source")
     versioned = versioned_t.get_str_list("packages", _DEB_NAME_RE)
     versioned_t.finish()
-    libraries_t = select_t.get_table("libraries")
-    library_sources = libraries_t.get_str_list("sources")
-    libraries = libraries_t.get_str_list("packages", _DEB_NAME_RE)
     package_sources: dict[str, tuple[str, ...]] = {}
-    if libraries_t.has("package_sources"):
-        overrides_t = libraries_t.get_table("package_sources")
-        for package in list(overrides_t.raw()):
-            if package not in libraries:
-                raise ManifestError(f"{overrides_t.ctx}: '{package}' is not a listed library")
-            package_sources[package] = overrides_t.get_str_list(package)
-        overrides_t.finish()
-    libraries_t.finish()
+    libraries: tuple[str, ...] = ()
+    library_sources: tuple[str, ...] = ()
+    if select_t.has("libraries"):
+        libraries_t = select_t.get_table("libraries")
+        library_sources = libraries_t.get_str_list("sources")
+        libraries = libraries_t.get_str_list("packages", _DEB_NAME_RE)
+        if libraries_t.has("package_sources"):
+            overrides_t = libraries_t.get_table("package_sources")
+            for package in list(overrides_t.raw()):
+                if package not in libraries:
+                    raise ManifestError(f"{overrides_t.ctx}: '{package}' is not a listed library")
+                package_sources[package] = overrides_t.get_str_list(package)
+            overrides_t.finish()
+        libraries_t.finish()
     select_t.finish()
     selected = {versioned_source, *library_sources}.union(*package_sources.values())
     unknown = sorted(selected - set(sources))
@@ -161,7 +164,7 @@ def parse_apt_upstream(t: Table, arches: tuple[str, ...]) -> AptUpstream:
         package_sources=package_sources,
         arch_map=arch_map,
         host_glibc=t.get_str("host_glibc", _GLIBC_VERSION_RE),
-        host_libs=t.get_str_list("host_libs"),
+        host_libs=t.get_str_list("host_libs", allow_empty=True),
         payload=payload,
         source_url=source_url,
     )

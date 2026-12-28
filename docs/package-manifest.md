@@ -102,6 +102,8 @@ packages = ["libssl3", "libpq5", "..."]
 libpq5 = ["pgdg"]
 ```
 
+- 별도 라이브러리 패키지가 필요 없으면 `[upstream.select.libraries]`와 하위 표를 생략한다.
+  DSM에서 가져올 라이브러리도 없으면 `host_libs = []`로 명시한다. 이 경우에도 ELF 의존성 검사는 수행한다.
 - 선택하는 패키지는 모두 명시한다. `Depends:`를 따라가지 않는다. 빠진 라이브러리는 빌드의 ELF 검사가 알려 준다.
 - 정의한 저장소를 쓰지 않거나, 정의하지 않은 저장소를 참조하면 오류다. 한 패키지를 두 번 선택할 수 없다.
 - `archive_url`은 저장소가 파일을 지운 뒤의 대체 다운로드 위치다. `{sha1}`은 snapshot.debian.org의 `/file/<sha1>` 형식에 쓴다.

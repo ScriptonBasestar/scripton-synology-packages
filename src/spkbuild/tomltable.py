@@ -53,8 +53,12 @@ class Table:
     def get_table(self, key: str) -> Table:
         return Table(self._get(key, dict, required=True), f"{self.ctx}.{key}")
 
-    def get_str_list(self, key: str, pattern: re.Pattern[str] | None = None) -> tuple[str, ...]:
+    def get_str_list(
+        self, key: str, pattern: re.Pattern[str] | None = None, *, allow_empty: bool = False
+    ) -> tuple[str, ...]:
         values = self.get_list(key)
+        if allow_empty and not values:
+            return ()
         if not values or not all(isinstance(v, str) and v for v in values):
             raise ManifestError(f"{self.ctx}.{key}: expected a non-empty list of strings")
         if len(set(values)) != len(values):
