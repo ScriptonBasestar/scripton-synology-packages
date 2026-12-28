@@ -130,6 +130,7 @@ async function requestManager(body, savedDetails) {
     for (const button of manager.querySelectorAll("button:not(.btn)")) {
         button.classList.add("btn", "btn-primary");
     }
+    for (const panel of manager.querySelectorAll(".fg-settings")) initializeSettings(panel);
     if (savedDetails) ManagerCards.restore(manager, savedDetails);
     const creating = manager.querySelector('[data-create-state="running"]');
     if (creating) watchCreation(creating);
@@ -146,6 +147,100 @@ function report(error) {
     notice.hidden = false;
     notice.textContent = error.message || "DSM 관리자 요청을 완료하지 못했습니다.";
     notice.scrollIntoView({block: "nearest"});
+}
+
+function initializeSettings(panel) {
+  const editor = panel.querySelector("textarea");
+  const help = panel.querySelector(".fg-help");
+  const error = panel.querySelector(".fg-error");
+  const buttons = Array.from(panel.querySelectorAll("[data-key]"));
+  const byKey = new Map(buttons.map(button => [button.dataset.key, button]));
+  const domain = panel.querySelector("input[readonly]");
+  const url = panel.querySelector("input[name=root_url]");
+  url.addEventListener("input", () => {
+    try { domain.value = new URL(url.value).hostname; }
+    catch { domain.value = ""; }
+  });
+  panel.querySelector(".fg-search").addEventListener("input", event => {
+    const query = event.target.value.trim().toLowerCase();
+    buttons.forEach(button => {
+      button.hidden = !(button.textContent + button.dataset.help).toLowerCase().includes(query);
+    });
+  });
+  function validate() {
+    let section = "";
+    const seen = new Set();
+    let message = "";
+    for (const line of editor.value.split("\n")) {
+      const text = line.split(/[;#]/, 1)[0].trim();
+      if (!text) continue;
+      const heading = /^\[\s*(server|service)\s*\]$/i.exec(text);
+      if (heading) {
+        section = heading[1].toLowerCase();
+        if (seen.has(section)) {
+          message = "섹션이 중복되었습니다.";
+          break;
+        }
+        seen.add(section);
+        continue;
+      }
+      const match = /^([A-Z_]+)\s*=\s*(.*)$/i.exec(text);
+      const key = match && match[1].toUpperCase();
+      const button = byKey.get(key);
+      if (!button || button.hasAttribute("data-readonly") || button.dataset.section !== section) {
+        message = "편집 가능한 속성과 섹션 이름을 확인하세요.";
+        break;
+      }
+      if (seen.has(key)) {
+        message = key + " 항목이 중복되었습니다.";
+        break;
+      }
+      seen.add(key);
+      const value = match[2];
+      if (section === "service" && !["true", "false"].includes(value)) {
+        message = key + " 값은 true 또는 false여야 합니다.";
+      } else if (key === "ROOT_URL" &&
+                 !/^https?:\/\/[a-zA-Z0-9.-]+(:[0-9]{1,5})?(\/[A-Za-z0-9:/._~-]*)?$/.test(value)) {
+        message = "외부 URL 형식을 확인하세요.";
+      } else if (key === "HTTP_ADDR" &&
+                 ![button.dataset.value, "127.0.0.1", "0.0.0.0"].includes(value)) {
+        message = "HTTP 수신 주소를 확인하세요.";
+      } else if (key === "SSH_DOMAIN" && value && !/^[a-zA-Z0-9.-]+$/.test(value)) {
+        message = "SSH 도메인에는 호스트 이름만 입력하세요.";
+      }
+      if (message) break;
+    }
+    if (!message && !["ROOT_URL", "SSH_DOMAIN", "HTTP_ADDR"].every(key => seen.has(key))) {
+      message = "[server]의 ROOT_URL, SSH_DOMAIN, HTTP_ADDR 항목을 모두 입력하세요.";
+    }
+    error.textContent = message;
+    editor.setCustomValidity(message);
+  }
+  editor.addEventListener("input", validate);
+  buttons.forEach(button => button.addEventListener("click", () => {
+    const {key, section, value} = button.dataset;
+    help.textContent = key + " · " + button.dataset.help;
+    if (button.hasAttribute("data-readonly")) {
+      help.textContent += " 현재 값 " + value;
+      return;
+    }
+    const lines = editor.value.split("\n");
+    let line = lines.find(item => item.split("=")[0].trim().toUpperCase() === key);
+    if (!line && section === "service") {
+      const sectionIndex = lines.findIndex(item => /^\s*\[\s*service\s*\]/i.test(item));
+      line = key + " = " + value;
+      if (sectionIndex < 0) lines.push("[service]", line);
+      else lines.splice(sectionIndex + 1, 0, line);
+      editor.value = lines.join("\n");
+      validate();
+    }
+    editor.focus();
+    if (line) {
+      const start = editor.value.indexOf(line);
+      const end = line.split(/[;#]/, 1)[0].trimEnd().length;
+      editor.setSelectionRange(start + line.indexOf("=") + 1, start + end);
+    }
+  }));
 }
 
 let submitting = false;
@@ -183,11 +278,18 @@ manager.addEventListener("submit", async event => {
     const lifecycle = action === "start" || action === "stop";
     const archiving = action === "archive";
     const backingUp = action === "backup";
-    const savedDetails = (lifecycle || archiving || backingUp) ? ManagerCards.capture(manager) : null;
+    const settingsApply = action === "settings-apply";
+    const savedDetails = (lifecycle || archiving || backingUp || settingsApply) ?
+        ManagerCards.capture(manager) : null;
     const progress = creating && form.querySelector(".create-progress");
     const fields = creating && form.querySelector("fieldset");
     submitting = true;
     try {
+        if (settingsApply) {
+            notice.hidden = true;
+            if (button) button.disabled = true;
+            showLifecycle(data.get("instance") + " 인스턴스 설정을 적용하는 중입니다…", "pending");
+        }
         if (lifecycle) {
             notice.hidden = true;
             for (const control of form.querySelectorAll("button")) control.disabled = true;
@@ -249,7 +351,7 @@ manager.addEventListener("submit", async event => {
                 form.dataset.unconfirmed = "true";
             }
             report(new Error("생성 요청 결과를 확인하세요. 다시 제출하기 전에 목록을 확인하세요. " + error.message));
-        } else if (lifecycle || archiving) {
+        } else if (lifecycle || archiving || settingsApply) {
             try {
                 await requestManager(null, savedDetails);
                 showLifecycle("요청을 완료하지 못했습니다. 목록의 현재 상태를 확인하세요. " + error.message, "error");

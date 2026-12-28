@@ -43,9 +43,9 @@ aarch64 = "forgejo-{version}-linux-arm64.xz"
 id = "scripton-forgejo-lts"
 displayname = "Scripton Forgejo LTS"
 version = "15.0.14"
-revision = 13
+revision = 14
 track = "major"
-changelog = "Manager에서 사설 DNS와 별도 HTTPS 프록시를 연결하고 SSH 복제 도메인을 선택적으로 맞출 수 있습니다."
+changelog = "인스턴스별 app.ini 기본 설정과 고급 편집, 변경 비교 및 복원을 지원합니다."
 admin_port = "http"
 ports = { http = 8630, ssh = 8631 }
 vars = { CHANNEL_DIR = "lts" }
@@ -54,9 +54,9 @@ vars = { CHANNEL_DIR = "lts" }
 id = "scripton-forgejo-stable"
 displayname = "Scripton Forgejo Stable"
 version = "17.0.4"
-revision = 13
+revision = 14
 track = "latest"
-changelog = "Manager에서 사설 DNS와 별도 HTTPS 프록시를 연결하고 SSH 복제 도메인을 선택적으로 맞출 수 있습니다."
+changelog = "인스턴스별 app.ini 기본 설정과 고급 편집, 변경 비교 및 복원을 지원합니다."
 admin_port = "http"
 ports = { http = 8635, ssh = 8636 }
 vars = { CHANNEL_DIR = "stable" }

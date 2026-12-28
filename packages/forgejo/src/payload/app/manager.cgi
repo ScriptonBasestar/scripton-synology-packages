@@ -63,6 +63,8 @@ import channel_layout  # noqa: E402
 import domain_connection  # noqa: E402
 import admin_accounts  # noqa: E402
 import instance_settings as policy  # noqa: E402
+import settings_store as store  # noqa: E402
+import settings_ui  # noqa: E402
 
 
 class UserError(Exception):
@@ -620,9 +622,48 @@ def atomic_config(path, data):
             os.unlink(temporary)
 
 
+def settings_plan(name, path, original, form):
+    digest = hashlib.sha256(original.encode()).hexdigest()
+    if not hmac.compare_digest(digest, form.get("config_hash", "")):
+        raise UserError("설정이 변경됐습니다. 다시 확인하세요.", "409 Conflict")
+    previous = store.current(original)
+    records = store.history(path)
+    proposed = store.propose(form, previous, records)
+    updated = store.rewrite(original, proposed)
+    if updated == original:
+        raise UserError("변경할 설정이 없습니다.")
+    private = form.get("private_proxy") == "1"
+    if private:
+        if proposed["HTTP_ADDR"] != "0.0.0.0":
+            raise UserError("사설 DNS 연결에는 다른 장비의 프록시를 선택하세요.")
+        private_proxy_host(urllib.parse.urlsplit(proposed["ROOT_URL"]))
+    restore_id = form["restore_id"] if form["mode"] == "restore" else ""
+    data = json.dumps(["settings", name, digest, updated, private, restore_id]).encode()
+    proof = hmac.new(token_secret(), data, hashlib.sha256).hexdigest()
+    return updated, previous, records, (proposed, restore_id, proof, private)
+
+
+def settings_controls(name, token, path, original, preview):
+    active = preview and preview[0] == name
+    section = '<details class="instance-settings"' + (" open" if active else "")
+    section += '><summary>app.ini 설정 편집 및 변경 이력</summary>'
+    try:
+        digest = hashlib.sha256(original.encode()).hexdigest()
+        if active and preview[1] != digest:
+            raise store.SettingsError("설정이 변경됐습니다. 다시 확인하세요.")
+        section += settings_ui.render(
+            token, name, digest, store.current(original), store.history(path),
+            preview[2] if active else None,
+        )
+    except (OSError, ValueError) as error:
+        detail = (str(error) if isinstance(error, store.SettingsError)
+                  else "설정 또는 이력 파일을 확인하세요.")
+        section += '<p role="alert">' + html.escape(detail) + '</p>'
+    return section + "</details>"
+
+
 def apply_settings(form):
     name = form.get("instance", "")
-    changes = validated_settings(form)
     share, path = config_path(name)
     lock_fd = os.open(os.path.join(share, ".forgejo-instances.lock"), os.O_CREAT | os.O_RDWR, 0o600)
     try:
@@ -631,6 +672,10 @@ def apply_settings(form):
             os.dup2(lock_fd, 9)
             os.close(lock_fd)
             lock_fd = 9
+        if name != "primary":
+            marker = os.path.join(work_path(path), ".registered")
+            if os.path.islink(marker) or not os.path.isfile(marker):
+                raise UserError("인스턴스를 찾을 수 없습니다.")
         with open(path, encoding="utf-8", newline="") as stream:
             original = stream.read()
         if not hmac.compare_digest(
@@ -640,7 +685,18 @@ def apply_settings(form):
         digest = hashlib.sha256(original.encode()).hexdigest()
         work = work_path(path)
         domain = domain_connection.load_state(work)
-        hostname = changes["DOMAIN"]
+        if form["action"] == "settings-apply":
+            updated, previous, records, plan = settings_plan(name, path, original, form)
+            changes, _, proof, _ = plan
+            if not hmac.compare_digest(proof, form.get("settings_proof", "")):
+                raise UserError("미리본 설정과 다릅니다. 다시 확인하세요.")
+        else:
+            changes = validated_settings(form)
+            updated = update_server(original, changes)
+            previous = store.current(original)
+            records = store.history(path)
+        backup_data = store.prepare_backup(records, previous)
+        hostname = urllib.parse.urlsplit(changes["ROOT_URL"]).hostname
         try:
             ipaddress.ip_address(hostname)
         except ValueError:
@@ -660,7 +716,13 @@ def apply_settings(form):
                     raise UserError(
                         "새 공개 도메인은 인스턴스의 도메인 연결에서 확인한 뒤 적용하세요."
                     ) from None
-        if domain.get("mode") == "ddns":
+        network_changed = any(
+            changes[key] != previous[key] for key in ("ROOT_URL", "HTTP_ADDR", "DOMAIN")
+        )
+        verify_domain = domain.get("mode") == "ddns" and (
+            network_changed or form["action"] == "apply"
+        )
+        if verify_domain:
             public = domain["public_host"]
             if (
                 changes["ROOT_URL"] != "https://" + public + "/"
@@ -674,7 +736,6 @@ def apply_settings(form):
             domain_connection.record_dns(work, dns_status, detail)
             if dns_status != "matched":
                 raise UserError("DNS " + dns_status + " — " + detail)
-        updated = update_server(original, changes)
         env = {"INSTANCE_LOCK_HELD": "1"}
         status = subprocess.run(
             [CONTROL, "status", name],
@@ -688,13 +749,20 @@ def apply_settings(form):
         if status.returncode not in (0, 3):
             raise UserError("인스턴스 상태를 확인할 수 없습니다.", "500 Internal Server Error")
         running = status.returncode == 0
+        written = False
         if running:
             run_control(["volatile-stop", name], env, (lock_fd,))
         try:
+            with open(path, encoding="utf-8", newline="") as stream:
+                if stream.read() != original:
+                    raise UserError("외부에서 설정이 변경되어 저장하지 않았습니다.")
+            if backup_data is not None:
+                atomic_config(path + ".manager-history", backup_data)
             atomic_config(path, updated)
+            written = True
             if running:
                 run_control(["volatile-start", name], env, (lock_fd,))
-            if domain.get("mode") == "ddns":
+            if verify_domain:
                 domain_connection.mark_applied(
                     work, public, digest, hashlib.sha256(updated.encode()).hexdigest()
                 )
@@ -702,7 +770,11 @@ def apply_settings(form):
             try:
                 if running:
                     run_control(["volatile-stop", name], env, (lock_fd,))
-                atomic_config(path, original)
+                if written:
+                    with open(path, encoding="utf-8", newline="") as stream:
+                        if stream.read() != updated:
+                            raise UserError("외부 변경이 있어 자동 복원을 중단했습니다.")
+                    atomic_config(path, original)
                 if running:
                     run_control(["volatile-start", name], env, (lock_fd,))
             except (OSError, RuntimeError, UserError, subprocess.SubprocessError) as rollback_error:
@@ -710,6 +782,8 @@ def apply_settings(form):
                     "설정 복원 또는 기존 인스턴스 재시작에 실패했습니다.",
                     "500 Internal Server Error",
                 ) from rollback_error
+            if not written and isinstance(error, UserError):
+                raise error
             raise UserError(
                 "새 설정을 적용하지 못해 이전 설정을 복원했습니다.", "500 Internal Server Error"
             ) from error
@@ -1013,7 +1087,12 @@ def apply_instance_change(form, *, service=False):
             if not hmac.compare_digest(proof.encode(), form.get("proof", "").encode()):
                 raise UserError("설정 미리보기를 다시 확인하세요.")
             ports = []
-            if desired["ssh"] == "true" and policy.read(original)["ssh"] == "false":
+            previous = policy.read(original)
+            if any(previous[key] != desired[key] for key in ("registration", "signin")):
+                backup_data = store.prepare_backup(store.history(path), store.current(original))
+            else:
+                backup_data = None
+            if desired["ssh"] == "true" and previous["ssh"] == "false":
                 ssh = server_values(original).get("SSH_LISTEN_PORT", "")
                 if not ssh.isdecimal() or not 1 <= int(ssh) <= 65535:
                     raise UserError("SSH 수신 포트를 확인하세요.")
@@ -1053,6 +1132,8 @@ def apply_instance_change(form, *, service=False):
             with open(path, encoding="utf-8", newline="") as stream:
                 if stream.read() != original:
                     raise UserError("외부에서 설정이 변경되어 저장하지 않았습니다.")
+            if service and backup_data is not None:
+                atomic_config(path + ".manager-history", backup_data)
             atomic_config(path, updated)
             written = True
             if running:
@@ -1168,7 +1249,8 @@ def port_inventory(reservations):
     )
 
 
-def page(token, message="", preview=None, focus=None, lifecycle_result=None, port_preview=None, policy_preview=None):
+def page(token, message="", preview=None, focus=None, lifecycle_result=None, port_preview=None,
+         policy_preview=None, settings_preview=None):
     safe = html.escape
     # Sample before listing so a just-completed job cannot leave a stale list.
     creation = creation_notice()
@@ -1416,6 +1498,7 @@ def page(token, message="", preview=None, focus=None, lifecycle_result=None, por
                 + ("" if status_code == 3 else " disabled")
                 + '>인스턴스 제거</button></form></fieldset></details>'
             )
+        row += settings_controls(name, token, config, config_text, settings_preview)
         row += policy_controls(name, token, config_text, policy_preview)
         row += '<details class="instance-admin"><summary>관리자 계정</summary>'
         row += admin_controls(name, token, config, work_path(config))
@@ -1508,6 +1591,7 @@ def main():
     preview = None
     port_preview = None
     policy_preview = None
+    settings_preview = None
     focus = None
     origin = request_origin()
     if method == "GET" and os.environ.get("HTTP_X_FORGEJO_CREATE_STATUS") == "1":
@@ -1650,6 +1734,12 @@ def main():
                 raise UserError("인스턴스 HTTP 포트를 확인할 수 없습니다.")
             preview = (name, changes, hashlib.sha256(current.encode()).hexdigest(), port, previous,
                        form.get("private_proxy") == "1")
+        elif action == "settings-preview":
+            _, path = config_path(name)
+            with open(path, encoding="utf-8", newline="") as stream:
+                current = stream.read()
+            _, _, _, plan = settings_plan(name, path, current, form)
+            settings_preview = (name, form["config_hash"], plan)
         elif action == "policy-preview":
             _, path = config_path(name)
             with open(path, encoding="utf-8", newline="") as stream:
@@ -1671,9 +1761,11 @@ def main():
         elif action == "port-apply":
             apply_instance_change(form)
             message = "포트를 변경했습니다. 방화벽과 프록시 설정을 확인하세요."
-        elif action == "apply":
+        elif action in ("apply", "settings-apply"):
             apply_settings(form)
-            message = "설정을 적용했습니다."
+            message = name + " 인스턴스의 설정을 적용했습니다."
+            if action == "settings-apply":
+                lifecycle_result = "success"
         else:
             raise UserError("지원하지 않는 요청입니다.")
     elif method != "GET":
@@ -1691,7 +1783,7 @@ def main():
         cookie += "; Secure"
     response("200 OK", page(token, message, preview, focus,
                             lifecycle_result=lifecycle_result, port_preview=port_preview,
-                            policy_preview=policy_preview),
+                            policy_preview=policy_preview, settings_preview=settings_preview),
              ["Set-Cookie: " + cookie])
 
 
@@ -1702,6 +1794,8 @@ except UserError as error:
         error.status,
         "<h1>요청을 처리할 수 없습니다</h1><p>" + html.escape(str(error)) + "</p>",
     )
+except store.SettingsError as error:
+    response("400 Bad Request", "<h1>설정을 확인하세요</h1><p>" + html.escape(str(error)) + "</p>")
 except (KeyError, ValueError, http.cookies.CookieError):
     response("400 Bad Request", "<h1>입력을 확인하세요</h1><p>입력 형식이 올바르지 않습니다.</p>")
 except (OSError, RuntimeError, subprocess.SubprocessError) as error:
