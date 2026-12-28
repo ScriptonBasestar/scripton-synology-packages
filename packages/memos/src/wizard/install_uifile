@@ -1,0 +1,28 @@
+[
+  {
+    "step_title": "Memos data folder",
+    "items": [
+      {
+        "type": "textfield",
+        "desc": "Choose an empty dedicated share for a new installation. To reinstall, select the original share containing memos/memos_prod.db.",
+        "subitems": [
+          {
+            "key": "wizard_share_name",
+            "desc": "Shared folder",
+            "defaultValue": "@PKG_ID@",
+            "validator": {
+              "allowBlank": false,
+              "regex": {
+                "expr": "/^[\\w _-]+$/",
+                "errorText": "Enter a top-level shared folder name."
+              }
+            }
+          }
+        ]
+      },
+      {
+        "desc": "This folder holds notes, attachments and instance secrets. Restrict access to the package account and trusted administrators."
+      }
+    ]
+  }
+]
