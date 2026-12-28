@@ -19,6 +19,7 @@ from contextlib import contextmanager
 from html.parser import HTMLParser
 from http.cookiejar import CookieJar
 from pathlib import Path
+from urllib.error import HTTPError
 from urllib.parse import urlencode, urlsplit
 from urllib.request import HTTPCookieProcessor, ProxyHandler, build_opener
 
@@ -69,28 +70,52 @@ def request(method, path, body=None, headers=None, expected=200, timeout=8):
 
 
 class LoginForm(HTMLParser):
-    csrf = None
+    def __init__(self):
+        super().__init__()
+        self.inputs = None
+        self.fields = None
 
     def handle_starttag(self, tag, attrs):
         fields = dict(attrs)
-        if tag == "input" and fields.get("name") == "_csrf":
-            self.csrf = fields.get("value")
+        if tag == "form":
+            self.inputs = {} if fields.get("method", "").lower() == "post" else None
+        elif (
+            tag == "input"
+            and self.inputs is not None
+            and fields.get("name")
+            and fields.get("type", "text") in ("hidden", "text", "password", "email")
+        ):
+            self.inputs[fields["name"]] = fields.get("value", "")
+
+    def handle_endtag(self, tag):
+        if tag == "form" and self.inputs is not None:
+            if {"user_name", "password"} <= self.inputs.keys():
+                self.fields = self.inputs
+            self.inputs = None
 
 
 def web_login():
     # Exercise a normal browser login, independent of the Git/API Basic header.
     browser = build_opener(ProxyHandler({}), HTTPCookieProcessor(CookieJar()))
     browser.addheaders = [("Origin", URL), ("Referer", URL + "/user/login")]
+    private_page = URL + "/" + USER + "/fixture"
+    try:
+        with browser.open(private_page, timeout=8) as response:
+            require(urlsplit(response.url).path == "/user/login", "unexpected anonymous access")
+    except HTTPError as error:
+        error.close()
+        if error.code not in (401, 403, 404):
+            raise
     form = LoginForm()
     with browser.open(URL + "/user/login", timeout=8) as response:
         form.feed(response.read().decode())
-    require(form.csrf, "missing Forgejo login form")
-    body = urlencode({"_csrf": form.csrf, "user_name": USER, "password": PASSWORD}).encode()
+        form.close()
+    require(form.fields is not None, "missing Forgejo login form")
+    body = urlencode(dict(form.fields, user_name=USER, password=PASSWORD)).encode()
     with browser.open(URL + "/user/login", data=body, timeout=10) as response:
         require(urlsplit(response.url).path != "/user/login", "interactive login failed")
 
     def check_session():
-        private_page = URL + "/" + USER + "/fixture"
         with browser.open(private_page, timeout=8) as response:
             require(
                 response.url.rstrip("/") == private_page and response.status == 200,
