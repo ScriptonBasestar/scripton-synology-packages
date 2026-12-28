@@ -493,6 +493,19 @@ def settings_fault(work, version):
 
     instance = settings.Instance(work, "primary", ADMIN)
     query = "SELECT current_setting('log_min_duration_statement', false);"
+    if instance.meta["errors"]:
+        groups = [
+            group
+            for group in ("files", "hba", "ident")
+            if any(row["error"] for row in instance.meta[group])
+        ]
+        names = sql(
+            version,
+            "SELECT name FROM pg_file_settings WHERE error IS NOT NULL;",
+            user="postgres",
+            database="postgres",
+        )
+        raise AssertionError(f"baseline settings errors in {groups}: {names!r}")
     before = sql(version, query)
     form = dict(
         instance.current,
@@ -667,6 +680,11 @@ def main():
     storage_faults()
     marker_transition()
     latest = {item["major"]: item["version"] for item in catalog if item["latest"]}
+    older = next(item["version"] for item in catalog if item["major"] == 18 and not item["latest"])
+    print(
+        f"Pin, minor update, sibling and backup verification ({older} -> {latest[18]})", flush=True
+    )
+    isolated(minor_and_backup, older, latest[18])
     for source, target in ROUTES:
         for method in ("logical", "copy"):
             print(f"{latest[source]} -> {latest[target]} ({method})", flush=True)
@@ -678,11 +696,6 @@ def main():
         for checkpoint in ("grant-switch", "target-starting"):
             print(f"Interrupted 18 -> 19 ({method}, {checkpoint})", flush=True)
             isolated(migration_case, latest[18], latest[19], method, checkpoint=checkpoint)
-    older = next(item["version"] for item in catalog if item["major"] == 18 and not item["latest"])
-    print(
-        f"Pin, minor update, sibling and backup verification ({older} -> {latest[18]})", flush=True
-    )
-    isolated(minor_and_backup, older, latest[18])
 
 
 if __name__ == "__main__":
