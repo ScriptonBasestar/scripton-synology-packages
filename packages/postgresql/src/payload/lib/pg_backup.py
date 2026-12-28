@@ -1,4 +1,4 @@
-"""Offline, instance-scoped physical backups of package-managed PostgreSQL clusters."""
+"""Instance-scoped physical backups and online Forgejo database snapshots."""
 import contextlib
 import fcntl
 import hashlib
@@ -15,9 +15,10 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import pg_backup_verify
 import pg_migration as pg
+import pg_online
 import private_dir
 
-ARCHIVE = re.compile(r"[0-9]{8}-[0-9]{6}-[0-9a-f]{10}[.]tar[.]gz")
+ARCHIVE = re.compile(r"[0-9]{8}-[0-9]{6}-[0-9a-f]{10}[.](?:tar[.]gz|dump)")
 
 
 def directory(path, create=False):
@@ -50,6 +51,11 @@ def published(folder, basename):
         raise ValueError("백업 완료 기록의 크기가 올바르지 않습니다.")
     record = json.loads(manifest.read_text())
     info = archive.stat()
+    logical = basename.endswith(".dump")
+    expected = "logical" if logical else "physical"
+    if (record.get("format", "physical") != expected
+            or (not logical and "database" in record)):
+        raise ValueError("백업 방식 또는 데이터베이스가 일치하지 않습니다.")
     if (record["id"] != folder.name or record["instance"] != folder.parent.name
             or record["archive"] != basename or record["size"] != info.st_size
             or record["mtime_ns"] != info.st_mtime_ns
@@ -58,7 +64,12 @@ def published(folder, basename):
             or type(record["created"]) is not int or not 0 < record["created"] <= 253402300799
             or not re.fullmatch("[0-9a-f]{64}", record["sha256"])):
         raise ValueError("백업 파일과 매니페스트가 일치하지 않습니다.")
-    return dict(record, state="complete", path=str(archive), kind=record.get("kind", "manual"))
+    if logical and (record.get("database") not in pg_online.DATABASES
+                    or record.get("kind") != "scheduled"
+                    or int(record["version"].split(".")[0]) < 16):
+        raise ValueError("온라인 백업 대상과 서버 버전을 확인하세요.")
+    return dict(record, state="complete", path=str(archive), kind=record.get("kind", "manual"),
+                format=expected)
 
 
 def list_archives(folder):
@@ -74,8 +85,10 @@ def list_archives(folder):
             if record is None:
                 raise ValueError("백업 파일 또는 완료 기록이 없습니다.")
             item = {key: record[key] for key in (
-                "archive", "created", "size", "version", "sha256", "kind", "state"
+                "archive", "created", "size", "version", "sha256", "kind", "state", "format"
             )}
+            if record["format"] == "logical":
+                item["database"] = record["database"]
             result = pg_backup_verify.history(folder, record)
             if result:
                 item["verification"] = result
@@ -91,7 +104,9 @@ def list_archives(folder):
 def last_completed(folder):
     """A failed or running job may have replaced the last successful status."""
     latest = None
-    for manifest in folder.glob("*.tar.gz.json"):
+    for manifest in folder.glob("*.json"):
+        if not ARCHIVE.fullmatch(manifest.name[:-5]):
+            continue
         try:
             record = published(folder, manifest.name[:-5])
         except (OSError, ValueError, KeyError, TypeError):
@@ -140,19 +155,22 @@ def backup_source(work):
     return version, data
 
 
-def write_archive(work, folder, basename, kind="manual"):
+def write_archive(work, folder, basename, kind="manual", database=""):
     partial = folder / (basename + ".partial")
     archive = folder / basename
     try:
         version, data = backup_source(work)
-        pg.validate_source_paths(data)
         with partial.open("xb") as stream:
-            with tarfile.open(fileobj=stream, mode="w:gz", compresslevel=1) as output:
-                output.add(data, arcname=version.split(".")[0] + "/data", filter=local_file)
-                for name in (".runtime", ".registered", ".disabled", ".last-start.json",
-                             "manager/monitor.json", "manager/issuance"):
-                    if os.path.lexists(work / name):
-                        output.add(work / name, arcname=name, filter=local_file)
+            if database:
+                pg_online.snapshot(work, version, data, database, stream)
+            else:
+                pg.validate_source_paths(data)
+                with tarfile.open(fileobj=stream, mode="w:gz", compresslevel=1) as output:
+                    output.add(data, arcname=version.split(".")[0] + "/data", filter=local_file)
+                    for name in (".runtime", ".registered", ".disabled", ".last-start.json",
+                                 "manager/monitor.json", "manager/issuance"):
+                        if os.path.lexists(work / name):
+                            output.add(work / name, arcname=name, filter=local_file)
             stream.flush()
             os.fsync(stream.fileno())
         digest = hashlib.sha256()
@@ -164,8 +182,10 @@ def write_archive(work, folder, basename, kind="manual"):
             "id": identity(work), "instance": work.name, "archive": basename,
             "version": version, "arch": os.uname().machine, "created": int(time.time()),
             "sha256": digest.hexdigest(), "size": info.st_size, "mtime_ns": info.st_mtime_ns,
-            "kind": kind,
+            "kind": kind, "format": "logical" if database else "physical",
         }
+        if database:
+            record["database"] = database
         if record["id"] != folder.name or os.path.lexists(archive):
             raise ValueError("백업 대상이 변경되었습니다.")
         pg.atomic_json(folder / (basename + ".json"), record)
@@ -181,10 +201,10 @@ def write_archive(work, folder, basename, kind="manual"):
 
 
 def handle(action, share, instance, archive=None):
-    if action not in ("status", "start", "scheduled", "list", "verify", "verification"):
+    if action not in ("status", "start", "scheduled", "online", "list", "verify", "verification"):
         raise ValueError("지원하지 않는 백업 작업입니다.")
-    if (action == "verify") != (archive is not None):
-        raise ValueError("백업 파일을 선택하세요.")
+    if (action in ("verify", "online")) != (archive is not None):
+        raise ValueError("백업 파일 또는 데이터베이스를 선택하세요.")
     request = {"share": share, "instance": instance}
     share, work = pg.resolve_work(request)
     base = share / "backups"
@@ -231,7 +251,15 @@ def handle(action, share, instance, archive=None):
         if (work / "manager").is_symlink():
             raise ValueError("관리자 설정 폴더가 심볼릭 링크입니다.")
         version, data = backup_source(work)
-        if os.path.lexists(work / "manager/migration/active") or pg.pg_status(version, data):
+        if os.path.lexists(work / "manager/migration/active"):
+            raise ValueError("이관을 완료한 뒤 백업하세요.")
+        running = pg.pg_status(version, data)
+        database = ""
+        if action == "online":
+            if not running or archive not in pg_online.targets(work):
+                raise ValueError("실행 중인 인스턴스에서 자동 발급한 Forgejo DB를 선택하세요.")
+            database = archive
+        elif running:
             raise ValueError("이관을 완료하고 인스턴스를 중지한 뒤 백업하세요.")
         parent = directory(directory(base, True) / instance, True)
         folder = directory(parent / identifier, True)
@@ -240,12 +268,16 @@ def handle(action, share, instance, archive=None):
                 fcntl.flock(job, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
                 return {"state": "running"}
-            basename = time.strftime("%Y%m%d-%H%M%S-") + secrets.token_hex(5) + ".tar.gz"
-            kind = "scheduled" if action == "scheduled" else "manual"
+            suffix = ".dump" if database else ".tar.gz"
+            basename = time.strftime("%Y%m%d-%H%M%S-") + secrets.token_hex(5) + suffix
+            kind = "scheduled" if action in ("scheduled", "online") else "manual"
             state = {"state": "running", "archive": basename, "kind": kind}
+            if database:
+                state.update(format="logical", database=database)
             pg.atomic_json(folder / "latest.json", state)
             subprocess.Popen(
-                [sys.executable, "-I", __file__, "worker", str(work), str(folder), basename, kind],
+                [sys.executable, "-I", __file__, "worker", str(work), str(folder), basename, kind,
+                 database],
                 pass_fds=(lock, job.fileno()), stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
             )

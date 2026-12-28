@@ -260,7 +260,7 @@ def execute(form, user):
         args = [sys.executable, "-I", ROOT + "/target/lib/" + module, operation, shares[0], name]
         if operation == "verify":
             args.append(form["archive"])
-        fields = {key: form.get(key, "") for key in ("frequency", "hour", "keep", "days", "id")}
+        fields = {key: form.get(key, "") for key in ("frequency", "hour", "keep", "days", "id", "mode", "database")}
         run = subprocess.run(args, input=json.dumps(fields), capture_output=True, text=True,
                              timeout=20, check=True, env={"PATH": "/usr/bin:/bin", "HOME": ROOT + "/var"})
         answer = json.loads(run.stdout)

@@ -1,4 +1,4 @@
-"""Optional offline backup windows. Never stop servers or delete retained data."""
+"""Optional physical and Forgejo logical backup windows."""
 
 import datetime
 import fcntl
@@ -13,8 +13,12 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import pg_backup as backup
 import pg_migration as pg
+import pg_online
 
-DEFAULT = {"frequency": "off", "hour": 3, "keep": 7, "days": 30, "last": "", "note": ""}
+DEFAULT = {
+    "frequency": "off", "hour": 3, "keep": 7, "days": 30, "last": "", "note": "",
+    "mode": "offline", "database": "",
+}
 FREQUENCIES = ("off", "daily", "weekly", "monthly")
 
 
@@ -22,7 +26,13 @@ def policy(data):
     frequency = data["frequency"]
     if frequency not in FREQUENCIES:
         raise ValueError("예약 주기를 확인하세요.")
-    result = dict(DEFAULT, frequency=frequency)
+    mode = data.get("mode", "offline")
+    database = data.get("database", "")
+    if ((mode == "offline" and database != "")
+            or (mode == "online" and database not in pg_online.DATABASES)
+            or mode not in ("online", "offline")):
+        raise ValueError("예약 백업 방식과 Forgejo DB를 확인하세요.")
+    result = dict(DEFAULT, frequency=frequency, mode=mode, database=database)
     for key, low, high in (("hour", 0, 23), ("keep", 1, 365), ("days", 1, 3650)):
         if not re.fullmatch("[0-9]{1,4}", str(data[key])) or not low <= int(data[key]) <= high:
             raise ValueError("예약 시각과 보존 범위를 확인하세요.")
@@ -58,14 +68,23 @@ def run(action, share, name, form=None):
                 if record["id"] != identifier:
                     raise ValueError("예약 대상이 변경되었습니다.")
                 state.update(policy(record), last=record["last"], note=record["note"])
+            if action == "tick":
+                dispatch(share, work, path, state)
+                return state
+            try:
+                targets = pg_online.targets(work)
+            except ValueError:
+                # Keep the offline policy and its disable control usable when
+                # issuance metadata is damaged. Online requests still fail closed.
+                targets = []
             if action == "set":
                 if form["id"] != identifier:
                     raise ValueError("인스턴스가 변경되었습니다. 다시 읽으세요.")
                 state.update(policy(form), last=state["last"], note=state["note"])
+                if state["mode"] == "online" and state["database"] not in targets:
+                    raise ValueError("자동 발급이 완료된 Forgejo DB를 선택하세요.")
                 pg.atomic_json(path, state)
-            elif action == "tick":
-                dispatch(share, work, path, state)
-            return state
+            return dict(state, targets=targets)
 
 
 def dispatch(share, work, path, state):
@@ -85,10 +104,16 @@ def dispatch(share, work, path, state):
     pg.atomic_json(path, state)
     try:
         version, data = backup.backup_source(work)
-        if pg.pg_status(version, data):
+        running = pg.pg_status(version, data)
+        if state["mode"] == "offline" and running:
             state["note"] = "건너뜀 · 실행 중인 서버는 자동 중지하지 않습니다."
+        elif state["mode"] == "online" and not running:
+            state["note"] = "건너뜀 · 온라인 백업 대상 인스턴스가 중지되어 있습니다."
         else:
-            result = backup.handle("scheduled", str(share), work.name)
+            if state["mode"] == "online":
+                result = backup.handle("online", str(share), work.name, state["database"])
+            else:
+                result = backup.handle("scheduled", str(share), work.name)
             state["note"] = (
                 "예약 백업 요청 접수 · 완료 여부는 백업 목록에서 확인하세요."
                 if result and result.get("archive")

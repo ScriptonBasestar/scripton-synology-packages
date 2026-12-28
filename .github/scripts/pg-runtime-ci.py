@@ -5,6 +5,7 @@ import os
 import pwd
 import secrets
 import subprocess
+import sys
 import tarfile
 import tempfile
 import time
@@ -233,6 +234,159 @@ def backup(share, action, *args):
     return reply["result"]
 
 
+def online_snapshot(share, version):
+    import pg_issuer
+
+    work = share / "instances/primary"
+    secret = secrets.token_hex(32)
+    pg_issuer.provision(
+        {
+            "action": "issue",
+            "instance": "primary",
+            "id": (work / ".registered").read_text().strip(),
+            "secret": secret,
+        },
+        "scripton-forgejo-lts",
+    )
+
+    def client(statement):
+        return run(
+            TARGET / "bin/pg",
+            "psql",
+            "-XAtqw",
+            "-v",
+            "ON_ERROR_STOP=1",
+            "-h",
+            "127.0.0.1",
+            "-p",
+            str(PORT),
+            "-U",
+            "forgejo_lts",
+            "-d",
+            "forgejo_lts",
+            stdin=statement,
+            extra={"SCRIPTON_PG_VERSION": version, "PGPASSWORD": secret},
+        )
+
+    client("CREATE TABLE ci_marker(v text); INSERT INTO ci_marker VALUES ('snapshot');")
+
+    def schedule(action, fields):
+        response = json.loads(
+            run(
+                "/usr/bin/python3",
+                "-I",
+                LIB / "pg_schedule.py",
+                action,
+                share,
+                "primary",
+                stdin=json.dumps(fields),
+            )
+        )
+        require("result" in response, "schedule rejected")
+        return response["result"]
+
+    state = schedule("get", {})
+    require("forgejo_lts" in state["targets"], "missing issued target")
+    saved = schedule(
+        "set",
+        dict(
+            id=state["id"],
+            mode="online",
+            database="forgejo_lts",
+            frequency="daily",
+            hour=time.localtime().tm_hour,
+            keep=7,
+            days=30,
+        ),
+    )
+    (share / ".postgresql-package-state").write_text(
+        Path("/proc/sys/kernel/random/boot_id").read_text()
+    )
+    run("/usr/bin/python3", "-I", LIB / "pg_schedule.py", "tick")
+    observed = schedule("get", {})
+    # A real clock can cross the hour between saving the policy and scanning it.
+    if not observed["last"] and saved["hour"] != time.localtime().tm_hour:
+        schedule("set", dict(saved, hour=time.localtime().tm_hour))
+        run("/usr/bin/python3", "-I", LIB / "pg_schedule.py", "tick")
+        observed = schedule("get", {})
+    require(observed["last"], "schedule did not run")
+    record = wait_for(lambda: backup(share, "status"), "complete")
+    require(record["format"] == "logical" and record["database"] == "forgejo_lts", "wrong backup")
+    client("UPDATE ci_marker SET v='live';")
+    require(client("SELECT v FROM ci_marker;") == "live", "service unavailable")
+    backup(share, "verify", record["archive"])
+    wait_for(lambda: backup(share, "verification"), "complete")
+    return Path(record["path"])
+
+
+def restore_drill(version, record, dump):
+    # Only generated fixtures inside the isolated CI container may be booted.
+    import pg_backup_verify
+
+    with tempfile.TemporaryDirectory(dir="/volume1", prefix="check-") as tmp:
+        root = Path(tmp)
+        with Path(record["path"]).open("rb") as stream:
+            data = pg_backup_verify.extract(stream, root, record)
+        for name in ("postgresql.conf", "postgresql.auto.conf", "pg_ident.conf"):
+            (data / name).write_text("")
+        (data / "pg_hba.conf").write_text("local all postgres scram-sha-256\n")
+
+        def pg(tool, *args, stdin=None):
+            return run(
+                TARGET / "bin/pg",
+                tool,
+                *args,
+                stdin=stdin,
+                extra={
+                    "SCRIPTON_PG_VERSION": version,
+                    "PGPASSWORD": ADMIN,
+                    "PGHOST": tmp,
+                    "PGPORT": str(PORT),
+                    "PGUSER": "postgres",
+                },
+            )
+
+        def query(database, stmt):
+            return pg("psql", "-XAtqw", "-v", "ON_ERROR_STOP=1", "-d", database, stdin=stmt)
+
+        pg(
+            "pg_ctl",
+            "-D",
+            data,
+            "-l",
+            root / "server.log",
+            "-o",
+            f"-c listen_addresses='' -k {tmp} -p {PORT}",
+            "-w",
+            "start",
+        )
+        try:
+            require(
+                query("ci_app", "SELECT id,value FROM project.child;") == "1|한글 🐘",
+                "physical row mismatch",
+            )
+            require(
+                query("forgejo_lts", "SELECT v FROM ci_marker;") == "live",
+                "physical snapshot stale",
+            )
+            query("postgres", "CREATE DATABASE ci_restored;")
+            pg(
+                "pg_restore",
+                "--exit-on-error",
+                "--no-owner",
+                "--no-privileges",
+                "-d",
+                "ci_restored",
+                dump,
+            )
+            require(
+                query("ci_restored", "SELECT v FROM ci_marker;") == "snapshot",
+                "logical row mismatch",
+            )
+        finally:
+            pg("pg_ctl", "-D", data, "-m", "fast", "-w", "stop")
+
+
 def minor_and_backup(share, older, newer):
     create(older)
     seed(older)
@@ -260,6 +414,7 @@ def minor_and_backup(share, older, newer):
         extra={"PG_RUNTIME_TRACK": "pin", "PG_RUNTIME_VERSION": older},
         fail="cannot downgrade",
     )
+    dump = online_snapshot(share, newer)
     run(CONTROL, "stop", "primary")
     backup(share, "start")
     record = wait_for(lambda: backup(share, "status"), "complete")
@@ -267,6 +422,7 @@ def minor_and_backup(share, older, newer):
     require(any(item["archive"] == record["archive"] for item in archives), "backup missing")
     backup(share, "verify", record["archive"])
     wait_for(lambda: backup(share, "verification"), "complete")
+    restore_drill(newer, record, dump)
     # Retain the size and timestamp so the checker must detect changed content by hash.
     archive = Path(record["path"])
     original = archive.stat()
@@ -303,6 +459,7 @@ def isolated(case, *args, **kwargs):
 
 def main():
     catalog = install()
+    sys.path.insert(0, str(LIB))
     latest = {item["major"]: item["version"] for item in catalog if item["latest"]}
     for source, target in ROUTES:
         for method in ("logical", "copy"):

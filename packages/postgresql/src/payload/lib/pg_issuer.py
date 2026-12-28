@@ -8,12 +8,13 @@ import pwd
 import re
 import shlex
 import socket
+import stat
 import struct
 import subprocess
 import sys
+import syslog
 import tempfile
 import time
-import syslog
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -40,6 +41,100 @@ def private(path):
     return path
 
 
+def valid_oid(value):
+    # Preserve the JSON representation for exact comparisons with the live grant.
+    return (type(value) in (int, str)
+            and re.fullmatch("[1-9][0-9]{0,9}", str(value)) is not None
+            and int(value) <= 4294967295)
+
+
+def issued_grants(work):
+    """Only completed issuance records may enable a matching local app login."""
+    folder = work / "manager" / "issuance"
+    if not os.path.lexists(folder):
+        return {}
+    for directory in (work / "manager", folder):
+        private(directory)
+    identifier = (work / ".registered").read_text(encoding="ascii").strip()
+    grants = {}
+    for package, name in CONSUMERS.items():
+        path = folder / (package + ".json")
+        if not os.path.lexists(path):
+            continue
+        info = path.lstat()
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid()
+                or info.st_mode & 0o077 or info.st_size > 4096):
+            raise Refused("unsafe grant record")
+        record = json.loads(path.read_text(encoding="utf-8"))
+        claim = record["claim"]
+        if (claim["instance"] != identifier or claim["consumer"] != package
+                or claim["name"] != name or not re.fullmatch("[0-9a-f]{64}", claim["request"])):
+            raise Refused("invalid grant identity")
+        complete = record.get("complete")
+        if complete is None:
+            continue
+        if (complete["valid"] is not True
+                or any(not valid_oid(complete[key]) for key in ("role", "db"))):
+            raise Refused("invalid grant completion record")
+        grants[name] = record
+    return grants
+
+
+def auth_content(filename, major, names):
+    if filename == "pg_hba.conf":
+        lines = ["local postgres postgres peer map=scripton_issuer"]
+        lines.extend(f"local {name} {name} peer map=scripton_backup" for name in names)
+        lines.append("local all all reject")
+    else:
+        lines = ["scripton_issuer " + OWNER + " postgres"]
+        lines.extend(f"scripton_backup {OWNER} {name}" for name in names)
+    lines.append(f'include "../{major}/data/{filename}"')
+    return "\n".join(lines) + "\n"
+
+
+def install_auth(work, data, major, *, live=False):
+    directory = private(work / ".issuer")
+    try:
+        names = list(issued_grants(work))
+    except (OSError, KeyError, ValueError, TypeError, Refused):
+        if live:
+            raise
+        # A damaged issuance record must not prevent the database from starting.
+        # Deny all application peer logins until the grant records are repaired.
+        syslog.syslog(syslog.LOG_WARNING, "PostgreSQL app peer authentication disabled")
+        names = []
+    changed = False
+    for filename in ("pg_ident.conf", "pg_hba.conf"):
+        original = data / filename
+        if original.is_symlink() or not original.is_file():
+            raise Refused("invalid PostgreSQL authentication file")
+        path = directory / (major + "-" + filename)
+        content = auth_content(filename, major, names)
+        if os.path.lexists(path):
+            info = path.lstat()
+            if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid()
+                    or info.st_mode & 0o077 or info.st_size > 4096):
+                raise Refused("unsafe issuer configuration")
+            previous = path.read_text(encoding="utf-8")
+            if previous == content:
+                continue
+            # Only migrate configurations that the package itself generates.
+            allowed = [[], [CONSUMERS["scripton-forgejo-lts"]],
+                       [CONSUMERS["scripton-forgejo-stable"]], list(CONSUMERS.values())]
+            if not any(previous == auth_content(filename, major, group) for group in allowed):
+                raise Refused("issuer configuration conflict")
+        elif live:
+            raise Refused("missing issuer configuration")
+        with tempfile.NamedTemporaryFile(mode="w", dir=directory, delete=False) as stream:
+            stream.write(content)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(stream.name, path)
+        pg.sync_directory(directory)
+        changed = True
+    return changed
+
+
 def options(data, version):
     # Only service starts use peer. Temporary migration servers keep SCRAM.
     major = version.split(".")[0]
@@ -60,28 +155,7 @@ def options(data, version):
         actual = pg.command(version, "postgres", ["-D", data, "-C", key], timeout=15)
         if actual.decode().strip() != str(expected):
             return ""
-    private(directory)
-    for filename, rule in (
-        ("pg_hba.conf", "local postgres postgres peer map=scripton_issuer\nlocal all all reject"),
-        ("pg_ident.conf", "scripton_issuer " + OWNER + " postgres"),
-    ):
-        original = data / filename
-        if original.is_symlink() or not original.is_file():
-            raise Refused("invalid PostgreSQL authentication file")
-        path = directory / (major + "-" + filename)
-        content = f'{rule}\ninclude "../{major}/data/{filename}"\n'
-        if path.is_symlink():
-            raise Refused("unexpected issuer configuration link")
-        if path.exists():
-            if path.read_text() != content:
-                raise Refused("issuer configuration conflict")
-            continue
-        with tempfile.NamedTemporaryFile(mode="w", dir=directory, delete=False) as stream:
-            stream.write(content)
-            stream.flush()
-            os.fsync(stream.fileno())
-        os.replace(stream.name, path)
-        pg.sync_directory(directory)
+    install_auth(work, data, major)
     return " ".join("-c " + shlex.quote(key + "=" + str(value)) for key, value in (
         ("hba_file", directory / (major + "-pg_hba.conf")),
         ("ident_file", directory / (major + "-pg_ident.conf")),
@@ -109,6 +183,22 @@ def receive(connection):
     return result
 
 
+def grant_lookup(name, request_hash):
+    if name not in CONSUMERS.values() or not re.fullmatch("[0-9a-f]{64}", request_hash):
+        raise Refused("invalid grant identity")
+    return f"""
+SELECT json_build_object(
+ 'role', r.oid, 'db', d.oid,
+ 'valid', r.rolcanlogin AND NOT (r.rolsuper OR r.rolcreatedb OR r.rolcreaterole
+    OR r.rolreplication OR r.rolbypassrls) AND d.datdba = r.oid AND d.datallowconn
+    AND NOT EXISTS (SELECT FROM aclexplode(COALESCE(d.datacl, acldefault('d', d.datdba)))
+                    WHERE grantee = 0)
+    AND shobj_description(r.oid, 'pg_authid') = 'scripton:{request_hash}')
+FROM (SELECT 1) AS seed LEFT JOIN pg_roles r ON r.rolname = '{name}'
+LEFT JOIN pg_database d ON d.datname = '{name}';
+"""
+
+
 def issue(work, package, details, secret, sql):
     if not isinstance(secret, str) or not re.fullmatch("[0-9a-f]{64}", secret):
         raise Refused("invalid credential format")
@@ -121,17 +211,7 @@ def issue(work, package, details, secret, sql):
         raise Refused("invalid grant record")
     # Never modify a pre-existing object. Only a replay of this exact claim
     # can inspect its completed pair, including a lost response after COMMIT.
-    lookup = f"""
-SELECT json_build_object(
- 'role', r.oid, 'db', d.oid,
- 'valid', r.rolcanlogin AND NOT (r.rolsuper OR r.rolcreatedb OR r.rolcreaterole
-    OR r.rolreplication OR r.rolbypassrls) AND d.datdba = r.oid AND d.datallowconn
-    AND NOT EXISTS (SELECT FROM aclexplode(COALESCE(d.datacl, acldefault('d', d.datdba)))
-                    WHERE grantee = 0)
-    AND shobj_description(r.oid, 'pg_authid') = 'scripton:{claim["request"]}')
-FROM (SELECT 1) AS seed LEFT JOIN pg_roles r ON r.rolname = '{name}'
-LEFT JOIN pg_database d ON d.datname = '{name}';
-"""
+    lookup = grant_lookup(name, claim["request"])
     current = sql(lookup)
     if path.exists():
         previous = json.loads(path.read_text())
@@ -193,6 +273,9 @@ def provision(request, package):
         if request["action"] != "issue" or request["id"] != identifier:
             raise Refused("instance changed; verify the installation target")
         issue(work, package, details, request["secret"], sql)
+        data = pg.data_path(work, version)
+        if install_auth(work, data, version.split(".")[0], live=True):
+            pg.command(version, "pg_ctl", ["reload", "-D", data], timeout=15)
         return details
 
 
@@ -209,8 +292,10 @@ def serve(listener):
                     syslog.syslog(syslog.LOG_WARNING, "PostgreSQL backup scheduler scan failed")
                 try:
                     child = subprocess.Popen(
-                        [sys.executable, "-I", str(Path(__file__).with_name("pg_schedule.py")), "tick"],
-                        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                        [sys.executable, "-I", str(Path(__file__).with_name("pg_schedule.py")),
+                         "tick"],
+                        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
                         close_fds=True, env={"PATH": "/usr/bin:/bin", "HOME": "/"},
                     )
                 except OSError:

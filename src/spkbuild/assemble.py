@@ -365,6 +365,12 @@ class _DeterministicTar:
         info.linkname = target
         self._tar.addfile(info)
 
+    def add_hardlink(self, name: str, target: str, mode: int) -> None:
+        self._parents(name)
+        info = self._info(name, tarfile.LNKTYPE, mode)
+        info.linkname = target
+        self._tar.addfile(info)
+
 
 def _decompress(artifact: Path, compression: str, dest: Path) -> None:
     if compression == "xz":
@@ -410,6 +416,40 @@ def _upstream_payload(
     return [(up.install_as, binary, 0o755)]
 
 
+def _runtime_hardlinks(upstream_payload: list[PayloadItem]) -> dict[str, str]:
+    """Share identical system libraries across PostgreSQL runtimes.
+
+    Only upstream regular files at the same Debian path can share an inode.
+    Keep executables, PostgreSQL extensions, templates and symlinks independent.
+    """
+    targets: dict[tuple[str, int, bytes], str] = {}
+    links: dict[str, str] = {}
+    for name, content, mode in sorted(upstream_payload, key=lambda item: item[0]):
+        if isinstance(content, Symlink):
+            continue
+        relative = re.sub(r"^runtimes/[0-9]+\.[0-9]+/", "", name)
+        library = PurePosixPath(relative)
+        if (
+            library.parent.parent not in (PurePosixPath("usr/lib"), PurePosixPath("lib"))
+            or library.parent.name not in MULTIARCH.values()
+            or not re.fullmatch(r"[^/]+\.so(?:\.[^/]+)?", library.name)
+        ):
+            continue
+        if isinstance(content, Path):
+            with content.open("rb") as fh:
+                digest = hashlib.file_digest(fh, "sha256").digest()
+        else:
+            digest = hashlib.sha256(content).digest()
+        key = (relative, mode, digest)
+        if key in targets:
+            links[name] = targets[key]
+        elif len(name.encode("utf-8")) <= 100:
+            # USTAR linknames have no prefix field. Always point directly to
+            # an earlier regular file, never to another hard link.
+            targets[key] = name
+    return links
+
+
 def _build_package_tgz(
     pkg: Package,
     ch: Channel,
@@ -441,6 +481,7 @@ def _build_package_tgz(
     if shadowed:
         raise AssembleError(f"payload paths below a symlink: {', '.join(sorted(shadowed))}")
 
+    hardlinks = _runtime_hardlinks(upstream_payload) if pkg.name == "postgresql" else {}
     total = 0
     with (
         dest.open("wb") as raw,
@@ -449,7 +490,9 @@ def _build_package_tgz(
     ):
         writer = _DeterministicTar(tar, epoch)
         for name, content, mode in sorted(payload, key=lambda item: item[0]):
-            if isinstance(content, Path):
+            if name in hardlinks:
+                writer.add_hardlink(name, hardlinks[name], mode)
+            elif isinstance(content, Path):
                 writer.add_file(name, content, mode)
                 total += content.stat().st_size
             elif isinstance(content, Symlink):

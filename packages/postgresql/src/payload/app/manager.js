@@ -372,16 +372,31 @@ function backupHistory(panel,item) {
     const cycle=selectField("예약 주기");
     for (const [key,label] of [["off","사용 안 함"],["daily","매일"],["weekly","매주 월요일"],["monthly","매월 1일"]])
         cycle.input.add(new Option(label,key));
-    form.append(cycle.label);
-    const inputs={frequency:cycle.input};
+    const mode=selectField("백업 방식"), db=selectField("자동 발급한 DB");
+    mode.input.add(new Option("중지 후 전체 인스턴스","offline"));
+    mode.input.add(new Option("실행 중인 Forgejo DB","online"));
+    const hint=el("p",undefined,"col-12 mb-0 text-secondary");
+    const inputs={frequency:cycle.input,mode:mode.input,database:db.input};
+    function showMode() {
+        const online=mode.input.value==="online";
+        db.label.hidden=!online;
+        db.input.disabled=!online;
+        db.input.required=online;
+        hint.textContent=online ? (policy?.targets?.length ?
+            "선택한 DB 하나를 실행 중에 백업합니다. 역할, 서버 설정, Git 저장소와 첨부 파일은 포함하지 않습니다." :
+            "자동 발급된 DB를 찾을 수 없습니다. 인스턴스 상태와 Forgejo 연결 방식을 확인하세요.") :
+            "대상 DB가 중지된 경우에만 물리 백업합니다. 실행 중인 DB는 자동 중지하지 않습니다.";
+    }
+    mode.input.onchange=showMode;
+    form.append(cycle.label,mode.label,db.label,hint);
     for (const [key,label,min,max] of [["hour","NAS 현지 시각 (0~23시)",0,23],["keep","최소 보존 개수",1,365],["days","최소 보존 일수",1,3650]]) {
         const l=el("label",label,"col-md-4 form-label"), input=el("input",undefined,"form-control");
         Object.assign(input,{type:"number",min,max,required:true}); l.append(input);form.append(l);inputs[key]=input;
     }
     const save=el("button","정책 저장","btn btn-primary"); save.disabled=true;
     const row=el("div",undefined,"col-12"); row.append(save); form.append(row);
-    drawer.append(el("summary","예약 및 보존 정책"),el("p","패키지가 실행 중이고 대상 DB가 중지된 경우에만 예약 시각에 물리 백업을 요청합니다. 실행 중인 DB는 중지하지 않습니다. 두 보존 기준을 모두 넘긴 예약 백업만 정리 후보로 표시하며 파일은 삭제하지 않습니다."),form,info);
-    panel.append(drawer,el("h4","백업 목록과 복원 검증","mt-3"),el("p","격리된 임시 경로에서 체크섬과 복원 파일을 오프라인으로 검사합니다. 실제 서버 기동 및 앱 접속 확인은 별도로 필요합니다."),refreshList,log,result,list);
+    drawer.append(el("summary","예약 및 보존 정책"),el("p","인스턴스마다 한 가지 예약을 설정합니다. 패키지가 실행 중일 때만 동작합니다. 같은 백업 유형과 대상별로 두 보존 기준을 모두 넘긴 예약 백업을 정리 후보로 표시합니다. 파일은 삭제하지 않습니다."),form,info);
+    panel.append(drawer,el("h4","백업 목록과 복원 검증","mt-3"),el("p","체크섬을 대조하고 물리 백업은 임시 복원, 논리 백업은 덤프 읽기 검사를 합니다. 실제 서버 기동 및 앱 접속 확인은 별도로 필요합니다."),refreshList,log,result,list);
     const call=(action,extra={})=>request({instance:item.name,action,...extra});
     let policy, timer, busy=false, loaded=false;
     form.onsubmit=async event=>{
@@ -390,6 +405,7 @@ function backupHistory(panel,item) {
         save.disabled=true;
         try {
             const fields=Object.fromEntries(Object.entries(inputs).map(([k,v])=>[k,v.value]));
+            if (fields.mode==="offline") fields.database="";
             policy=await call("schedule-set",{id:policy.id,...fields});
             message("백업 정책을 저장했습니다."); await reload();
         } catch(err) {message(err.message,true);}
@@ -397,7 +413,7 @@ function backupHistory(panel,item) {
     };
     function render(items,checking) {
         list.replaceChildren();
-        let count=0;
+        const counts=new Map();
         for (const a of items.slice().sort((a,b)=>(b.created||0)-(a.created||0))) {
             const entry=el("details",undefined,"border rounded p-2 my-2");
             list.append(entry);
@@ -405,13 +421,16 @@ function backupHistory(panel,item) {
                 entry.append(el("summary",a.archive+" · 확인 필요","text-danger"),el("p",a.message)); continue;
             }
             const scheduled=a.kind==="scheduled";
-            const old=scheduled && ++count>policy.keep && Date.now()/1000-a.created>policy.days*86400;
+            const logical=a.format==="logical";
+            const key=logical?"논리 · "+a.database:"물리 · 전체";
+            if (scheduled) counts.set(key,(counts.get(key)||0)+1);
+            const old=scheduled && counts.get(key)>policy.keep && Date.now()/1000-a.created>policy.days*86400;
             entry.append(el("summary",new Date(a.created*1000).toLocaleString()+" · PostgreSQL "+a.version+
-                " · "+humanSize(a.size)+(scheduled?" · 예약":" · 수동")+(old?" · 정리 후보":"")),
+                " · "+key+" · "+humanSize(a.size)+(scheduled?" · 예약":" · 수동")+(old?" · 정리 후보":"")),
                 el("p",a.archive),el("code","SHA-256 "+a.sha256,"text-break"));
             const v=a.verification;
             entry.append(el("p",v ? (v.state==="complete"?"오프라인 검증 완료":"검증 미완료")+" · "+v.message : "복원 미검증"));
-            const verify=settingsButton("임시 복원 검증",async ()=>{
+            const verify=settingsButton(logical?"덤프 읽기 검증":"임시 복원 검증",async ()=>{
                 if (busy || checking) return;
                 verify.disabled=true;
                 try {
@@ -430,10 +449,12 @@ function backupHistory(panel,item) {
         try {
             const current=await call("schedule-get");
             if (!loaded || policy?.id!==current.id) {
+                db.input.replaceChildren(new Option("대상 선택",""));
+                for (const name of current.targets) db.input.add(new Option(name,name));
                 for(const [k,v] of Object.entries(inputs)) v.value=current[k];
                 loaded=true;
             }
-            policy=current;
+            policy=current; showMode();
             info.textContent=policy.last ? policy.last+" · "+policy.note : "예약 실행 기록 없음";
             const check=await call("backup-verification"), running=check.state==="running";
             result.textContent=check.state==="none"?"":[check.archive,check.message || check.stage || "검증 중"].filter(Boolean).join(" · ");

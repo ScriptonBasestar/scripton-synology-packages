@@ -174,9 +174,9 @@ id = "scripton-postgresql"
 displayname = "Scripton PostgreSQL"
 version = "18.7"
 package_version = "0.1.0"
-revision = 9
+revision = 10
 # version selects the root runtime. package_version controls the DSM release line.
 track = "major"
-changelog = "서비스 중단 전 이관 진단, 런타임 현황, 예약 백업 및 복원 검증을 지원합니다."
+changelog = "자동 발급한 Forgejo DB의 온라인 예약 백업과 논리 백업 검증을 지원합니다."
 ports = { postgres = 5433 }
 vars = { PG_NEW_MAJOR = "19" }

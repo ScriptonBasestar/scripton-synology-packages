@@ -1,4 +1,4 @@
-"""Verify a physical backup in a private directory without starting its server."""
+"""Verify physical and logical backups offline without executing archived SQL."""
 
 import fcntl
 import gzip
@@ -224,6 +224,27 @@ def check_cluster(version, data):
     return "SHA-256 및 임시 복원·제어 파일·페이지 체크섬 확인 완료."
 
 
+def check_logical(version, stream):
+    # Read all data blocks from the same file descriptor that passed the digest
+    # check. Without a database connection pg_restore only generates a script.
+    result = subprocess.run(
+        [pg.PG, "pg_restore", "--format=custom", "--exit-on-error", "--file=/dev/null"],
+        stdin=stream,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        timeout=3600,
+        env={
+            "PATH": "/usr/bin:/bin",
+            "HOME": str(pg.ROOT / "var"),
+            "LC_ALL": "C",
+            "SCRIPTON_PG_VERSION": version,
+        },
+    )
+    if result.returncode:
+        raise VerifyError("논리 백업을 읽을 수 없습니다. 덤프 형식과 런타임을 확인하세요.")
+    return "SHA-256 및 논리 백업 읽기 확인 완료. 실제 DB 복원과 SQL 실행은 별도 확인이 필요합니다."
+
+
 def verify(folder, record, stage):
     if record["arch"] != os.uname().machine:
         raise VerifyError("백업과 NAS의 아키텍처가 다릅니다.")
@@ -246,15 +267,21 @@ def verify(folder, record, stage):
             digest.update(block)
         if digest.hexdigest() != record["sha256"]:
             raise VerifyError("백업 SHA-256이 일치하지 않습니다.")
-        stage("restore")
         stream.seek(0)
-        with tempfile.TemporaryDirectory(prefix=".verify-", dir=str(folder)) as scratch:
-            info_dir = os.stat(scratch, follow_symlinks=False)
-            if info_dir.st_uid != os.geteuid() or stat.S_IMODE(info_dir.st_mode) != 0o700:
-                raise VerifyError("임시 복원 폴더의 권한을 확인하세요.")
-            data = extract(stream, Path(scratch), record)
-            stage("cluster")
-            message = check_cluster(record["version"], data)
+        if record.get("format") == "logical" and archive.name.endswith(".dump"):
+            stage("logical")
+            message = check_logical(record["version"], stream)
+        elif record.get("format", "physical") == "physical" and archive.name.endswith(".tar.gz"):
+            stage("restore")
+            with tempfile.TemporaryDirectory(prefix=".verify-", dir=str(folder)) as scratch:
+                info_dir = os.stat(scratch, follow_symlinks=False)
+                if info_dir.st_uid != os.geteuid() or stat.S_IMODE(info_dir.st_mode) != 0o700:
+                    raise VerifyError("임시 복원 폴더의 권한을 확인하세요.")
+                data = extract(stream, Path(scratch), record)
+                stage("cluster")
+                message = check_cluster(record["version"], data)
+        else:
+            raise VerifyError("백업 파일과 기록의 형식이 다릅니다.")
         if os.fstat(fd).st_ctime_ns != info.st_ctime_ns or not os.path.samestat(
             info, archive.lstat()
         ):
