@@ -2,7 +2,9 @@
 
 오디오북과 팟캐스트를 관리하는 서비스입니다. 설치 마법사와 관리자 초기화 코드를 준비했습니다.
 **설치할 수 있는 SPK는 아직 없습니다.** [공식 Debian 저장소](https://advplyr.github.io/audiobookshelf-ppa/Release)는
-amd64만 제공하므로 aarch64 배포물과 두 환경의 미디어 처리 도구를 추가로 확인해야 합니다.
+amd64만 제공합니다. 3.0.1의 [공식 컨테이너](https://github.com/advplyr/audiobookshelf/pkgs/container/audiobookshelf)는
+ARM64도 지원하지만 [Alpine과 Node.js 기반](https://github.com/audiobookshelf/audiobookshelf/blob/v3.0.1/Dockerfile)입니다.
+DSM에서 직접 실행할 서명된 aarch64 패키지는 확인하지 못했습니다.
 
 ## 설치 준비 단계의 동작
 

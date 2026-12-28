@@ -52,6 +52,14 @@ make lock PKG=postgresql REFRESH=1      # apt 방식: 동봉 패키지를 최신
 JSON 출력은 `uv run --frozen spkbuild candidates --refresh --json`으로 확인합니다.
 일부 조회가 실패하면 해당 항목에 `error`를 기록하고 나머지 결과를 모두 출력한 뒤 종료 코드 1을 반환합니다.
 
+### 대체 배포처 확인 기록 (2026-12-28)
+
+계획 중인 10개 제품의 인덱스 이름을 소문자로 바꿔 서명된 Debian sid `main`과
+WakeMeOps stable의 `desktop`, `dev`, `devops`, `secops`, `terminal`에서 조회했다.
+amd64와 arm64 모두 같은 이름의 패키지는 없었다. 이름이 다른 패키지까지 배제하는 결과는 아니다.
+키와 저장소 설정은 [Gatus](../packages/gatus/package.toml)와 [Zot](../packages/zot/package.toml)을 사용했다.
+새 배포물이 나오면 [제품별 인덱스](../package-index.yaml)의 차단 사유와 제품별 검증 기록을 함께 갱신한다.
+
 ## 구현 자료
 
 - [빌드 구조와 검증](architecture.md) · [패키지 매니페스트와 소스 트리](package-manifest.md)

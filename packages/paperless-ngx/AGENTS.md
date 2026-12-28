@@ -5,7 +5,10 @@ Read the [manifest contract](../../docs/package-manifest.md) before introducing 
 
 ## Distribution
 
-Use [upstream v3.6.3](https://github.com/paperless-ngx/paperless-ngx/tree/v3.6.3) as a reference for dependencies. No distributable payload has been verified.
+Use [upstream v3.6.3](https://github.com/paperless-ngx/paperless-ngx/tree/v3.6.3) as a reference for dependencies. The [release](https://github.com/paperless-ngx/paperless-ngx/releases/tag/v3.6.3)
+has one application archive, `paperless-ngx-v3.6.3.tar.xz`. On 2026-12-28 it had
+no detached signature asset and the GitHub attestation lookup for its digest
+returned HTTP 404. The archive digest alone does not establish publisher identity.
 
 ## Installation and recovery requirements
 

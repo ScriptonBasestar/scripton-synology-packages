@@ -57,7 +57,7 @@
     {
       "name": "Mailpit",
       "path": "packages/mailpit",
-      "blocker": "DSM 호환 서명 배포물 미확보",
+      "blocker": "Linux 양쪽 아키텍처용 압축 파일은 있으나 배포자 서명 또는 GitHub 릴리스 증명 미확인",
       "priority": 4,
       "status": "planned",
       "category": "development",
@@ -83,7 +83,7 @@
     },
     {
       "name": "Vaultwarden",
-      "blocker": "서버·웹 금고 배포물 검증 및 공개 가입 없이 최초 계정 생성 필요",
+      "blocker": "릴리스 첨부 파일 없음. 서버·웹 금고 배포물 검증과 공개 가입 없는 계정 생성 필요",
       "priority": 7,
       "status": "planned",
       "category": "personal-cloud",
@@ -121,7 +121,7 @@
     {
       "name": "VictoriaLogs",
       "path": "packages/victorialogs",
-      "blocker": "두 아키텍처에서 검증 가능한 GPG 서명 배포물 미확보",
+      "blocker": "양쪽 Linux 커뮤니티 빌드와 체크섬은 있으나 서명 또는 GitHub 릴리스 증명 미확인",
       "status": "planned",
       "category": "monitoring",
       "purpose": "로그 저장 및 검색",
@@ -138,7 +138,7 @@
       "name": "Memos",
       "status": "planned",
       "path": "packages/memos",
-      "blocker": "두 아키텍처에서 검증 가능한 GPG 서명 배포물 미확보",
+      "blocker": "양쪽 Linux 빌드와 체크섬은 있으나 서명 또는 GitHub 릴리스 증명 미확인",
       "category": "personal-cloud",
       "purpose": "메모 관리",
       "upstream": "https://github.com/usememos/memos"
@@ -147,14 +147,14 @@
       "name": "Readeck",
       "status": "planned",
       "path": "packages/readeck",
-      "blocker": "두 아키텍처에서 검증 가능한 GPG 서명 배포물 미확보",
+      "blocker": "양쪽 Linux 실행 파일과 SHA-256은 있으나 배포자 서명 또는 서명된 apt 패키지 미확인",
       "category": "personal-cloud",
       "purpose": "웹 문서 저장 및 나중에 읽기",
       "upstream": "https://codeberg.org/readeck/readeck"
     },
     {
       "name": "Karakeep",
-      "blocker": "웹·워커 배포물 검증과 최초 관리자 비공개 생성 절차 필요",
+      "blocker": "릴리스 첨부 파일 없음. 웹·워커 배포물 검증과 최초 관리자 비공개 생성 필요",
       "status": "planned",
       "category": "personal-cloud",
       "purpose": "북마크 관리 및 웹 아카이빙",
@@ -163,7 +163,7 @@
     },
     {
       "name": "FreshRSS",
-      "blocker": "PHP 8.2 이상과 필수 확장, 웹 서버 및 검증된 앱 파일 구성 필요",
+      "blocker": "릴리스 첨부 파일 없음. 앱 배포물 검증과 PHP 8.2 이상·필수 확장·웹 서버 구성 필요",
       "status": "planned",
       "category": "personal-cloud",
       "purpose": "RSS 구독 및 읽기",
@@ -172,7 +172,7 @@
     },
     {
       "name": "Paperless-ngx",
-      "blocker": "앱 배포물 검증과 Python·OCR·작업 브로커의 실행 환경 구성 필요",
+      "blocker": "tar.xz 배포자 증명 미확인. Python·OCR·작업 브로커 구성 필요",
       "status": "planned",
       "category": "personal-cloud",
       "purpose": "문서 관리 및 광학 문자 인식",
@@ -181,7 +181,7 @@
     },
     {
       "name": "Immich",
-      "blocker": "서버·작업 서비스 배포물과 PostgreSQL VectorChord 및 Valkey 호환성 검증 필요",
+      "blocker": "릴리스 첨부 파일에 서버 실행 파일 없음. 서버·작업 서비스 및 VectorChord·Valkey 호환성 검증 필요",
       "status": "planned",
       "category": "personal-cloud",
       "purpose": "사진과 동영상 관리",
@@ -197,7 +197,7 @@
     },
     {
       "name": "Audiobookshelf",
-      "blocker": "aarch64 서명 배포물 확보와 DSM 관리자 초기화·재생 검증 필요",
+      "blocker": "서명된 apt는 amd64 전용. ARM64 컨테이너와 별도로 DSM용 aarch64 배포물과 초기화·재생 검증 필요",
       "status": "planned",
       "category": "personal-cloud",
       "purpose": "오디오북 및 팟캐스트 관리",

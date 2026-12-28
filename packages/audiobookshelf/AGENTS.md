@@ -15,6 +15,13 @@ Confirm the fingerprint independently before adopting a permanent pin.
 The signed index offered amd64 only. Require a verified aarch64 source as well.
 Use the lock generator for actual pins.
 
+The [v3.0.1 Debian job](https://github.com/audiobookshelf/audiobookshelf/blob/v3.0.1/.github/workflows/debian-package.yml)
+publishes only amd64. The [GitHub release](https://github.com/audiobookshelf/audiobookshelf/releases/tag/v3.0.1)
+has no attached binaries. The [Docker job](https://github.com/audiobookshelf/audiobookshelf/blob/v3.0.1/.github/workflows/docker-build.yml)
+includes linux/arm64, but the [image](https://github.com/audiobookshelf/audiobookshelf/blob/v3.0.1/Dockerfile)
+runs Node 24 on Alpine with native dependencies. It cannot supply the Debian lock.
+Recheck the signed Packages index for an arm64 entry before preparing a native build.
+
 ## Runtime boundaries
 
 - Inspection of the verified 3.0.1 amd64 package found the executable at

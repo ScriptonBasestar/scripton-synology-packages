@@ -5,7 +5,9 @@ Read the [manifest contract](../../docs/package-manifest.md) before introducing 
 
 ## Distribution
 
-Use [upstream v4.0.1](https://github.com/immich-app/immich/tree/v4.0.1) as a reference for dependencies. No distributable payload has been verified.
+Use [upstream v4.0.1](https://github.com/immich-app/immich/tree/v4.0.1) as a reference for dependencies. The [release attachments](https://github.com/immich-app/immich/releases/tag/v4.0.1)
+are Android APKs and deployment configuration. The arm64 and x86_64 APKs are
+mobile clients, not server binaries. No DSM server payload has been verified.
 
 ## Installation and recovery requirements
 
