@@ -1,0 +1,47 @@
+#!/bin/sh
+# Shared by the installer and CLI. DSM links the selected share under shares/.
+# shellcheck disable=SC2034 # Variables are used by the calling scripts.
+PATH=/usr/bin:/bin:/usr/sbin:/sbin
+export PATH
+umask 077
+root="/var/packages/@PKG_ID@"
+binary="$root/target/usr/bin/kopia"
+
+fail() {
+    printf 'error: %s\n' "$*" >&2
+    if [ -n "${SYNOPKG_TEMP_LOGFILE:-}" ]; then
+        printf '%s\n' "$*" >>"$SYNOPKG_TEMP_LOGFILE"
+    fi
+    return 1
+}
+
+select_share() {
+    set -- "$root/shares/"*
+    if [ "$#" -ne 1 ] || [ ! -d "$1" ] || [ ! -r "$1" ] || [ ! -w "$1" ]; then
+        fail "expected exactly one writable Kopia share under $root/shares"
+        return 1
+    fi
+    share=$(readlink -f "$1") || { fail "cannot resolve the selected Kopia share"; return 1; }
+    state="$share/kopia"
+    config="$state/repository.config"
+    repository="$state/repository"
+}
+
+require_state() {
+    for dir in "$state" "$repository" "$state/cache" "$state/restore"; do
+        if [ -L "$dir" ] || [ ! -d "$dir" ] || [ ! -w "$dir" ]; then
+            fail "missing or unsafe Kopia directory $dir. Check the original share and its permissions."
+            return 1
+        fi
+    done
+    if [ -L "$state/.initialized" ] || [ ! -f "$state/.initialized" ] ||
+       [ -L "$config" ] || { [ -e "$config" ] && { [ ! -f "$config" ] || [ ! -s "$config" ]; }; }; then
+        fail "incomplete Kopia configuration in $state. Check the original share and backup."
+        return 1
+    fi
+}
+
+lock_runtime() {
+    exec 9<"$root/var" || { fail "cannot open Kopia runtime directory"; return 1; }
+    flock -n -x 9 || { fail "another Kopia operation is active. Wait for it to finish."; return 1; }
+}

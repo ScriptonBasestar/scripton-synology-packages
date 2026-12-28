@@ -1,0 +1,74 @@
+#!/bin/sh
+# shellcheck source-path=SCRIPTDIR source=kopia-state
+. "/var/packages/@PKG_ID@/target/bin/kopia-state"
+
+usage() {
+    echo "usage: $0 {repository create|repository connect|repository status|snapshot create PATH|snapshot list|snapshot verify|snapshot restore ID NAME}" >&2
+    exit 2
+}
+
+[ "$(id -un)" = "@PKG_ID@" ] || { fail "run as the @PKG_ID@ package account"; exit 1; }
+[ -t 0 ] && [ -t 1 ] || { fail "use an interactive terminal for the repository password"; exit 1; }
+[ -x "$binary" ] || { fail "missing Kopia executable at $binary"; exit 1; }
+lock_runtime && select_share && require_state || exit 1
+cd "$state" || { fail "cannot enter $state"; exit 1; }
+
+case "${1:-}:${2:-}:$#" in
+    repository:create:2 | repository:connect:2)
+        if [ -e "$config" ]; then
+            fail "already configured. Use repository status to inspect the current connection."
+            exit 1
+        fi
+        if [ "$2" = create ]; then
+            for item in "$repository"/* "$repository"/.[!.]* "$repository"/..?*; do
+                [ -e "$item" ] || [ -L "$item" ] || continue
+                fail "repository is not empty. Use repository connect for an existing repository."
+                exit 1
+            done
+        fi
+        set -- repository "$2" filesystem --path "$repository" --cache-directory "$state/cache" --no-check-for-updates
+        ;;
+    repository:status:2 | snapshot:list:2) ;;
+    snapshot:verify:2) set -- snapshot verify --verify-files-percent=100 ;;
+    snapshot:create:3)
+        case "$3" in /*) ;; *) fail "use an absolute path to the source directory"; exit 1 ;; esac
+        source_dir=$(readlink -f "$3") || { fail "cannot resolve the backup source"; exit 1; }
+        if [ "$source_dir" = / ]; then
+            fail "the filesystem root includes the Kopia share"
+            exit 1
+        fi
+        if [ ! -d "$source_dir" ] || [ ! -r "$source_dir" ] || [ ! -x "$source_dir" ]; then
+            fail "the package account needs read and traversal permissions on $source_dir"
+            exit 1
+        fi
+        case "$source_dir/" in
+            "$share/"*) fail "select a source outside the Kopia share"; exit 1 ;;
+        esac
+        case "$share/" in
+            "$source_dir/"*) fail "the source must not contain the Kopia share"; exit 1 ;;
+        esac
+        set -- snapshot create --fail-fast "$source_dir"
+        ;;
+    snapshot:restore:4)
+        case "$3" in '' | -* | *[!a-zA-Z0-9]*) usage ;; esac
+        case "$4" in '' | -* | *[!a-zA-Z0-9_-]*) usage ;; esac
+        destination="$state/restore/$4"
+        if [ -e "$destination" ] || [ -L "$destination" ]; then
+            fail "restore destination already exists. Choose a new name."
+            exit 1
+        fi
+        echo "Restoring to $destination"
+        set -- snapshot restore --mode=local --no-overwrite-files --no-overwrite-directories \
+            --no-overwrite-symlinks "$3" "$destination"
+        ;;
+    *) usage ;;
+esac
+
+case "$1:$2" in
+    repository:create | repository:connect) ;;
+    *) [ -s "$config" ] || { fail "create or connect to the local repository first"; exit 1; } ;;
+esac
+
+# Isolate the package from the caller's environment, including KOPIA_PASSWORD.
+exec env -i PATH="$PATH" HOME="$state" XDG_CONFIG_HOME="$state" XDG_CACHE_HOME="$state/cache" \
+    "$binary" --config-file "$config" --no-persist-credentials "$@"

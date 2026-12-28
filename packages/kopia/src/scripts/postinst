@@ -1,0 +1,27 @@
+#!/bin/sh
+# shellcheck source-path=SCRIPTDIR source=../payload/bin/kopia-state
+. "/var/packages/@PKG_ID@/target/bin/kopia-state"
+lock_runtime && select_share || exit 1
+if [ -e "$state" ] || [ -L "$state" ]; then
+    require_state || exit 1
+    echo "Preserving existing Kopia configuration and repository in $state"
+    exit 0
+fi
+if [ "${SYNOPKG_PKG_STATUS:-}" != INSTALL ]; then
+    fail "missing Kopia data. Select the original share before upgrading."
+    exit 1
+fi
+for entry in "$share"/* "$share"/.[!.]* "$share"/..?*; do
+    [ -e "$entry" ] || [ -L "$entry" ] || continue
+    case "$entry" in
+        "$share/@eaDir" | "$share/#recycle")
+            if [ -d "$entry" ] && [ ! -L "$entry" ]; then continue; fi ;;
+    esac
+    fail "choose an empty dedicated share or the original Kopia share"
+    exit 1
+done
+mkdir "$state" "$repository" "$state/cache" "$state/restore" || {
+    fail "cannot prepare $state. Keep any incomplete directory for recovery."
+    exit 1
+}
+: >"$state/.initialized" || { fail "cannot finish preparing $state"; exit 1; }

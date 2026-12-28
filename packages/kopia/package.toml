@@ -1,0 +1,53 @@
+schema = 1
+
+[package]
+name = "kopia"
+description = "Encrypted incremental backups and snapshot recovery using the Kopia command line."
+description_krn = "Kopia 명령줄 도구로 암호화된 증분 백업을 만들고 스냅샷을 복원합니다."
+maintainer = "ScriptonBasestar"
+maintainer_url = "https://github.com/ScriptonBasestar"
+support_url = "https://github.com/ScriptonBasestar/scripton-synology-packages"
+helpurl = "https://kopia.io/docs/"
+license = "Apache-2.0"
+os_min_ver = "7.2-64570"
+arches = ["x86_64", "aarch64"]
+unverified_arches = ["x86_64", "aarch64"]
+install_dep_packages = []
+
+[upstream]
+kind = "apt"
+host_glibc = "2.36"
+host_libs = []
+license_from_package = "kopia"
+payload = ["usr/bin/kopia"]
+source_url = "https://github.com/kopia/kopia/tree/v{version}"
+
+[upstream.arch_map]
+x86_64 = "amd64"
+aarch64 = "arm64"
+
+[upstream.sources.kopia]
+url = "https://packages.kopia.io/apt"
+suites = ["stable"]
+component = "main"
+archive_url = "https://github.com/kopia/kopia/releases/download/v{source_version}/{asset}"
+source_page = "https://github.com/kopia/kopia/tree/v{source_version}"
+# Kopia Builder primary key per https://kopia.io/docs/installation/
+signing_keys = [
+    { fpr = "7FB99DFD47809F0D5339D7D92273699AFD56A556", url = "https://kopia.io/signing-key" },
+]
+
+[upstream.select.versioned]
+source = "kopia"
+packages = ["kopia"]
+
+[channels.stable]
+id = "scripton-kopia"
+displayname = "Kopia"
+version = "0.23.1"
+revision = 1
+track = "latest"
+changelog = "Provide an interactive backup and restore CLI with private per-package configuration."
+mode = "cli"
+ports = {}
+vars = {}

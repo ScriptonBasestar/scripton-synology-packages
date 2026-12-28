@@ -1,0 +1,4 @@
+#!/bin/sh
+# shellcheck source-path=SCRIPTDIR source=../payload/bin/kopia-state
+. "/var/packages/@PKG_ID@/target/bin/kopia-state"
+lock_runtime || exit 1
