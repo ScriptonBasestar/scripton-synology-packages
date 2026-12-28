@@ -61,7 +61,8 @@ packages:
     purpose: 비밀번호 관리
   - name: Kopia
     priority: 8
-    status: planned
+    status: implemented
+    path: packages/kopia
     category: backup
     purpose: 암호화 증분 백업
 
