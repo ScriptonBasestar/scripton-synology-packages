@@ -1,0 +1,478 @@
+"""Exercise a built SPK in an isolated Linux namespace using disposable clusters."""
+
+import json
+import os
+import pwd
+import secrets
+import subprocess
+import sys
+import tarfile
+import tempfile
+import time
+from pathlib import Path
+
+ROOT = Path("/var/packages/scripton-postgresql")
+TARGET = ROOT / "target"
+CONTROL = ROOT / "scripts/instancectl"
+LIB = TARGET / "lib"
+ADMIN = secrets.token_hex(24)
+APP = secrets.token_hex(24)
+PORT = 15433
+ROUTES = [(15, 16), (16, 17), (17, 18), (18, 19), (15, 19), (16, 19), (17, 19)]
+
+
+def require(condition, message):
+    if not condition:
+        raise AssertionError(message)
+
+
+def run(*args, extra=None, stdin=None, fail=None):
+    env = {"PATH": "/usr/bin:/bin", "HOME": str(ROOT / "var"), "LC_ALL": "C.UTF-8"}
+    result = subprocess.run(
+        args, input=stdin, capture_output=True, text=True, timeout=120, env={**env, **(extra or {})}
+    )
+    if (not fail and result.returncode) or (
+        fail and (not result.returncode or fail not in result.stderr)
+    ):
+        diagnostic = result.stderr[-1200:].replace(ADMIN, "[redacted]").replace(APP, "[redacted]")
+        raise RuntimeError(f"{args[0]} returned {result.returncode}: {diagnostic}")
+    return result.stdout.strip()
+
+
+def install():
+    require(os.geteuid() != 0 and pwd.getpwuid(os.geteuid()).pw_name == ROOT.name, "package UID")
+    os.umask(0o077)
+    ROOT.mkdir()
+    (ROOT / "shares").mkdir()
+    (ROOT / "var").mkdir()
+    TARGET.mkdir()
+    with tarfile.open("/package.spk") as outer:
+        for member in outer:
+            if member.name.startswith("scripts/"):
+                outer.extract(member, ROOT, filter="data")
+        with tarfile.open(fileobj=outer.extractfile("package.tgz"), mode="r:gz") as payload:
+            payload.extractall(TARGET, filter="data")
+    return json.loads(run(ROOT / "scripts/runtimectl", "catalog"))
+
+
+def sql(version, statement, *, user="ci_app", database="ci_app", port=PORT, fail=None):
+    return run(
+        TARGET / "bin/pg",
+        "psql",
+        "-XAtqw",
+        "-v",
+        "ON_ERROR_STOP=1",
+        "-v",
+        "VERBOSITY=verbose",
+        "-h",
+        "127.0.0.1",
+        "-p",
+        str(port),
+        "-U",
+        user,
+        "-d",
+        database,
+        stdin=statement,
+        fail=fail,
+        extra={"SCRIPTON_PG_VERSION": version, "PGPASSWORD": APP if user == "ci_app" else ADMIN},
+    )
+
+
+def create(version, instance="primary", port=PORT):
+    env = {
+        "PG_RUNTIME_TRACK": "pin",
+        "PG_RUNTIME_VERSION": version,
+        "PG_INSTANCE_PORT": str(port),
+        "PG_ADMIN_PASSWORD": ADMIN,
+        "PG_APP_ROLE": "ci_app",
+        "PG_APP_DATABASE": "ci_app",
+        "PG_APP_PASSWORD": APP,
+    }
+    if instance == "primary":
+        run(CONTROL, "init-primary", extra=env)
+    else:
+        run(CONTROL, "create", instance, extra=env)
+    run(CONTROL, "start", instance)
+
+
+def seed(version):
+    sql(
+        version,
+        """
+        CREATE SCHEMA project;
+        CREATE TABLE project.parent (id integer PRIMARY KEY);
+        CREATE TABLE project.child (
+            id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+            parent_id integer REFERENCES project.parent(id), value text NOT NULL
+        );
+        CREATE UNIQUE INDEX child_value ON project.child(value);
+        CREATE FUNCTION project.normalize() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN NEW.value := trim(NEW.value); RETURN NEW; END $$;
+        CREATE TRIGGER normalize BEFORE INSERT ON project.child
+            FOR EACH ROW EXECUTE FUNCTION project.normalize();
+        INSERT INTO project.parent VALUES (1);
+        INSERT INTO project.child(parent_id, value) VALUES (1, ' 한글 🐘 ');
+        REVOKE ALL ON project.child FROM PUBLIC;
+    """,
+    )
+    sql(
+        version,
+        "CREATE ROLE ci_reader NOLOGIN; GRANT USAGE ON SCHEMA project TO ci_reader; "
+        "GRANT SELECT ON project.child TO ci_reader;",
+        user="postgres",
+    )
+
+
+def verify(version):
+    require(
+        json.loads(run(CONTROL, "info", "primary"))["runtime_version"] == version,
+        "wrong active runtime",
+    )
+    require(sql(version, "SELECT id, value FROM project.child;") == "1|한글 🐘", "row changed")
+    require(
+        sql(
+            version,
+            "SELECT has_table_privilege('ci_reader','project.child','SELECT'), "
+            "has_table_privilege('ci_reader','project.child','UPDATE');",
+        )
+        == "t|f",
+        "ACL",
+    )
+    require(
+        sql(
+            version,
+            "BEGIN; INSERT INTO project.child(parent_id,value) VALUES (1,' test ') "
+            "RETURNING id,value; ROLLBACK;",
+        )
+        == "2|test",
+        "identity or trigger",
+    )
+    sql(version, "INSERT INTO project.child(parent_id,value) VALUES (2,'invalid');", fail="23503")
+    sql(version, "INSERT INTO project.child(parent_id,value) VALUES (1,'한글 🐘');", fail="23505")
+    sql(version, "SET ROLE ci_reader; DELETE FROM project.child;", user="postgres", fail="42501")
+
+
+def migrate(share, action, **fields):
+    request = {"share": str(share), "instance": "primary", "action": action, **fields}
+    reply = json.loads(
+        run("/usr/bin/python3", "-I", LIB / "pg_migration.py", stdin=json.dumps(request))
+    )
+    require(reply.get("ok"), f"{action}: {reply.get('error')}")
+    return reply["result"]
+
+
+def wait_for(query, expected):
+    deadline = time.monotonic() + 150
+    while time.monotonic() < deadline:
+        state = query()
+        if state["state"] not in ("running", "cutover-running", "recover-running"):
+            require(state["state"] == expected, f"expected {expected}: {state}")
+            return state
+        time.sleep(0.25)
+    raise TimeoutError(f"waiting for {expected}")
+
+
+def migration_case(share, source, target, method, *, recover=False):
+    create(source)
+    seed(source)
+    fields = dict(
+        source_version=source,
+        target_version=target,
+        port=PORT,
+        method=method,
+        admin_password=ADMIN,
+        target_policy="pin",
+    )
+    if recover:
+        # An occupied destination must fail the read-only check without touching the source.
+        destination = share / "instances/primary" / target.split(".")[0] / "data"
+        destination.mkdir(parents=True)
+        blocked = migrate(share, "preflight", **fields)
+        require(any(c["level"] == "block" for c in blocked["checks"]), "occupied target accepted")
+        destination.rmdir()
+        destination.parent.rmdir()
+    checks = migrate(share, "preflight", **fields)["checks"]
+    require(not any(c["level"] == "block" for c in checks), f"preflight: {checks}")
+    require(sql(source, "SELECT count(*) FROM project.child;") == "1", "preflight stopped source")
+    job = migrate(share, "start", **fields)["job_id"]
+
+    def status():
+        return migrate(share, "status")["job"]
+
+    state = wait_for(status, "ready")
+    require(state["id"] == job and {"cutover", "recover"} <= set(state["actions"]), "ready actions")
+    if recover:
+        # The source is stopped, but even a valid job ID must not bypass backup verification.
+        dump = share / "instances/primary/manager/migration" / job / "backup.sql"
+        with dump.open("ab") as stream:
+            stream.write(b"\n-- altered by CI\n")
+        migrate(share, "cutover", job_id=job, admin_password=ADMIN)
+        rejected = wait_for(status, "ready")
+        require(
+            "recover" in rejected["actions"] and "SHA-256" in rejected["message"],
+            "cutover did not report the tampered backup",
+        )
+        require(
+            not (share / "instances/primary" / target.split(".")[0] / "data").exists(),
+            "cutover published a target with a damaged backup",
+        )
+    action = "recover" if recover else "cutover"
+    migrate(share, action, job_id=job, admin_password=ADMIN)
+    wait_for(status, "recovered" if recover else "completed")
+    require(not migrate(share, "status")["active"], "migration still active")
+    verify(source if recover else target)
+    if not recover:
+        preserved = share / "instances/primary/manager/migration" / job / "source-data/PG_VERSION"
+        require(preserved.read_text().strip() == source.split(".")[0], "original missing")
+
+
+def backup(share, action, *args):
+    reply = json.loads(
+        run("/usr/bin/python3", "-I", LIB / "pg_backup.py", action, share, "primary", *args)
+    )
+    require("error" not in reply, f"{action}: {reply.get('error')}")
+    return reply["result"]
+
+
+def online_snapshot(share, version):
+    import pg_issuer
+
+    work = share / "instances/primary"
+    secret = secrets.token_hex(32)
+    pg_issuer.provision(
+        {
+            "action": "issue",
+            "instance": "primary",
+            "id": (work / ".registered").read_text().strip(),
+            "secret": secret,
+        },
+        "scripton-forgejo-lts",
+    )
+
+    def client(statement):
+        return run(
+            TARGET / "bin/pg",
+            "psql",
+            "-XAtqw",
+            "-v",
+            "ON_ERROR_STOP=1",
+            "-h",
+            "127.0.0.1",
+            "-p",
+            str(PORT),
+            "-U",
+            "forgejo_lts",
+            "-d",
+            "forgejo_lts",
+            stdin=statement,
+            extra={"SCRIPTON_PG_VERSION": version, "PGPASSWORD": secret},
+        )
+
+    client("CREATE TABLE ci_marker(v text); INSERT INTO ci_marker VALUES ('snapshot');")
+
+    def schedule(action, fields):
+        response = json.loads(
+            run(
+                "/usr/bin/python3",
+                "-I",
+                LIB / "pg_schedule.py",
+                action,
+                share,
+                "primary",
+                stdin=json.dumps(fields),
+            )
+        )
+        require("result" in response, "schedule rejected")
+        return response["result"]
+
+    state = schedule("get", {})
+    require("forgejo_lts" in state["targets"], "missing issued target")
+    saved = schedule(
+        "set",
+        dict(
+            id=state["id"],
+            mode="online",
+            database="forgejo_lts",
+            frequency="daily",
+            hour=time.localtime().tm_hour,
+            keep=7,
+            days=30,
+        ),
+    )
+    (share / ".postgresql-package-state").write_text(
+        Path("/proc/sys/kernel/random/boot_id").read_text()
+    )
+    run("/usr/bin/python3", "-I", LIB / "pg_schedule.py", "tick")
+    observed = schedule("get", {})
+    # A real clock can cross the hour between saving the policy and scanning it.
+    if not observed["last"] and saved["hour"] != time.localtime().tm_hour:
+        schedule("set", dict(saved, hour=time.localtime().tm_hour))
+        run("/usr/bin/python3", "-I", LIB / "pg_schedule.py", "tick")
+        observed = schedule("get", {})
+    require(observed["last"], "schedule did not run")
+    record = wait_for(lambda: backup(share, "status"), "complete")
+    require(record["format"] == "logical" and record["database"] == "forgejo_lts", "wrong backup")
+    client("UPDATE ci_marker SET v='live';")
+    require(client("SELECT v FROM ci_marker;") == "live", "service unavailable")
+    backup(share, "verify", record["archive"])
+    wait_for(lambda: backup(share, "verification"), "complete")
+    return Path(record["path"])
+
+
+def restore_drill(version, record, dump):
+    # Only generated fixtures inside the isolated CI container may be booted.
+    import pg_backup_verify
+
+    with tempfile.TemporaryDirectory(dir="/volume1", prefix="check-") as tmp:
+        root = Path(tmp)
+        with Path(record["path"]).open("rb") as stream:
+            data = pg_backup_verify.extract(stream, root, record)
+        for name in ("postgresql.conf", "postgresql.auto.conf", "pg_ident.conf"):
+            (data / name).write_text("")
+        (data / "pg_hba.conf").write_text("local all postgres scram-sha-256\n")
+
+        def pg(tool, *args, stdin=None):
+            return run(
+                TARGET / "bin/pg",
+                tool,
+                *args,
+                stdin=stdin,
+                extra={
+                    "SCRIPTON_PG_VERSION": version,
+                    "PGPASSWORD": ADMIN,
+                    "PGHOST": tmp,
+                    "PGPORT": str(PORT),
+                    "PGUSER": "postgres",
+                },
+            )
+
+        def query(database, stmt):
+            return pg("psql", "-XAtqw", "-v", "ON_ERROR_STOP=1", "-d", database, stdin=stmt)
+
+        pg(
+            "pg_ctl",
+            "-D",
+            data,
+            "-l",
+            root / "server.log",
+            "-o",
+            f"-c listen_addresses='' -k {tmp} -p {PORT}",
+            "-w",
+            "start",
+        )
+        try:
+            require(
+                query("ci_app", "SELECT id,value FROM project.child;") == "1|한글 🐘",
+                "physical row mismatch",
+            )
+            require(
+                query("forgejo_lts", "SELECT v FROM ci_marker;") == "live",
+                "physical snapshot stale",
+            )
+            query("postgres", "CREATE DATABASE ci_restored;")
+            pg(
+                "pg_restore",
+                "--exit-on-error",
+                "--no-owner",
+                "--no-privileges",
+                "-d",
+                "ci_restored",
+                dump,
+            )
+            require(
+                query("ci_restored", "SELECT v FROM ci_marker;") == "snapshot",
+                "logical row mismatch",
+            )
+        finally:
+            pg("pg_ctl", "-D", data, "-m", "fast", "-w", "stop")
+
+
+def minor_and_backup(share, older, newer):
+    create(older)
+    seed(older)
+    create(newer, "sibling", PORT + 1)
+    require(sql(newer, "SELECT 1;", port=PORT + 1) == "1", "sibling unavailable")
+    run(CONTROL, "stop", "primary")
+    run(CONTROL, "stop", "sibling")
+    run(ROOT / "scripts/preupgrade")
+    run(ROOT / "scripts/postinst", extra={"SYNOPKG_PKG_STATUS": "UPGRADE"})
+    run(CONTROL, "start", "primary")
+    require(json.loads(run(CONTROL, "info", "primary"))["runtime_version"] == older, "pin changed")
+    run(CONTROL, "set-policy", "primary", extra={"PG_RUNTIME_TRACK": "major"})
+    require(json.loads(run(CONTROL, "info", "primary"))["runtime_planned"] == newer, "tracking")
+    run(
+        CONTROL,
+        "apply-minor",
+        "primary",
+        extra={"PG_RUNTIME_TRACK": "major", "PG_RUNTIME_VERSION": newer},
+    )
+    verify(newer)
+    run(
+        CONTROL,
+        "apply-minor",
+        "primary",
+        extra={"PG_RUNTIME_TRACK": "pin", "PG_RUNTIME_VERSION": older},
+        fail="cannot downgrade",
+    )
+    dump = online_snapshot(share, newer)
+    run(CONTROL, "stop", "primary")
+    backup(share, "start")
+    record = wait_for(lambda: backup(share, "status"), "complete")
+    archives = backup(share, "list")["archives"]
+    require(any(item["archive"] == record["archive"] for item in archives), "backup missing")
+    backup(share, "verify", record["archive"])
+    wait_for(lambda: backup(share, "verification"), "complete")
+    restore_drill(newer, record, dump)
+    # Retain the size and timestamp so the checker must detect changed content by hash.
+    archive = Path(record["path"])
+    original = archive.stat()
+    with archive.open("r+b") as stream:
+        first = stream.read(1)
+        stream.seek(0)
+        stream.write(bytes([first[0] ^ 1]))
+    os.utime(archive, ns=(original.st_atime_ns, original.st_mtime_ns))
+    backup(share, "verify", record["archive"])
+    failure = wait_for(lambda: backup(share, "verification"), "failed")
+    require("SHA-256" in failure["message"], "content corruption not detected by checksum")
+    run(CONTROL, "start", "primary")
+    require(sql(newer, "SELECT count(*) FROM project.child;") == "1", "restore touched source")
+
+
+def isolated(case, *args, **kwargs):
+    with tempfile.TemporaryDirectory(dir="/volume1", prefix="ci-") as folder:
+        share = Path(folder)
+        link = ROOT / "shares/ci"
+        link.symlink_to(share)
+        try:
+            case(share, *args, **kwargs)
+        except Exception:
+            for log in sorted(share.glob("instances/primary/manager/migration/*/*.log")):
+                tail = log.read_text(errors="replace")[-1000:]
+                print(log.name, tail.replace(ADMIN, "[redacted]").replace(APP, "[redacted]"))
+            raise
+        finally:
+            for instance in ("primary", "sibling"):
+                if (share / "instances" / instance / ".registered").exists():
+                    run(CONTROL, "stop", instance)
+            link.unlink()
+
+
+def main():
+    catalog = install()
+    sys.path.insert(0, str(LIB))
+    latest = {item["major"]: item["version"] for item in catalog if item["latest"]}
+    for source, target in ROUTES:
+        for method in ("logical", "copy"):
+            print(f"{latest[source]} -> {latest[target]} ({method})", flush=True)
+            isolated(migration_case, latest[source], latest[target], method)
+    print("Recover original before cutover", flush=True)
+    isolated(migration_case, latest[18], latest[19], "logical", recover=True)
+    older = next(item["version"] for item in catalog if item["major"] == 18 and not item["latest"])
+    print(
+        f"Pin, minor update, sibling and backup verification ({older} -> {latest[18]})", flush=True
+    )
+    isolated(minor_and_backup, older, latest[18])
+
+
+if __name__ == "__main__":
+    main()

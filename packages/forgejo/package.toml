@@ -39,24 +39,24 @@ source_url = "https://codeberg.org/forgejo/forgejo/src/tag/v{version}"
 x86_64 = "forgejo-{version}-linux-amd64.xz"
 aarch64 = "forgejo-{version}-linux-arm64.xz"
 
-[channels.stable]
-id = "scripton-forgejo"
-displayname = "Forgejo"
-version = "17.0.2"
-revision = 11
-track = "latest"
-changelog = "Check PostgreSQL setup, guide failed installation recovery and wait for HTTP readiness during startup."
-admin_port = "http"
-ports = { http = 8630, ssh = 8631 }
-vars = {}
-
 [channels.lts]
 id = "scripton-forgejo-lts"
-displayname = "Forgejo LTS"
-version = "15.0.12"
-revision = 11
+displayname = "Scripton Forgejo LTS"
+version = "15.0.14"
+revision = 16
 track = "major"
-changelog = "Check PostgreSQL setup, guide failed installation recovery and wait for HTTP readiness during startup."
+changelog = "설치별 Valkey 인증과 연결 해제, 장애 격리, 서비스 진단 및 백업 상태 확인을 개선했습니다."
+admin_port = "http"
+ports = { http = 8630, ssh = 8631 }
+vars = { CHANNEL_DIR = "lts" }
+
+[channels.stable]
+id = "scripton-forgejo-stable"
+displayname = "Scripton Forgejo Stable"
+version = "17.0.4"
+revision = 16
+track = "latest"
+changelog = "설치별 Valkey 인증과 연결 해제, 장애 격리, 서비스 진단 및 백업 상태 확인을 개선했습니다."
 admin_port = "http"
 ports = { http = 8635, ssh = 8636 }
-vars = {}
+vars = { CHANNEL_DIR = "stable" }

@@ -2,10 +2,10 @@
 # shellcheck source-path=SCRIPTDIR source=common
 . "$(dirname "$0")/common"
 
-share=$(share_path) || exit 1
-[ -f "${share}/custom/conf/app.ini" ] || { fail "primary configuration is missing"; exit 1; }
+share=$(share_path current) || exit 1
+[ -f "${share}/instances/primary/custom/conf/app.ini" ] || { fail "primary configuration is missing"; exit 1; }
 instances="${share}/instances"
-package_state="${share}/.forgejo-package-state"
+package_state="${VAR_DIR}/.forgejo-package-state"
 command_name="${1:-}"
 instance="${2:-}"
 
@@ -16,11 +16,11 @@ valid_id() {
 
 select_instance() {
     if [ "$1" = primary ]; then
-        work="${share}"
+        work="${instances}/primary"
         PID_FILE="${VAR_DIR}/forgejo.pid"
         CONSOLE_LOG="${VAR_DIR}/forgejo-console.log"
         home="${VAR_DIR}"
-        disabled="${share}/.primary-disabled"
+        disabled="${work}/.disabled"
     else
         valid_id "$1" || { fail "invalid instance ID: $1"; return 1; }
         work="${instances}/$1"
@@ -44,6 +44,7 @@ list_instances() {
     printf '%s\n' primary
     for entry in "${instances}"/*; do
         [ ! -L "${instances}" ] || { fail "instance directory must not be a symlink"; return 1; }
+        [ "${entry##*/}" != primary ] || continue
         [ ! -L "${entry}" ] || continue
         [ -d "${entry}" ] || continue
         [ ! -L "${entry}/.registered" ] || continue
@@ -72,6 +73,14 @@ start_instance() {
     [ -f "${app_ini}" ] || { fail "missing instance configuration: ${app_ini}"; return 1; }
     if running_pid >/dev/null; then return 0; fi
     require_git || return 1
+    wait_budget=8
+    if [ "${command_name}" = package-start ]; then
+        uptime=$(uptime_seconds) || return 1
+        wait_budget=$((dependency_deadline - uptime))
+        if [ "$wait_budget" -lt 0 ]; then wait_budget=0; fi
+    fi
+    VALKEY_WAIT_SECONDS="$wait_budget" \
+        /usr/bin/python3 -I "${TARGET_DIR}/lib/valkey_link.py" "${app_ini}" "$1" --wait || return 1
     mkdir -p "$(dirname "${PID_FILE}")" "${home}" || { fail "cannot prepare instance runtime"; return 1; }
     cd "${work}" || return 1
     ready_url=""
@@ -195,6 +204,7 @@ create_instance() {
         *) fail "access mode must be lan or ddns"; return 1 ;;
     esac
     check_ports || return 1
+    check_install_ports "${INSTANCE_HTTP_PORT}" "${INSTANCE_SSH_PORT}" 1 || return 1
     [ ! -L "${instances}" ] || { fail "instance directory must not be a symlink"; return 1; }
     mkdir -p "${instances}" || { fail "cannot create instances directory"; return 1; }
     work="${instances}/${instance}"
@@ -225,9 +235,51 @@ create_instance() {
 }
 
 case "${command_name}" in
-    list | status | start | stop | volatile-start | volatile-stop | create | package-start | package-stop | package-status) ;;
+    list | status | start | stop | volatile-start | volatile-stop | create | archive | backup | backup-worker | backup-status | package-start | package-stop | package-status) ;;
     *) echo "usage: $0 {list|status|start|stop|create} [ID]" >&2; exit 1 ;;
 esac
+
+if [ "${command_name}" = backup-status ]; then
+    if [ "${instance}" != primary ]; then valid_id "${instance}" || exit 1; fi
+    job="${VAR_DIR}/backup-jobs/${instance}"
+    if [ ! -f "${job}/state" ]; then echo none; exit 0; fi
+    state=$(cat "${job}/state") || exit 1
+    if [ "${state}" = running ]; then
+        if [ -f "${job}/pid" ]; then
+            read -r pid started boot <"${job}/pid" || state=interrupted
+            case "${pid:-}" in '' | *[!0-9]*) state=interrupted ;; *)
+                current_boot=$(cat /proc/sys/kernel/random/boot_id) || state=interrupted
+                current_start=$(awk '{print $22}' "/proc/${pid}/stat" 2>/dev/null) || state=interrupted
+                [ "${boot:-}" = "${current_boot:-}" ] && [ -n "${started:-}" ] &&
+                    [ "${started}" = "${current_start:-}" ] || state=interrupted ;;
+            esac
+        else
+            state=interrupted
+        fi
+        # The worker may have finished between reading state and checking its PID.
+        if [ "${state}" = interrupted ]; then
+            state=$(cat "${job}/state") || exit 1
+            [ "${state}" != running ] || state=interrupted
+        fi
+    fi
+    printf '%s\n' "${state}"
+    if [ "${state}" = completed ] || [ "${state}" = failed ]; then
+        cat "${job}/result"
+    fi
+    exit 0
+fi
+
+if [ "${command_name}" = list ]; then
+    list_instances
+    exit $?
+fi
+if [ "${command_name}" = status ]; then
+    select_instance "${instance}" || exit 1
+    [ -f "${app_ini}" ] || { fail "instance does not exist"; exit 1; }
+    if running_pid >/dev/null; then echo running; exit 0; fi
+    echo stopped
+    exit 3
+fi
 
 if [ "${INSTANCE_LOCK_HELD:-}" != 1 ]; then
     exec 9>"${share}/.forgejo-instances.lock" || { fail "cannot open instance lock"; exit 1; }
@@ -236,16 +288,13 @@ else
     expected=$(readlink -f "${share}/.forgejo-instances.lock") || exit 1
     [ "${held}" = "${expected}" ] || { fail "incorrect inherited instance lock"; exit 1; }
 fi
-flock -x 9 || { fail "cannot lock instance state"; exit 1; }
+if [ "${INSTANCE_LOCK_NOWAIT:-}" = 1 ]; then
+    flock -x -n 9 || { fail "instance state is busy"; exit 1; }
+else
+    flock -x 9 || { fail "cannot lock instance state"; exit 1; }
+fi
 
 case "${command_name}" in
-    list) list_instances ;;
-    status)
-        select_instance "${instance}" || exit 1
-        [ -f "${app_ini}" ] || { fail "instance does not exist"; exit 1; }
-        if running_pid >/dev/null; then echo running; exit 0; fi
-        echo stopped
-        exit 3 ;;
     start)
         start_instance "${instance}" || exit 1
         select_instance "${instance}" || exit 1
@@ -258,34 +307,78 @@ case "${command_name}" in
     volatile-start) start_instance "${instance}" ;;
     volatile-stop) stop_instance "${instance}" ;;
     create) create_instance ;;
-    package-start)
-        result=0
-        started=""
-        items=$(list_instances) || exit 1
-        for item in ${items}; do
-            select_instance "${item}" || { result=1; continue; }
-            [ ! -f "${disabled}" ] || continue
-            was_running=0
-            if running_pid >/dev/null; then was_running=1; fi
-            if start_instance "${item}"; then
-                if [ "${was_running}" -eq 0 ]; then
-                    started="${started} ${item}"
-                fi
-            else
-                result=1
+    backup)
+        select_instance "${instance}" || exit 1
+        if running_pid >/dev/null; then
+            fail "stop the instance before backup"
+            exit 1
+        fi
+        jobs="${VAR_DIR}/backup-jobs"
+        job="${jobs}/${instance}"
+        [ ! -L "${jobs}" ] && [ ! -L "${job}" ] || { fail "invalid backup job directory"; exit 1; }
+        mkdir -p "${job}" || { fail "cannot create backup job directory"; exit 1; }
+        rm -f "${job}/pid" "${job}/result"
+        printf 'running\n' >"${job}/state.new" && mv "${job}/state.new" "${job}/state" || exit 1
+        INSTANCE_LOCK_HELD=1 nohup "$0" backup-worker "${instance}" </dev/null >/dev/null 2>&1 &
+        worker_pid=$!
+        worker_start=$(awk '{print $22}' "/proc/${worker_pid}/stat" 2>/dev/null) || worker_start=""
+        boot=$(cat /proc/sys/kernel/random/boot_id) || exit 1
+        printf '%s %s %s\n' "${worker_pid}" "${worker_start}" "${boot}" >"${job}/pid.new" &&
+            mv "${job}/pid.new" "${job}/pid" || exit 1
+        echo "backup started" ;;
+    backup-worker)
+        job="${VAR_DIR}/backup-jobs/${instance}"
+        destination="@data/backups"
+        preference="${instances}/primary/custom/conf/backup-destination"
+        if [ -f "${preference}" ] && [ ! -L "${preference}" ]; then
+            destination=$(cat "${preference}") || exit 1
+        fi
+        if /usr/bin/python3 -I "${TARGET_DIR}/lib/lifecycle_backup.py" instance-backup \
+            "${share}" "${instance}" "${destination}" >"${job}/result.new" 2>&1; then
+            state=completed
+        else
+            state=failed
+        fi
+        mv "${job}/result.new" "${job}/result" || exit 1
+        printf '%s\n' "${state}" >"${job}/state.new" && mv "${job}/state.new" "${job}/state" || exit 1 ;;
+    archive)
+        [ "${instance}" != primary ] || { fail "the primary instance cannot be removed"; exit 1; }
+        select_instance "${instance}" || exit 1
+        if running_pid >/dev/null; then
+            fail "stop the instance before removing it"
+            exit 1
+        fi
+        archive_root="${share}/backups/archived-instances"
+        for path in "${share}/backups" "${archive_root}"; do
+            [ ! -L "${path}" ] || { fail "archive directory must not be a symlink"; exit 1; }
+            if [ ! -d "${path}" ]; then
+                mkdir "${path}" || { fail "cannot create archive directory"; exit 1; }
             fi
         done
-        if [ "${result}" -eq 0 ] && ! cat /proc/sys/kernel/random/boot_id >"${package_state}"; then
-            fail "cannot record package state"
-            result=1
-        fi
-        if [ "${result}" -ne 0 ]; then
-            rm -f "${package_state}" || fail "cannot clear failed package state"
-            for item in ${started}; do
-                stop_instance "${item}" || fail "cannot stop partially started instance ${item}"
-            done
+        archive_dir=$(mktemp -d "${archive_root}/${instance}.XXXXXXXX") || {
+            fail "cannot create archive destination"
             exit 1
-        fi ;;
+        }
+        if ! mv "${work}" "${archive_dir}/instance"; then
+            rmdir "${archive_dir}" 2>/dev/null || :
+            fail "cannot archive instance; check its original directory and ${archive_dir}"
+            exit 1
+        fi
+        printf 'archived: %s\n' "${archive_dir}/instance" ;;
+    package-start)
+        # DSM tracks the management plane. A stopped application must be
+        # repairable without taking down healthy siblings or the Manager.
+        items=$(list_instances) || exit 1
+        boot_started=$(uptime_seconds) || exit 1
+        dependency_deadline=$((boot_started + 60))
+        cat /proc/sys/kernel/random/boot_id >"${package_state}" || { fail "cannot record package state"; exit 1; }
+        for item in ${items}; do
+            select_instance "${item}" || continue
+            [ ! -f "${disabled}" ] || continue
+            if ! start_instance "${item}"; then
+                echo "Forgejo instance ${item} failed to start; check Manager" >&2
+            fi
+        done ;;
     package-stop)
         result=0
         items=$(list_instances) || exit 1
@@ -299,10 +392,5 @@ case "${command_name}" in
         boot_id=$(cat /proc/sys/kernel/random/boot_id) || { fail "cannot read boot identity"; exit 1; }
         recorded_boot=$(cat "${package_state}") || { fail "cannot read package state"; exit 1; }
         [ "${boot_id}" = "${recorded_boot}" ] || exit 3
-        items=$(list_instances) || exit 1
-        for item in ${items}; do
-            select_instance "${item}" || exit 1
-            [ ! -f "${disabled}" ] || continue
-            running_pid >/dev/null || exit 3
-        done ;;
+        exit 0 ;;
 esac

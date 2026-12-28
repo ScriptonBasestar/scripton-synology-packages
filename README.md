@@ -1,48 +1,39 @@
 # scripton-synology-packages
 
-Synology DSM 7용 패키지(`.spk`)를 만들어 DSM 패키지 센터로 공급하는 저장소입니다.
-외부 오픈소스(Forgejo, PostgreSQL)와 Scripton 자체 제품(nd-stack, gitrump, sigdock — 완성되는 순서로 추가)을
-같은 방식으로 패키징합니다.
+Synology DSM 7.2 이상에서 Forgejo, PostgreSQL, Valkey를 설치하고 관리하는 SPK 패키지입니다.
 
 ## 제공 패키지
 
 | 패키지 ID | 표시 이름 | 업스트림 버전 | 채널 | 포트 | 아키텍처 |
 | --- | --- | --- | --- | --- | --- |
-| `scripton-forgejo` | Forgejo | 17.0.2 | stable | HTTP 8630, SSH 8631 | x86_64, aarch64 |
-| `scripton-forgejo-lts` | Forgejo LTS | 15.0.12 | LTS | HTTP 8635, SSH 8636 | x86_64, aarch64 |
-| `scripton-postgresql-18` | PostgreSQL 18 | 18.7 | pg18 | 5433 (NAS 내부 접속만) | x86_64, aarch64 |
+| `scripton-forgejo-lts` | Scripton Forgejo LTS | 15.0.14 | LTS | HTTP 8630, SSH 8631 | x86_64, aarch64 |
+| `scripton-forgejo-stable` | Scripton Forgejo Stable | 17.0.4 | stable | HTTP 8635, SSH 8636 | x86_64, aarch64 |
+| `scripton-postgresql` | PostgreSQL | 15~19 (기본 19) | stable | 기본 5433 (NAS 내부 접속만) | x86_64, aarch64 |
+| `scripton-valkey` | Scripton Valkey | 8.1.1 | stable | 127.0.0.1:6379 | x86_64, aarch64 |
 
-- 최소 DSM: 7.2 (`7.2-64570`)
-- Forgejo의 의존 패키지: Synology **Git Server** (패키지 센터에서 자동 설치)
-- SynoCommunity의 `forgejo` 패키지와 ID·사용자·포트가 달라 함께 설치해도 충돌하지 않습니다.
-- PostgreSQL 패키지는 아직 실제 NAS에 설치해 확인하지 않았습니다. 접속·백업·업그레이드: [docs/postgresql.md](docs/postgresql.md)
-
-정확한 목록은 `make list`가 정본입니다.
+표는 이 소스 트리의 신규 설치 기본값입니다. 배포된 버전과 지원 아키텍처는
+[릴리스](https://github.com/ScriptonBasestar/scripton-synology-packages/releases)에서 확인하세요.
+DSM 최소 빌드는 `7.2-64570`입니다. 기존 설치의 포트와 공유 폴더는 먼저 확인하세요.
 
 ## 빠른 시작
 
-요구 사항: [uv](https://docs.astral.sh/uv/), `gpg`(lock 시 서명 검증), `shellcheck`(lint).
-
-```sh
-make validate                           # 매니페스트·템플릿·lock 정합성 검사 (네트워크 없음)
-make build PKG=forgejo                  # 모든 채널·아키텍처 SPK → dist/
-make build PKG=forgejo CHANNEL=lts ARCH=aarch64
-make build PKG=postgresql
-make lock PKG=forgejo                   # 버전 변경 후: 업스트림 다운로드·서명 검증·해시 고정
-make lock PKG=postgresql REFRESH=1      # apt 방식: 동봉 패키지를 최신으로 다시 선택
-make lint                               # ruff + shellcheck
-```
+- **개인 Git 서버만 필요하면** Git Server와 Forgejo LTS를 설치하세요. 설치 마법사에서
+  SQLite와 내장 캐시·세션을 사용하면 별도 DB나 캐시 패키지 없이 시작할 수 있습니다.
+- **PostgreSQL과 Valkey를 함께 쓰려면** Git Server, PostgreSQL, Valkey를 먼저 설치하고
+  실행하세요. Forgejo에서 `postgres-auto`와 대상 인스턴스, Valkey 자동 연결을 선택하세요.
+  [세 패키지 연결과 복구](docs/nas-setup.md)에서 확인 순서를 안내합니다.
+- **DB 또는 캐시만 필요하면** 해당 패키지만 설치하세요. PostgreSQL과 Valkey는 NAS 내부
+  접속용입니다. 다른 패키지와 공유 폴더를 함께 쓰지 마세요.
 
 ## NAS에 설치: 패키지 센터 소스
 
-1. 패키지 센터 → 설정 → 일반 → 신뢰 수준을 **모든 게시자**로 바꿉니다(코드 서명이 아직 없습니다).
-2. 패키지 센터 → 설정 → 패키지 소스 → 추가. 이름은 `Scripton`, 위치는 NAS의 `uname -m` 결과에 맞춰 입력합니다.
-   - `x86_64`: `https://synology.scripton.cloud/x86_64/index.json`
-   - `aarch64`: `https://synology.scripton.cloud/aarch64/index.json`
-3. 패키지 센터의 커뮤니티 탭에서 설치합니다. 새 릴리스가 나오면 업데이트 알림이 옵니다.
-   마법사 입력: Forgejo는 아래 수동 설치의 3–4단계, PostgreSQL은 [docs/postgresql.md](docs/postgresql.md#설치와-재설치).
+1. DSM에서 **패키지 센터 → 설정 → 패키지 소스 → 추가**를 엽니다.
+2. 이름은 `Scripton`으로 정하고 NAS 아키텍처에 맞는 위치를 입력합니다.
+   - `x86_64` — `https://synology.scripton.cloud/x86_64/index.json`
+   - `aarch64` — `https://synology.scripton.cloud/aarch64/index.json`
+3. 커뮤니티 탭에서 패키지를 선택하고 아래의 패키지별 안내를 따라 설치합니다.
 
-이 소스로 DSM 장비에서 등록·설치해 보는 검증은 아직 하지 않았습니다([docs/release.md](docs/release.md#패키지-센터-소스-github-pages)).
+이 소스의 DSM 등록과 설치는 실기기 미검증입니다. 등록되지 않으면 아래 수동 설치를 이용하세요.
 
 ## NAS에 설치: 수동
 
@@ -56,25 +47,24 @@ make lint                               # ruff + shellcheck
 
    32비트 ARM(`armv7l`) 모델은 지원하지 않습니다. 아키텍처가 맞지 않으면 패키지 센터가
    "DiskStation의 플랫폼에서 지원되지 않거나 현재 DSM 버전과 호환되지 않습니다"라며 설치를 거부합니다.
-2. DSM `패키지 센터 → 수동 설치`로 업로드합니다. 서명되지 않은 서드파티 패키지라는 경고가 나옵니다.
-3. (Forgejo) 마법사에서 데이터용 **전용** 공유 폴더와 관리자 계정(사용자 이름·이메일·비밀번호 10자 이상)을 입력합니다.
-   폴더 기본값은 패키지 ID와 같은 `scripton-forgejo`(LTS는 `scripton-forgejo-lts`)입니다. 설정·DB·저장소·LFS·로그가 모두 이 폴더에 저장됩니다.
-   관리자 이름으로 `admin`, `user`, `api` 같은 Forgejo 예약어는 쓸 수 없습니다(예: `siteadmin`). 규칙: [docs/forgejo.md](docs/forgejo.md).
-4. 설치 후 `http://<NAS>:8630/`(LTS는 8635)에 접속해 관리자 계정으로 로그인합니다. 웹 설치 화면은 열리지 않습니다.
+2. 파일의 출처와 릴리스에 게시된 SHA-256을 확인한 뒤 DSM `패키지 센터 → 수동 설치`로 업로드합니다. 서명되지 않은 서드파티 패키지라는 경고가 나옵니다.
+3. 설치 마법사를 진행합니다.
+   이미 데이터가 있는 경우 사용자 가이드에서 재사용 조건을 먼저 확인하세요.
 
-PostgreSQL은 3–4단계 대신 마법사에서 전용 공유 폴더(기본값 `scripton-postgresql-18`)와 `postgres` 슈퍼유저
-비밀번호(12자 이상)를 입력합니다. 접속 방법은 [docs/postgresql.md](docs/postgresql.md#명령-실행)에 있습니다.
+## 설치 후 사용과 복구
 
-패키지를 제거해도 공유 폴더는 남고, 같은 폴더로 재설치하면 기존 데이터와 설정(Forgejo `app.ini`,
-PostgreSQL 클러스터와 설정 파일)을 그대로 씁니다.
+| 패키지 | 처음 확인할 곳 | 상세 안내 |
+|---|---|---|
+| Forgejo | LAN 직접 접속은 `http://<NAS>:8630/`에서 설치 시 만든 관리자로 로그인합니다. Stable 기본 포트는 8635입니다. | [최초 설정](docs/forgejo.md#최초-설정) · [연결 검사](docs/forgejo.md#서비스-진단과-기동-복구) · [백업](docs/forgejo.md#백업) |
+| PostgreSQL | DSM Manager에서 `primary`의 실제 버전과 포트를 확인합니다. | [설치와 재설치](docs/postgresql.md#설치와-재설치) · [앱 DB 생성](docs/postgresql.md#애플리케이션-db-만들기) · [백업과 복원](docs/postgresql.md#백업과-복원) |
+| Valkey | DSM Manager에서 실행 상태, 연결 수와 메모리 사용량을 확인합니다. | [첫 설치](docs/valkey.md#첫-설치) · [Forgejo 연결](docs/valkey.md#forgejo-자동-연결) · [저장과 복구](docs/valkey.md#저장과-복구) |
 
-## 문서
+기존 패키지를 교체하거나 제거하기 전에 DB와 파일을 백업하고 복구 가능한지 확인하세요.
+이 소스의 최신 빌드는 실제 NAS에서 전체 설치와 복원을 검증하지 않았습니다.
 
-- [docs/architecture.md](docs/architecture.md) — 구조, 설계 결정, 로드맵
-- [docs/package-manifest.md](docs/package-manifest.md) — `package.toml`·소스 트리 계약, 새 패키지 추가 방법
-- [docs/forgejo.md](docs/forgejo.md) — Forgejo 패키지 운영(채널, 업그레이드, 백업, 검증 상태)
-- [docs/postgresql.md](docs/postgresql.md) — PostgreSQL 패키지 운영(접속, 백업, 업그레이드, 검증 상태)
-- [docs/release.md](docs/release.md) — GitHub Release 발행, 업스트림 자동 업데이트
+## 개발자 문서
+
+[빌드와 기여](docs/development.md) · [구조](docs/architecture.md) · [매니페스트](docs/package-manifest.md) · [릴리스](docs/release.md)
 
 ## 라이선스
 

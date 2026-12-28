@@ -10,7 +10,7 @@ GitHub Actions 워크플로 3개가 빌드 확인, 릴리스 발행, 업스트�
 
 ## 릴리스 규칙
 
-- 채널 하나 = 릴리스 하나. 태그는 `<패키지 ID>-v<SPK 버전>` (예: `scripton-forgejo-v17.0.2-1`, `scripton-forgejo-lts-v15.0.12-1`).
+- 채널 하나 = 릴리스 하나. 태그는 `<패키지 ID>-v<SPK 버전>` (예: `scripton-forgejo-lts-v15.0.14-8`, `scripton-forgejo-stable-v17.0.4-8`).
 - 이미 발행된 태그는 다시 빌드하지 않는다. **패키징만 바꿨다면 `revision`을 올려야** 새 릴리스가 나온다.
 - 릴리스 노트(`spkbuild release-notes`)에는 아키텍처 선택표, 실장비 미검증 아키텍처(`unverified_arches`), 업스트림 소스 링크, SPK SHA-256이 들어간다.
   - `release` 방식: 서명 검증된 업스트림 바이너리의 파일·해시·서명 키.
@@ -33,6 +33,10 @@ GitHub Actions 워크플로 3개가 빌드 확인, 릴리스 발행, 업스트�
 | 같은 버전에서 동봉 `.deb`가 바뀜 (`apt` 방식: 라이브러리, Debian revision) | PR (`revision` + 1) | PR (`revision` + 1) |
 | 더 높은 메이저 (예: 18.0.0) | 이슈 1회 (자동 반영 안 함) | 무시 |
 
+PostgreSQL 통합 SPK의 `stable` 채널의 `version`은 루트 런타임 18을 선택한다. DSM 버전과 태그에는 `package_version`과 `revision`을 사용한다. 신규 생성에는 `PG_NEW_MAJOR`(19)를 사용하고 각 인스턴스의 메이저는 런타임 선택 기록으로 관리한다. 새 메이저를 번들에 추가해도 신규 기본값은 자동으로 바뀌지 않는다. 업데이트 도구는 이미 동봉한 각 메이저의 새 마이너를 서명된 색인에서 확인하고, 기존 고정 버전을 보존하면서 카탈로그에 추가한다. 정확한 동봉 목록은 [PostgreSQL 매니페스트](../packages/postgresql/package.toml)의 `runtime_versions`에 있다.
+
+NAS에서는 인스턴스별 정책이 적용된다. 최신 추적 인스턴스는 패키지가 제공하는 같은 메이저의 최신 마이너로 시작하고, 고정 인스턴스는 지정한 버전으로 시작한다. 예를 들어 19가 포함된 SPK를 설치해도 16 인스턴스는 16 계열을 유지한다. 16에서 19로 옮길 때는 관리자가 이관을 시작하고 검증 후 전환을 승인한다. [운영 가이드](postgresql.md#업그레이드)
+
 감지 위치는 방식에 따라 다르다. `release`는 `releases_api`의 릴리스 목록, `apt`는 서명 검증한 저장소 색인이다.
 `apt`의 새 버전은 `versioned` 패키지 전부가 모든 아키텍처에 올라온 뒤에 제안한다.
 저장소는 최신판만 남기므로, 일부만 올라온 동안에는 현재 버전을 다시 고를 수 없는 아키텍처가 생긴다.
@@ -44,7 +48,7 @@ PGDG 상태를 직접 확인한다. 어느 아키텍처에서든 현재 버전�
 PR은 `bot/upstream-update` 브랜치 하나로 모인다. 열린 PR이 있으면 갱신하고, 없으면 새로 만든다.
 봇은 PR을 열기 전에 다음을 끝낸다.
 
-1. `spkbuild update --apply` — 새 릴리스는 채널 `version` 변경, `revision = 1`, `changelog`의 버전 갱신.
+1. `spkbuild update --apply` — 새 릴리스는 채널 `version` 변경, 독립 `package_version`이 있으면 `revision` 증가, 없으면 `revision = 1`, `changelog`의 버전 갱신.
    동봉 패키지만 바뀌면 `revision` + 1, `changelog`에 바뀐 패키지 이름
 2. `spkbuild lock` — 새 산출물을 내려받아 고정 키로 검증 ([package-manifest.md](package-manifest.md#검증과-upstreamlockjson-schema-2)).
    동봉 패키지가 바뀐 패키지는 먼저 `lock <name> --refresh`로 다시 고른다
@@ -61,13 +65,15 @@ PR은 `bot/upstream-update` 브랜치 하나로 모인다. 열린 PR이 있으�
 ## 패키지 센터 소스 (GitHub Pages)
 
 `release.yml`의 `package-source` 작업이 릴리스 발행 뒤 정적 패키지 소스를 다시 배포한다.
+안내 페이지는 별도 `pages-site` 브랜치의 루트 `index.html`에서 가져온다. 이 브랜치를 수정한 뒤에는
+다음 `master` 릴리스에서 반영되며, 즉시 반영하려면 `master`를 대상으로 `Release`를 수동 실행한다.
 
 | 경로 | 내용 |
 | --- | --- |
 | `https://synology.scripton.cloud/x86_64/index.json` | `x86_64` NAS용 색인 `{"packages": [...]}` |
 | `https://synology.scripton.cloud/aarch64/index.json` | `aarch64` NAS용 색인 |
 | `/icons/<패키지 ID>-64.png`, `-256.png` | 패키지 센터 썸네일 (릴리스 SPK의 아이콘) |
-| `/` | 등록 방법 안내 페이지 (`pages/index.html`) |
+| `/` | 등록 방법 안내 페이지 (`pages-site` 브랜치의 `index.html`) |
 
 - 색인 항목 형식은 SynoCommunity spkrepo가 내려주는 형식을 따른다(`spkbuild catalog`, `src/spkbuild/catalog.py`).
 - 정적 호스팅은 DSM이 요청에 담아 보내는 아키텍처로 걸러 줄 수 없어서 아키텍처마다 색인을 따로 둔다.

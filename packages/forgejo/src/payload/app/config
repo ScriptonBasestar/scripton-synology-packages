@@ -2,22 +2,20 @@
   ".url": {
     "com.scripton.packages.@PKG_ID@": {
       "title": "@DISPLAYNAME@",
-      "desc": "Forgejo",
+      "desc": "@DISPLAYNAME@",
       "icon": "images/@PKG_ID@-{0}.png",
       "type": "url",
-      "protocol": "http",
-      "port": "@PORT_HTTP@",
-      "url": "/",
+      "url": "/webman/3rdparty/@PKG_ID@/open.cgi",
       "allUsers": true,
       "grantPrivilege": "all",
       "advanceGrantPrivilege": true
     },
     "com.scripton.packages.@PKG_ID@.manager": {
-      "title": "@DISPLAYNAME@ Instance Manager",
-      "desc": "Manage Forgejo instances",
+      "title": "@DISPLAYNAME@ Manager",
+      "desc": "Manage @DISPLAYNAME@ instances",
       "icon": "images/@PKG_ID@-{0}.png",
       "type": "url",
-      "url": "/webman/3rdparty/@PKG_ID@/manager.cgi",
+      "url": "/webman/3rdparty/@PKG_ID@/manager.html?v=@SPK_VERSION@",
       "allUsers": false
     }
   }

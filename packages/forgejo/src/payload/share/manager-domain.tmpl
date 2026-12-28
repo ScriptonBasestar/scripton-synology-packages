@@ -1,0 +1,15 @@
+<details class="instance-domain">
+  <summary>도메인 연결</summary>
+  <form method="post" class="domain-form">
+    <input type="hidden" name="token" value="$token">
+    <input type="hidden" name="action" value="domain-configure">
+    <input type="hidden" name="instance" value="$instance">
+    <p>이 인스턴스의 DSM 역방향 프록시 대상은 <code>HTTP 127.0.0.1:$port</code>입니다.</p>
+    <div class="fields">
+      <label>공개 도메인 <input name="public_host" value="$public_host" required></label>
+      <label>NAS의 DDNS 호스트 <input name="ddns_host" value="$ddns_host" required></label>
+    </div>
+    <p>DNS 확인을 선택하면 도메인과 CNAME 조회가 Cloudflare 공개 DNS로 전송됩니다.</p>
+    <button>도메인 저장</button>
+  </form>
+</details>

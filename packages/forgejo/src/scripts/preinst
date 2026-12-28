@@ -3,3 +3,47 @@ if [ ! -x /usr/bin/python3 ]; then
     echo "The Forgejo instance manager requires DSM's built-in /usr/bin/python3." >&2
     exit 1
 fi
+
+# shellcheck source-path=SCRIPTDIR source=common
+. "$(dirname "$0")/common"
+[ "${SYNOPKG_PKG_STATUS:-}" != UPGRADE ] || exit 0
+has_valkey_password=${wizard_valkey_password:+yes}
+unset wizard_valkey_password
+# DSM acquires the selected data-share after preinst. Never grant the
+# package account access to an unrelated pre-existing folder.
+if ! state=$(share_path preflight "${wizard_share_name:-}" "${wizard_share_choice:-manual}" "${wizard_install_mode:-auto}" 2>&1); then
+    fail "${state}"
+    exit 1
+fi
+case "${wizard_install_mode:-auto}:${state}" in
+    auto:existing|reuse:existing) exit 0 ;;
+    reuse:*) fail "No existing @PKG_ID@ primary configuration to reuse."; exit 1 ;;
+    fresh:existing) fail "An existing @PKG_ID@ primary cannot be replaced."; exit 1 ;;
+    fresh:new|auto:new) ;;
+    *) fail "Invalid Forgejo installation state"; exit 1 ;;
+esac
+case "${wizard_valkey_mode:-builtin}" in
+    builtin) ;;
+    auto | manual)
+        case "${wizard_valkey_cache:-false}:${wizard_valkey_session:-false}" in
+            true:true | true:false | false:true) ;;
+            *) fail "Valkey 캐시 또는 세션을 선택하세요. Enable Valkey cache or sessions."; exit 1 ;;
+        esac
+        if [ "${wizard_valkey_mode}" = manual ] && [ -z "${has_valkey_password}" ]; then
+            fail "Valkey 비밀번호가 필요합니다. A Valkey password is required."
+            exit 1
+        fi
+        ;;
+    *) fail "Invalid Valkey connection mode."; exit 1 ;;
+esac
+if [ -z "${wizard_admin_username:-}" ] || [ -z "${wizard_admin_email:-}" ] || [ -z "${wizard_admin_password:-}" ]; then
+    fail "새 설치에는 관리자 이름, 이메일, 임시 비밀번호가 필요합니다. New installations require administrator credentials."
+    exit 1
+fi
+case "${wizard_admin_email}" in
+    *[[:space:]]* | *@*@* | @* | *@) fail "올바른 관리자 이메일을 입력하세요. Invalid administrator email."; exit 1 ;;
+    ?*@?*) ;;
+    *) fail "올바른 관리자 이메일을 입력하세요. Invalid administrator email."; exit 1 ;;
+esac
+/usr/bin/python3 -I "$(dirname "$0")/instance_settings.py" validate || exit 1
+check_install_ports "${wizard_http_port:-@PORT_HTTP@}" "${wizard_ssh_port:-@PORT_SSH@}"

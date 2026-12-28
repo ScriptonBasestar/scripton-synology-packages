@@ -24,19 +24,24 @@ Human docs are Korean (`README.md`, `docs/`); agent-facing text is English.
 - `make build PKG=<name> [CHANNEL=] [ARCH=]` — uses only locked SHA-256s (downloads what is not cached); output in `dist/`
 - `uv run --frozen spkbuild update [--apply]` — network: find newer upstream releases and changed apt packages; `--apply` bumps same-major versions, or `revision` for changed bundled packages
 - `.github/workflows/`: `ci.yml` (PR), `release.yml` (push to master → one release per unreleased channel, then redeploys the Package Center source to GitHub Pages via `spkbuild catalog`), `upstream-update.yml` (daily bot PR/issue); scripts in `.github/scripts/` (bash, linted by `make lint`). Details: `docs/release.md`.
-- No automated test suite exists.
+- Run `make public-check` on staged files and `make public-history` on a full clone before publishing. Keep examples synthetic and reports redacted.
+- Linux CI exercises the x86_64 PostgreSQL package with disposable clusters, migration, backup and restore scenarios. Record DSM installation and recovery separately.
 
 ## Rules
+
+- Build and verify the SPK, then give the operator the matching architecture, version, checksum and wizard choices. Only the operator installs, upgrades, reinstalls or uninstalls through the DSM Package Center GUI. Never automate these actions through CLI, API, SSH, scripts or browser controls. Leave shared-folder deletion to the operator in DSM Control Panel.
+- After the operator confirms the wizard is complete, use authorized read-only checks to verify the installed version, service status, ports and application health. Report failures with the wizard step and a manual recovery action.
 
 - Python runs only through `uv` (`uv run --frozen ...`); the tool uses the stdlib only, so keep it dependency-free.
 - Never edit `upstream.lock.json` by hand; regenerate it with `make lock`. Never weaken signature verification.
 - The manifest is `schema = 1`; the lock file is schema 2.
 - apt packages list every `.deb` explicitly (no `Depends:` chasing); the build's ELF gate reports missing libraries. Use `ALLOW_DOWNGRADE=1` only for a deliberate downgrade, never to silence a stale-repository error.
 - Package scripts are POSIX `sh` (DSM busybox/ash), run as the package user, and must fail visibly with a clear message.
-- Data belongs in the wizard-selected shared folder, one per package, defaulting to the package id (`@PKG_ID@`); never share one folder across packages. `var/` holds only pid and console log. Never overwrite existing configuration or data (`app.ini`, a PostgreSQL cluster and its `conf.d`).
+- Data belongs in the wizard-selected shared folder, one per product. PostgreSQL defaults to `scripton-postgresql`. Forgejo shares `scripton-forgejo` with separate ACLs for `lts/` and `stable/`. Never grant shared-root write or operate on a sibling channel. `var/` holds only pid and console log. Never overwrite existing configuration or data (`app.ini`, a PostgreSQL cluster and its `conf.d`).
 - Never ship an unlocked web installer (`INSTALL_LOCK = false`) or `port_forward="yes"`; first-install secrets and the admin account are created by `postinst`.
 - Package ids and ports must stay unique across the repository (`make validate` enforces it).
-- Bump `revision` for packaging-only changes, including changed bundled `.deb`s; reset it to 1 when the upstream `version` changes. Released tags are never rebuilt, so an unbumped packaging change never ships.
-- Never auto-apply a new upstream major; `track` only decides whether it is reported.
+- Bump `revision` for packaging-only changes, including changed bundled `.deb`s; reset it to 1 when the SPK version line changes. When `package_version` is set, upstream-only updates increment the revision. Released tags are never rebuilt, so an unbumped packaging change never ships.
+- Never auto-apply a new upstream major; `track` only decides whether it is reported. Keep the PostgreSQL package ID `scripton-postgresql` and its SPK version independent of runtime majors. Add approved majors to the bundled runtime catalog and retain published minor pins. Each instance selects its runtime and tracks or pins a minor. Changing an existing cluster’s major requires explicit migration and cutover. See the [manifest contract](docs/package-manifest.md), [release policy](docs/release.md), and [operator guide](docs/postgresql.md).
 - Remove an arch from `unverified_arches` only after the SPK was installed on a real device of that arch.
 - Layout and contracts: `docs/architecture.md`, `docs/package-manifest.md`.
+- Before designing a DSM package manager UI, changing wizard inputs, or diagnosing launch, authentication or write failures, read [the package UI guide](docs/package-manager-ui.md).

@@ -10,7 +10,7 @@ description_krn = "NAS 안의 다른 패키지와 도구가 쓰는 PostgreSQL �
 maintainer = "ScriptonBasestar"
 maintainer_url = "https://github.com/ScriptonBasestar"
 support_url = "https://github.com/ScriptonBasestar/scripton-synology-packages"
-helpurl = "https://www.postgresql.org/docs/18/"
+helpurl = "https://www.postgresql.org/docs/19/"
 license = "PostgreSQL"
 os_min_ver = "7.2-64570"
 arches = ["x86_64", "aarch64"]
@@ -43,6 +43,24 @@ payload = [
     "usr/share/postgresql/18/extension/**",
     "usr/share/postgresql/18/timezonesets/**",
     "usr/share/postgresql/18/tsearch_data/**",
+    "usr/lib/*-linux-gnu/*.so*",
+    "lib/*-linux-gnu/*.so*",
+    "usr/share/doc/*",
+    "usr/share/doc/*/copyright",
+]
+# JIT is disabled in the package configuration and LLVM is not bundled.
+exclude_payload = ["usr/lib/postgresql/*/lib/llvmjit.so"]
+
+# Every listed version remains bundled until an explicit migration policy removes it.
+runtime_versions = ["15.19", "15.20", "16.15", "16.16", "17.11", "17.12", "18.6", "18.7", "19.0"]
+runtime_packages = ["postgresql-{major}", "postgresql-client-{major}"]
+runtime_payload = [
+    "usr/lib/postgresql/{major}/bin/*",
+    "usr/lib/postgresql/{major}/lib/*",
+    "usr/share/postgresql/{major}/*",
+    "usr/share/postgresql/{major}/extension/**",
+    "usr/share/postgresql/{major}/timezonesets/**",
+    "usr/share/postgresql/{major}/tsearch_data/**",
     "usr/lib/*-linux-gnu/*.so*",
     "lib/*-linux-gnu/*.so*",
     "usr/share/doc/*",
@@ -151,13 +169,14 @@ packages = [
 [upstream.select.libraries.package_sources]
 libpq5 = ["pgdg"]
 
-[channels.pg18]
-id = "scripton-postgresql-18"
-displayname = "PostgreSQL 18"
+[channels.stable]
+id = "scripton-postgresql"
+displayname = "Scripton PostgreSQL"
 version = "18.7"
-revision = 4
-# A new major is a separate package: its data directory is not compatible.
+package_version = "0.1.0"
+revision = 10
+# version selects the root runtime. package_version controls the DSM release line.
 track = "major"
-changelog = "Guard cluster upgrades, provision application roles, verify database backups and restore into a new database."
+changelog = "자동 발급한 Forgejo DB의 온라인 예약 백업과 논리 백업 검증을 지원합니다."
 ports = { postgres = 5433 }
-vars = { PG_MAJOR = "18" }
+vars = { PG_NEW_MAJOR = "19" }

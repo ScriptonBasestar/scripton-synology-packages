@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Build and publish one GitHub release per channel whose release does not exist yet.
-# Tag: <package id>-v<spk version>, e.g. scripton-forgejo-v17.0.2-1. Idempotent: a
+# Tag: <package id>-v<spk version>, e.g. scripton-forgejo-stable-v17.0.4-8. Idempotent: a
 # published release is never rebuilt, so bump `revision` to ship a packaging change.
 # Requires uv, gh (GH_TOKEN) and jq. No gpg: build trusts the committed lock hashes.
 set -euo pipefail

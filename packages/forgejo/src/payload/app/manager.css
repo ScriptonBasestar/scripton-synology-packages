@@ -1,0 +1,145 @@
+.manager-forgejo .instance-address {
+    overflow-wrap: anywhere;
+}
+.manager-forgejo .fields {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+    gap: .75rem 1rem;
+}
+.manager-forgejo label {
+    display: grid;
+    align-content: start;
+    gap: .35rem;
+    margin-bottom: .75rem;
+    font-weight: 500;
+}
+.manager-forgejo .form-control,
+.manager-forgejo .form-select {
+    min-width: 0;
+}
+.manager-forgejo fieldset {
+    min-width: 0;
+    margin: .75rem 0 1rem;
+    padding: 1rem;
+    border: 1px solid var(--tblr-border-color);
+    border-radius: var(--tblr-border-radius);
+}
+.manager-forgejo legend {
+    float: none;
+    width: auto;
+    padding: 0 .4rem;
+    font-size: 1rem;
+    font-weight: 600;
+}
+.manager-forgejo details > summary {
+    cursor: pointer;
+    font-weight: 600;
+}
+.manager-forgejo [data-slot=sections] > details > summary {
+    padding: .8rem 0;
+}
+.manager-forgejo .domain-form {
+    padding: 1rem;
+    background: var(--tblr-bg-surface-secondary);
+    border-radius: var(--tblr-border-radius);
+}
+.manager-forgejo .database:has(option[value=sqlite3]:checked) label:not(:first-child),
+.manager-forgejo .network:has(option[value=lan]:checked) label:not(:first-child) {
+    display: none;
+}
+.manager-forgejo pre {
+    max-width: 100%;
+    overflow: auto;
+    padding: 1rem;
+    background: var(--tblr-bg-surface-secondary);
+    border-radius: var(--tblr-border-radius);
+}
+.manager-forgejo .create-instance {
+    margin-top: 1rem;
+}
+.manager-forgejo .create-instance > summary {
+    display: inline-block;
+}
+.manager-forgejo .create-progress:not([hidden]) {
+    display: inline-block;
+    margin-inline-start: .6rem;
+}
+#lifecycle-toast:not([hidden]) {
+    position: fixed;
+    right: 1rem;
+    bottom: 1rem;
+    z-index: 1050;
+    display: flex;
+    align-items: flex-start;
+    gap: 1rem;
+    max-width: min(32rem, calc(100vw - 2rem));
+    box-shadow: var(--tblr-box-shadow-card);
+}
+#lifecycle-toast[data-state=error] {
+    color: var(--tblr-danger);
+    border-color: var(--tblr-danger);
+}
+#lifecycle-toast[data-state=warning],
+#lifecycle-toast[data-state=pending] {
+    color: var(--tblr-warning);
+    border-color: var(--tblr-warning);
+}
+.fg-settings {min-width:0;overflow-wrap:anywhere;line-height:1.5}
+.fg-settings h3 {font-size:1rem;margin:1.2rem 0 .4rem}
+.fg-settings input:not([type=checkbox], [type=radio]),.fg-settings select,.fg-settings textarea {
+  box-sizing:border-box;width:100%;padding:.55rem .65rem;border:1px solid #b8c5d6;
+  border-radius:.35rem;background:var(--tblr-bg-surface);color:inherit;font:inherit
+}
+.fg-settings input[readonly] {background:var(--tblr-bg-surface-secondary);color:inherit}
+.fg-settings small {display:block;color:var(--tblr-secondary);font-size:.84rem}
+.fg-settings label {margin:.45rem 0}
+.fg-settings button {border:1px solid #cbd5e1;border-radius:.35rem;padding:.5rem .9rem;
+  background:var(--tblr-bg-surface);color:inherit;cursor:pointer}
+.fg-settings button:hover,.fg-settings button:focus-visible {background:var(--tblr-bg-surface-secondary)}
+.fg-settings button[type=submit] {
+  background:#175c9e;color:white;border-color:#175c9e;margin-top:.75rem
+}
+.fg-settings button[type=submit]:hover {background:#124a83}
+.fg-settings .fg-tab {position:absolute;opacity:0;width:1px;height:1px}
+.fg-settings .fg-tabs {display:flex;flex-wrap:wrap;gap:.3rem;border-bottom:1px solid #cbd5e1}
+.fg-tabs label {padding:.45rem .7rem;margin:0;cursor:pointer;border-bottom:3px solid transparent}
+.fg-tab:focus-visible + label {outline:2px solid #175c9e}
+.fg-tab:checked + label {border-color:#175c9e;color:#175c9e;font-weight:bold}
+.fg-settings .fg-panel {display:none;padding-top:.6rem}
+.fg-basic:checked ~ .fg-panels .fg-basic-panel,
+.fg-advanced:checked ~ .fg-panels .fg-advanced-panel,
+.fg-history:checked ~ .fg-panels .fg-history-panel {display:block}
+.fg-grid,.fg-editor {display:grid;gap:.5rem 1.2rem;grid-template-columns:repeat(2,minmax(0,1fr))}
+.fg-editor {grid-template-columns:minmax(0,1fr) minmax(0,16rem)}
+.fg-settings textarea {
+  font: .9rem/1.65 ui-monospace,monospace;display:block;resize:vertical;background:var(--tblr-bg-surface-secondary)
+}
+.fg-props button {display:block;text-align:left;width:100%;margin:.3rem 0;padding:.4rem .6rem}
+.fg-props button[hidden] {display:none}
+.fg-settings .fg-error {color:#a12c27}
+.fg-settings table {table-layout:fixed;width:100%;border-collapse:collapse;text-align:left}
+.fg-settings th,.fg-settings td {padding:.5rem;border-bottom:1px solid #e2e8f0;vertical-align:top}
+.fg-settings summary {cursor:pointer;padding:.6rem 0}
+.fg-settings details {border-bottom:1px solid #e2e8f0;padding-bottom:.5rem}
+.fg-settings .fg-confirm {background:var(--tblr-bg-surface-secondary);padding:1rem;border-radius:.5rem;margin-bottom:1rem}
+@media(max-width:42rem) {
+  .fg-grid,.fg-editor {grid-template-columns:minmax(0,1fr)}
+  .fg-settings th,.fg-settings td {padding:.3rem;font-size:.85rem}
+}
+
+
+.manager-forgejo .diagnostic-results {
+    margin-top: .75rem;
+    overflow-wrap: anywhere;
+}
+.manager-forgejo .diagnostic-results dl {
+    display: grid;
+    grid-template-columns: minmax(6rem, auto) 1fr;
+    gap: .4rem 1rem;
+}
+.manager-forgejo .diagnostic-results dd {
+    margin: 0;
+}
+.manager-forgejo .backup-status {
+    overflow-wrap: anywhere;
+}

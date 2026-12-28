@@ -51,19 +51,22 @@ x86_64 = "forgejo-{version}-linux-amd64.xz"
 aarch64 = "forgejo-{version}-linux-arm64.xz"
 
 [channels.stable]                 # 채널 1개 = DSM 패키지 1개
-id = "scripton-forgejo"           # 저장소 전체에서 고유, 소문자·숫자·-
-displayname = "Forgejo"
+id = "scripton-forgejo-stable"           # 저장소 전체에서 고유, 소문자·숫자·-
+displayname = "Scripton Forgejo Stable"
 version = "17.0.2"                # 업스트림 버전
 revision = 1                      # 패키징 개정; SPK 버전 = <version>-<revision>
 track = "latest"                  # latest: 새 메이저를 이슈로 알림 | major: 메이저 라인 고정 (LTS)
 changelog = "..."
 mode = "service"                   # 기본값. 명령행 전용은 "cli", ports = {}, admin_port와 port-config 생략
 admin_port = "http"               # 선택. ports 중 하나; DSM 바로가기 대상. 웹 UI가 없으면 생략
-ports = { http = 8630, ssh = 8631 } # 1024–65535, 저장소 전체에서 고유
-vars = {}                         # 채널별 추가 템플릿 변수 (대문자); PKG_ID·DISPLAYNAME 등은 기본 제공
+ports = { http = 8635, ssh = 8636 } # 1024–65535, 저장소 전체에서 고유
+vars = { CHANNEL_DIR = "stable" }                         # 채널별 추가 템플릿 변수 (대문자); PKG_ID·DISPLAYNAME 등은 기본 제공
 ```
 
-업스트림 버전을 바꾸면 `revision`을 1로 되돌리고 `make lock PKG=<name>`을 실행한다.
+채널에 선택 항목 `package_version`을 지정하면 SPK 버전은 `<package_version>-<revision>`이다.
+예를 들어 PostgreSQL은 루트 런타임 `version = "18.7"`과 별도로 `package_version = "0.1.0"`을 사용한다.
+업스트림만 변경할 때 독립 버전 채널은 `revision`을 올리고, 그 외 채널은 1로 되돌린다.
+잠금 파일 갱신은 `make lock PKG=<name>`으로 한다.
 같은 메이저 안의 새 릴리스는 `upstream-update` 워크플로가 이 작업을 PR로 대신 올린다([release.md](release.md)).
 패키징만 바꾸면(스크립트, 설정) `revision`을 올린다. DSM은 버전 문자열이 커져야 업그레이드로 인식한다.
 
@@ -119,6 +122,15 @@ libpq5 = ["pgdg"]
   빌드 시 `usr/share/doc/<패키지>/copyright`에도 넣는다. 기존 저작권 파일이나 문서 링크가 있으면 실패한다.
 - payload에는 Debian 상대 경로를 그대로 둔다. 심볼릭 링크는 payload 안을 가리키는 상대 링크만 허용하고,
   절대·바깥 링크, 하드 링크, 장치 파일은 거부한다.
+- 선택 항목 `exclude_payload`는 payload에서 제외할 Debian 상대 경로 패턴 목록이다. 제외 후에도
+  라이선스와 나머지 ELF 의존성을 검사한다.
+- 한 SPK에 여러 apt 런타임을 담으려면 `runtime_versions`, `runtime_packages`, `runtime_payload`를
+  함께 지정한다. `runtime_versions`는 `15.20` 같은 정확한 버전 목록이다. 패키지 이름과 payload 경로의
+  `{major}`는 각 버전의 첫 숫자로 치환한다. 모든 버전과 아키텍처의 `.deb`는 서명된 색인으로 각각 잠근다.
+  채널 버전은 기존 payload 루트에 두고 다른 런타임은 `runtimes/<버전>/`에 독립적으로 배치한다.
+  `runtime-version`은 루트 런타임 버전이며 `@PG_RUNTIME_VERSIONS@`는 동봉 버전 목록이다.
+- 마이너 업데이트 봇은 각 메이저의 새 버전을 목록에 추가하고 기존 버전을 보존한다. `REFRESH=1`도
+  같은 메이저의 이전 마이너 잠금은 유지한다. 고정 인스턴스가 쓰는 버전을 삭제하려면 별도 이관이 필요하다.
 
 ## 검증과 `upstream.lock.json` (schema 2)
 

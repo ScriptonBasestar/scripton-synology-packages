@@ -1,0 +1,17 @@
+<article class="card instance-card mb-3" data-instance="$instance">
+  <header class="card-header flex-wrap align-items-start gap-3">
+    <div class="instance-identity me-auto">
+      <div class="d-flex align-items-center flex-wrap gap-2">
+        <h2 class="card-title mb-0" data-slot="name">$name</h2>
+        <span data-slot="status">$status</span>
+      </div>
+      <div class="small text-secondary mt-1 d-flex flex-wrap gap-2" data-slot="meta">$meta</div>
+    </div>
+    <div class="d-flex flex-wrap align-items-center gap-2" data-slot="actions">$actions</div>
+    <div class="btn-group btn-group-sm" role="group" aria-label="인스턴스 상세 보기" data-slot="disclosure">
+      <button type="button" class="btn btn-outline-secondary" data-expand-instance="open">펼치기</button>
+      <button type="button" class="btn btn-outline-secondary" data-expand-instance="close">접기</button>
+    </div>
+  </header>
+  <div class="card-body instance-sections" data-slot="sections">$sections</div>
+</article>

@@ -1,0 +1,3 @@
+#!/bin/sh
+# Existing instance data and credentials are retained on the dedicated share.
+exit 0

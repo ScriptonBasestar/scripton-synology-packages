@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import gzip
 import hashlib
+import html
 import io
 import json
 import lzma
@@ -23,8 +24,10 @@ import re
 import shutil
 import tarfile
 import time
+from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
+from string import Template
 
 from .deb import DebError, Symlink, read_debs
 from .elf import ElfError, load_problems
@@ -69,6 +72,8 @@ def template_values(pkg: Package, ch: Channel, arch: str) -> dict[str, str]:
         "UPSTREAM_VERSION": ch.version,
         "SPK_VERSION": ch.spk_version,
     }
+    if isinstance(pkg.upstream, AptUpstream) and pkg.upstream.runtime_versions:
+        values["PG_RUNTIME_VERSIONS"] = " ".join(pkg.upstream.runtime_versions)
     if ch.admin_port is not None:
         values["ADMIN_PORT"] = str(ch.ports[ch.admin_port])
     values.update({f"PORT_{name.upper()}": str(port) for name, port in ch.ports.items()})
@@ -99,6 +104,46 @@ def _files(directory: Path) -> list[Path]:
     return sorted(p for p in directory.rglob("*") if p.is_file())
 
 
+def _include_manager_ui(pkg: Package, ch: Channel, rendered: dict[str, tuple[bytes, int]]) -> None:
+    prefix = "payload/app/"
+    fragment = rendered.pop(prefix + "manager-body.html", None)
+    if fragment is None:
+        return
+
+    shared = pkg.root.parent.parent / "shared" / "manager-ui"
+    for path in _files(shared):
+        name = path.relative_to(shared).as_posix()
+        if prefix + name in rendered:
+            raise AssembleError(f"{pkg.name}: shared manager file conflicts with {name}")
+        if name != "manager.html":
+            rendered[prefix + name] = (path.read_bytes(), 0o644)
+
+    card = Template(rendered[prefix + "instance-card.html"][0].decode())
+    empty_card = card.substitute(
+        dict.fromkeys(("instance", "name", "status", "meta", "actions", "sections"), "")
+    )
+    version = html.escape(ch.spk_version, quote=True)
+    product_style = (
+        f'<link rel="stylesheet" href="manager.css?v={version}">'
+        if prefix + "manager.css" in rendered
+        else ""
+    )
+    values = {
+        "MANAGER_BODY": fragment[0].decode(),
+        "EMPTY_CARD": empty_card,
+        "TITLE": html.escape(ch.displayname),
+        "SPK_VERSION": version,
+        "PKG_ID": html.escape(ch.id, quote=True),
+        "PRODUCT_STYLE": product_style,
+        "GUIDE_URL": f"https://github.com/ScriptonBasestar/scripton-synology-packages/blob/master/docs/{pkg.name}.md",
+    }
+    shell = shared / "manager.html"
+    rendered[prefix + "manager.html"] = (
+        render(shell.read_text(), values, str(shell)).encode(),
+        0o644,
+    )
+
+
 def render_templates(pkg: Package, ch: Channel, arch: str) -> dict[str, tuple[bytes, int]]:
     """Render every template; returns SPK-relative or payload-relative path -> (data, mode).
 
@@ -122,13 +167,19 @@ def render_templates(pkg: Package, ch: Channel, arch: str) -> dict[str, tuple[by
         for path in _files(directory):
             rel = path.relative_to(directory).as_posix()
             data = _read_template(path, values, src)
-            if src_name in ("conf", "wizard"):
+            if src_name == "conf" or (src_name == "wizard" and not rel.endswith((".sh", ".js"))):
                 try:
                     json.loads(data)
                 except json.JSONDecodeError as exc:
                     raise AssembleError(f"{path}: rendered file is not valid JSON: {exc}") from exc
-            mode = 0o755 if src_name == "scripts" else 0o644
+            mode = 0o755 if src_name == "scripts" or rel.endswith(".sh") else 0o644
             rendered[f"{spk_name}/{rel}"] = (data, mode)
+            if src_name == "wizard" and rel in (
+                "install_uifile.sh",
+                "uninstall_uifile.sh",
+                "upgrade_uifile.sh",
+            ):
+                rendered[f"{spk_name}/{rel[:-3]}_krn.sh"] = (data, mode)
 
     payload_dir = src / "payload"
     if payload_dir.is_dir():
@@ -143,6 +194,19 @@ def render_templates(pkg: Package, ch: Channel, arch: str) -> dict[str, tuple[by
                     raise AssembleError(f"{path}: invalid desktop configuration: {exc}") from exc
             rendered[f"payload/{rel}"] = (data, mode)
 
+            if pkg.name == "forgejo" and rel == "lib/instance_settings.py":
+                # The incoming wizard runs before the new target is installed.
+                rendered[f"WIZARD_UIFILES/{path.name}"] = (data, 0o644)
+                rendered[f"scripts/{path.name}"] = (data, 0o644)
+
+            # postuninst can run after DSM removes the target directory.
+            if pkg.name == "forgejo" and rel in (
+                "lib/lifecycle_backup.py",
+                "lib/channel_layout.py",
+            ):
+                rendered[f"scripts/{path.name}"] = (data, 0o644)
+
+    _include_manager_ui(pkg, ch, rendered)
     port_config = _port_config(rendered)
     if ch.mode == "cli" and port_config is not None:
         raise AssembleError(f"{pkg.name}/{ch.name}: CLI packages cannot declare port-config")
@@ -173,9 +237,11 @@ def icon_paths(pkg: Package) -> dict[int, Path]:
     return icons
 
 
-def firewall_sc(ch: Channel) -> bytes:
+def firewall_sc(pkg: Package, ch: Channel) -> bytes:
     ports = ",".join(str(p) for p in ch.ports.values())
     title = f"{ch.displayname} ({', '.join(name.upper() for name in ch.ports)})"
+    if pkg.name == "forgejo":
+        title += " - default ports"
     lines = [
         f"[{ch.id}]",
         f'title="{title}"',
@@ -232,14 +298,22 @@ def info_file(
         ("ctl_stop", "yes" if ch.mode == "service" else "no"),
         ("thirdparty", "yes"),
     ]
-    if ch.admin_port is not None:
+    custom_ui = (pkg.src_dir / "payload" / _DSM_UI_DIR / "config").is_file()
+    if ch.admin_port is not None or custom_ui:
         fields += [
             ("dsmuidir", _DSM_UI_DIR),
             ("dsmappname", f"com.scripton.packages.{ch.id}"),
-            ("adminport", str(ch.ports[ch.admin_port])),
-            ("adminprotocol", "http"),
-            ("adminurl", "/"),
         ]
+        # Forgejo's DSM application launches the configured instance URL. A
+        # fixed INFO adminport would reject a wizard-selected alternative.
+        if ch.admin_port is not None and not custom_ui:
+            fields.extend(
+                [
+                    ("adminport", str(ch.ports[ch.admin_port])),
+                    ("adminprotocol", "http"),
+                    ("adminurl", "/"),
+                ]
+            )
     fields += [
         ("checksum", checksum),
         ("extractsize", str(extractsize_kb)),
@@ -293,6 +367,12 @@ class _DeterministicTar:
         info.linkname = target
         self._tar.addfile(info)
 
+    def add_hardlink(self, name: str, target: str, mode: int) -> None:
+        self._parents(name)
+        info = self._info(name, tarfile.LNKTYPE, mode)
+        info.linkname = target
+        self._tar.addfile(info)
+
 
 def _decompress(artifact: Path, compression: str, dest: Path) -> None:
     if compression == "xz":
@@ -312,7 +392,7 @@ def _apt_payload(pkg: Package, up: AptUpstream, arch: str, debs: list[Path]) -> 
         license_file = (
             (up.license_from_package, pkg.license_path) if up.license_from_package else None
         )
-        members = read_debs(debs, up.payload, license_file=license_file)
+        members = read_debs(debs, up.payload, up.exclude_payload, license_file=license_file)
         bundled = {
             PurePosixPath(path).name
             for path in members
@@ -341,6 +421,40 @@ def _upstream_payload(
     return [(up.install_as, binary, 0o755)]
 
 
+def _runtime_hardlinks(upstream_payload: list[PayloadItem]) -> dict[str, str]:
+    """Share identical system libraries across PostgreSQL runtimes.
+
+    Only upstream regular files at the same Debian path can share an inode.
+    Keep executables, PostgreSQL extensions, templates and symlinks independent.
+    """
+    targets: dict[tuple[str, int, bytes], str] = {}
+    links: dict[str, str] = {}
+    for name, content, mode in sorted(upstream_payload, key=lambda item: item[0]):
+        if isinstance(content, Symlink):
+            continue
+        relative = re.sub(r"^runtimes/[0-9]+\.[0-9]+/", "", name)
+        library = PurePosixPath(relative)
+        if (
+            library.parent.parent not in (PurePosixPath("usr/lib"), PurePosixPath("lib"))
+            or library.parent.name not in MULTIARCH.values()
+            or not re.fullmatch(r"[^/]+\.so(?:\.[^/]+)?", library.name)
+        ):
+            continue
+        if isinstance(content, Path):
+            with content.open("rb") as fh:
+                digest = hashlib.file_digest(fh, "sha256").digest()
+        else:
+            digest = hashlib.sha256(content).digest()
+        key = (relative, mode, digest)
+        if key in targets:
+            links[name] = targets[key]
+        elif len(name.encode("utf-8")) <= 100:
+            # USTAR linknames have no prefix field. Always point directly to
+            # an earlier regular file, never to another hard link.
+            targets[key] = name
+    return links
+
+
 def _build_package_tgz(
     pkg: Package,
     ch: Channel,
@@ -359,12 +473,12 @@ def _build_package_tgz(
     if ch.admin_port is not None and f"payload/{_DSM_UI_DIR}/config" not in rendered:
         payload.append((f"{_DSM_UI_DIR}/config", dsm_ui_config(pkg, ch), 0o644))
     if _port_config(rendered) is not None:
-        payload.append((_sc_path(ch), firewall_sc(ch), 0o644))
+        payload.append((_sc_path(ch), firewall_sc(pkg, ch), 0o644))
     for size, icon in icon_paths(pkg).items():
         payload.append((f"{_DSM_UI_DIR}/images/{ch.id}-{size}.png", icon, 0o644))
 
     names = [name for name, _, _ in payload]
-    duplicates = sorted({n for n in names if names.count(n) > 1})
+    duplicates = sorted(name for name, count in Counter(names).items() if count > 1)
     if duplicates:
         raise AssembleError(f"payload path collision: {', '.join(duplicates)}")
     links = {name for name, content, _ in payload if isinstance(content, Symlink)}
@@ -372,6 +486,7 @@ def _build_package_tgz(
     if shadowed:
         raise AssembleError(f"payload paths below a symlink: {', '.join(sorted(shadowed))}")
 
+    hardlinks = _runtime_hardlinks(upstream_payload) if pkg.name == "postgresql" else {}
     total = 0
     with (
         dest.open("wb") as raw,
@@ -380,7 +495,9 @@ def _build_package_tgz(
     ):
         writer = _DeterministicTar(tar, epoch)
         for name, content, mode in sorted(payload, key=lambda item: item[0]):
-            if isinstance(content, Path):
+            if name in hardlinks:
+                writer.add_hardlink(name, hardlinks[name], mode)
+            elif isinstance(content, Path):
                 writer.add_file(name, content, mode)
                 total += content.stat().st_size
             elif isinstance(content, Symlink):
@@ -412,6 +529,7 @@ def build_spk(
     work_dir: Path,
     out_dir: Path,
     epoch: int,
+    runtimes: dict[str, list[Path]] | None = None,
 ) -> BuildResult:
     if arch not in pkg.arches:
         raise AssembleError(f"{pkg.name}: arch '{arch}' not in {pkg.arches}")
@@ -427,6 +545,23 @@ def build_spk(
     work.mkdir(parents=True)
 
     upstream_payload = _upstream_payload(pkg, arch, artifacts, work)
+    if runtimes:
+        if not isinstance(pkg.upstream, AptUpstream):
+            raise AssembleError("runtime bundles require apt upstream")
+        upstream_payload.append(("runtime-version", (ch.version + "\n").encode(), 0o644))
+        for version, files in sorted(runtimes.items()):
+            if version == ch.version:
+                continue
+            for path, content, mode in _apt_payload(
+                pkg, pkg.upstream.runtime(version), arch, files
+            ):
+                name = f"runtimes/{version}/{path}"
+                if isinstance(content, bytes):
+                    staged = work / "runtime-staging" / name
+                    staged.parent.mkdir(parents=True, exist_ok=True)
+                    staged.write_bytes(content)
+                    content = staged
+                upstream_payload.append((name, content, mode))
     package_tgz = work / "package.tgz"
     extract_bytes = _build_package_tgz(pkg, ch, rendered, upstream_payload, package_tgz, epoch)
     info = info_file(pkg, ch, arch, md5_file(package_tgz), -(-extract_bytes // 1024), epoch)

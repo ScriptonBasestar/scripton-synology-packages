@@ -3,13 +3,60 @@
 # generated secrets plus the administrator account entered in the wizard.
 # Forgejo's web installer is never exposed: with INSTALL_LOCK=false anyone who
 # reached the port first could claim the instance.
-# An existing app.ini (reinstall onto a kept share) is never modified.
+# Existing installations retain their configured ports, accounts and data.
 
+admin_password="${wizard_admin_password:-}"
+manual_db_password="${wizard_db_password:-}"
+valkey_password=""
+if [ "${wizard_valkey_mode:-builtin}" = manual ]; then
+    valkey_password="${wizard_valkey_password:-}"
+fi
+unset wizard_admin_password wizard_db_password wizard_valkey_password
 # shellcheck source-path=SCRIPTDIR source=common
 . "$(dirname "$0")/common"
 
-share=$(share_path) || exit 1
+# Authenticate before creating the channel or claiming a database. Only the
+# shell captures the generated INI fragment; never export it or pass it in argv.
+unset valkey_ini
+valkey_ini=""
+cancel_valkey() {
+    if [ -n "$valkey_ini" ] && [ "${wizard_valkey_mode:-}" = auto ]; then
+        printf '%s\n' "$valkey_ini" | /usr/bin/python3 -I "$TARGET_DIR/lib/valkey_link.py" --cancel primary ||
+            fail "설치 중단 후 Valkey Manager에서 전용 서버 상태를 확인하세요."
+    fi
+}
+trap cancel_valkey EXIT
+trap 'exit 1' HUP INT TERM
+if [ "${SYNOPKG_PKG_STATUS:-}" = INSTALL ] && [ -z "${INSTANCE_WORK_PATH:-}" ] &&
+    [ "${wizard_install_mode:-auto}" != reuse ] && [ "${wizard_valkey_mode:-builtin}" != builtin ]; then
+    layout=$(share_path preflight "${wizard_share_name:-}" select "${wizard_install_mode:-auto}") || exit 1
+    if [ "$layout" = new ]; then
+        if ! valkey_ini=$(wizard_valkey_password="$valkey_password" \
+            /usr/bin/python3 -I "$TARGET_DIR/lib/valkey_link.py" --prepare primary) ||
+            [ -z "$valkey_ini" ]; then
+            fail "Valkey 연결 설정을 확인하세요. Check the Valkey connection settings."
+            exit 1
+        fi
+    fi
+fi
+unset valkey_password
+
+if [ "${SYNOPKG_PKG_STATUS:-}" = INSTALL ] && [ -z "${INSTANCE_WORK_PATH:-}" ] &&
+    [ "${wizard_install_mode:-auto}" != reuse ]; then
+    channel=$(share_path prepare "${wizard_share_name:-}" "${wizard_install_mode:-auto}") || exit 1
+elif [ "${SYNOPKG_PKG_STATUS:-}" = INSTALL ] && [ -z "${INSTANCE_WORK_PATH:-}" ]; then
+    channel=$(share_path reuse "${wizard_share_name:-}") || exit 1
+else
+    channel=$(share_path current) || exit 1
+fi
+share="${channel}/instances/primary"
 if [ -n "${INSTANCE_WORK_PATH:-}" ]; then
+    instance=${INSTANCE_WORK_PATH##*/}
+    case "${instance}" in '' | primary | *[!a-z0-9-]*) fail "invalid instance ID"; exit 1 ;; esac
+    if [ "${INSTANCE_WORK_PATH}" != "${channel}/instances/${instance}" ]; then
+        fail "instance outside channel"
+        exit 1
+    fi
     share="${INSTANCE_WORK_PATH}"
 fi
 app_ini=$(app_ini_path "${share}")
@@ -17,15 +64,28 @@ if [ ! -r "${share}" ] || [ ! -x "${share}" ]; then
     fail "cannot read and search the shared folder ${share}; check its permissions"
     exit 1
 fi
+if [ "${SYNOPKG_PKG_STATUS:-}" = UPGRADE ] && [ -n "${wizard_upgrade_backup:-}" ]; then
+    lifecycle_backup backup "${channel}" "${wizard_upgrade_backup}" || exit 1
+    /usr/bin/python3 -I "${TARGET_DIR}/lib/backup_preference.py" store \
+        "${channel}" "${wizard_upgrade_backup}" || {
+        fail "백업은 완료했지만 기본 백업 경로를 저장하지 못했습니다."
+        exit 1
+    }
+fi
 install_mode="${wizard_install_mode:-auto}"
 if [ "${SYNOPKG_PKG_STATUS:-}" = "UPGRADE" ]; then
     install_mode="reuse"
 fi
+reuse_configuration() {
+    # Fresh-install defaults must not reset the saved backup destination.
+    echo "keeping existing ${app_ini} and database"
+}
+
 case "${install_mode}" in
     auto)
         if [ -f "${app_ini}" ]; then
-            echo "keeping existing ${app_ini} and database; new account and database fields are ignored"
-            exit 0
+            reuse_configuration
+            exit $?
         fi
         install_mode="fresh"
         ;;
@@ -34,8 +94,8 @@ case "${install_mode}" in
             fail "reuse requires an existing Forgejo configuration at ${app_ini}; select the original shared folder"
             exit 1
         fi
-        echo "keeping existing ${app_ini} and database; new account and database fields are ignored"
-        exit 0
+        reuse_configuration
+        exit $?
         ;;
     fresh) ;;
     *) fail "invalid installation mode"; exit 1 ;;
@@ -47,13 +107,32 @@ case "${install_mode}" in
             [ -e "${entry}" ] || [ -L "${entry}" ] || continue
             case "${entry##*/}" in
                 '#recycle' | '@eaDir') continue ;;
+                .pg-*.secret | .pg-*.pending)
+                    if [ "${wizard_db_type:-}" = postgres-auto ] && [ -z "${INSTANCE_WORK_PATH:-}" ]; then
+                        continue
+                    fi ;;
                 '.disabled') [ -z "${INSTANCE_WORK_PATH:-}" ] || continue ;;
             esac
-            fail "new installation requires an empty dedicated shared folder; choose a different empty folder or reuse the original configuration"
+            fail "new installation requires an empty instance directory"
             exit 1
         done
         ;;
 esac
+
+# Validate a selected destination before creating any instance data.
+if [ -z "${INSTANCE_WORK_PATH:-}" ] && [ -n "${wizard_default_backup:-}" ]; then
+    if ! /usr/bin/python3 -I "${TARGET_DIR}/lib/backup_preference.py" validate \
+        "${channel}" "${wizard_default_backup}"; then
+        fail "백업 폴더를 확인하세요. @data/backups 또는 다른 공유 폴더의 쓰기 가능한 경로가 필요합니다."
+        exit 1
+    fi
+fi
+
+http_port="${INSTANCE_HTTP_PORT:-${wizard_http_port:-@PORT_HTTP@}}"
+ssh_port="${INSTANCE_SSH_PORT:-${wizard_ssh_port:-@PORT_SSH@}}"
+if [ -z "${INSTANCE_WORK_PATH:-}" ]; then
+    check_install_ports "${http_port}" "${ssh_port}" || exit 1
+fi
 
 # Database fields are ignored when a retained configuration exists.
 db_type="${wizard_db_type:-sqlite3}"
@@ -71,87 +150,8 @@ if [ -n "${INSTANCE_WORK_PATH:-}" ]; then
     mkdir -p "${HOME}" || { fail "cannot prepare instance home"; exit 1; }
 fi
 export HOME
-case "${db_type}" in
-    sqlite3) ;;
-    postgres)
-        db_server="${wizard_db_host:-127.0.0.1}"
-        db_port="${wizard_db_port:-5433}"
-        db_name="${wizard_db_name:-}"
-        db_user="${wizard_db_user:-}"
-        db_password="${wizard_db_password:-}"
-        unset wizard_db_password
-        case "${db_server}" in
-            '' | *[!A-Za-z0-9.-]*) fail "invalid PostgreSQL host"; exit 1 ;;
-        esac
-        case "${db_port}" in
-            '' | *[!0-9]*) fail "invalid PostgreSQL port"; exit 1 ;;
-        esac
-        if [ "${#db_port}" -gt 5 ] || [ "${db_port}" -lt 1 ] || [ "${db_port}" -gt 65535 ]; then
-            fail "PostgreSQL port must be between 1 and 65535"
-            exit 1
-        fi
-        for value in "${db_name}" "${db_user}"; do
-            case "${value}" in
-                '' | [!A-Za-z_]* | *[!A-Za-z0-9_-]*)
-                    fail "PostgreSQL database and user must start with a letter or underscore and contain only letters, digits, underscores or hyphens"
-                    exit 1 ;;
-            esac
-        done
-        if [ -z "${db_password}" ]; then
-            fail "PostgreSQL password is required"
-            exit 1
-        fi
-        pg="/var/packages/scripton-postgresql-18/target/bin/pg"
-        if [ ! -x "${pg}" ]; then
-            fail "install scripton-postgresql-18 before selecting PostgreSQL"
-            exit 1
-        fi
-        case "${db_server}" in
-            127.0.0.1 | localhost) db_ssl_mode="disable" ;;
-            *) db_ssl_mode="verify-full" ;;
-        esac
-        # Check the actual session before creating secrets or running migrations.
-        # Do not create probe tables or alter an existing database.
-        readiness=$(PGPASSWORD="${db_password}" PGSSLMODE="${db_ssl_mode}" PGCONNECT_TIMEOUT=10 \
-            "${pg}" psql -X -w -A -t -v ON_ERROR_STOP=1 \
-            --host="${db_server}" --port="${db_port}" --username="${db_user}" \
-            --dbname="${db_name}" <<'SQL'
-SELECT CASE
-    WHEN current_database() IN ('postgres', 'template0', 'template1') THEN 'system'
-    WHEN current_setting('is_superuser') = 'on' THEN 'superuser'
-    WHEN current_setting('server_encoding') <> 'UTF8' THEN 'encoding'
-    WHEN pg_is_in_recovery() OR current_setting('transaction_read_only') = 'on' THEN 'readonly'
-    WHEN current_schema() IS DISTINCT FROM 'public'
-         OR NOT has_schema_privilege('public', 'USAGE')
-         OR NOT has_schema_privilege('public', 'CREATE') THEN 'schema'
-    WHEN EXISTS (
-        SELECT FROM pg_catalog.pg_class c
-        JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
-        WHERE n.nspname NOT IN ('pg_catalog', 'information_schema')
-          AND n.nspname !~ '^pg_(toast|temp_)'
-    ) THEN 'occupied'
-    ELSE 'ready'
-END;
-SQL
-        ) || {
-            fail "cannot verify PostgreSQL readiness with the supplied settings"
-            exit 1
-        }
-        case "${readiness}" in
-            ready) ;;
-            system) fail "use a dedicated application database, not a maintenance or template database"; exit 1 ;;
-            superuser) fail "use a dedicated non-superuser PostgreSQL role for Forgejo"; exit 1 ;;
-            encoding) fail "Forgejo requires a UTF8 PostgreSQL database"; exit 1 ;;
-            readonly) fail "PostgreSQL is read-only; connect to a writable primary"; exit 1 ;;
-            schema) fail "set public as the current schema and grant the application role USAGE and CREATE on it"; exit 1 ;;
-            occupied) fail "PostgreSQL database is not empty; use a new dedicated database or recover the earlier installation"; exit 1 ;;
-            *) fail "unexpected PostgreSQL readiness result"; exit 1 ;;
-        esac
-        db_host="${db_server}:${db_port}"
-        ;;
-    *) fail "database type must be sqlite3 or postgres"; exit 1 ;;
-esac
 cleanup_password() {
+    cancel_valkey
     if [ -n "${db_password_file}" ]; then
         rm -f "${db_password_file}"
     fi
@@ -165,10 +165,10 @@ cleanup_password() {
 trap cleanup_password EXIT
 trap 'exit 1' HUP INT TERM
 
+/usr/bin/python3 -I "${TARGET_DIR}/lib/instance_settings.py" validate || exit 1
 # DSM exports install wizard fields to the scripts as environment variables.
 admin_user="${wizard_admin_username:-}"
 admin_email="${wizard_admin_email:-}"
-admin_password="${wizard_admin_password:-}"
 if [ -z "${admin_user}" ] || [ -z "${admin_email}" ] || [ -z "${admin_password}" ]; then
     fail "administrator username, email and password are required for a new installation"
     exit 1
@@ -229,10 +229,12 @@ if [ -z "${domain}" ]; then
     echo "could not detect the LAN address; using hostname '${domain}' (adjust DOMAIN in ${app_ini})"
 fi
 http_bind="${INSTANCE_BIND:-${wizard_bind:-0.0.0.0}}"
-http_port="${INSTANCE_HTTP_PORT:-@PORT_HTTP@}"
-ssh_port="${INSTANCE_SSH_PORT:-@PORT_SSH@}"
 root_url="${INSTANCE_ROOT_URL:-${wizard_root_url:-http://${domain}:${http_port}/}}"
-access_mode="${wizard_access_mode:-lan}"
+access_mode="lan"
+# Additional instances are created by the manager with their chosen mode.
+if [ -n "${INSTANCE_WORK_PATH:-}" ]; then
+    access_mode="${wizard_access_mode:-lan}"
+fi
 case "${access_mode}" in
     lan)
         if [ -n "${wizard_access_mode+x}" ]; then
@@ -292,6 +294,109 @@ secret_key=$(generate SECRET_KEY) || exit 1
 jwt_secret=$(generate JWT_SECRET) || exit 1
 lfs_jwt_secret=$(generate LFS_JWT_SECRET) || exit 1
 
+case "${db_type}" in
+    sqlite3) ;;
+    postgres-auto | postgres)
+        if [ "${db_type}" = postgres-auto ]; then
+            [ -z "${INSTANCE_WORK_PATH:-}" ] || { fail "auto provisioning is for primary only"; exit 1; }
+            if ! issued=$(/usr/bin/python3 -I "${TARGET_DIR}/lib/pg_request.py" "${wizard_pg_instance:-primary}" 2>&1); then
+                fail "PostgreSQL automatic setup: ${issued}"
+                exit 1
+            fi
+            read -r db_name db_port claim_id <<ISSUED
+${issued}
+ISSUED
+            db_type=postgres
+            db_server=127.0.0.1
+            db_user="${db_name}"
+            claim_file="${share}/.pg-${claim_id}.secret"
+            db_password=$(cat "${claim_file}") || { fail "cannot read PostgreSQL credential"; exit 1; }
+            db_password_uri="file:${claim_file}"
+        else
+            db_server="${wizard_db_host:-127.0.0.1}"
+            db_port="${wizard_db_port:-5433}"
+            db_name="${wizard_db_name:-}"
+            db_user="${wizard_db_user:-}"
+            db_password="${manual_db_password}"
+        fi
+        unset manual_db_password
+        case "${db_server}" in
+            '' | *[!A-Za-z0-9.-]*) fail "invalid PostgreSQL host"; exit 1 ;;
+        esac
+        case "${db_port}" in
+            '' | *[!0-9]*) fail "invalid PostgreSQL port"; exit 1 ;;
+        esac
+        if [ "${#db_port}" -gt 5 ] || [ "${db_port}" -lt 1 ] || [ "${db_port}" -gt 65535 ]; then
+            fail "PostgreSQL port must be between 1 and 65535"
+            exit 1
+        fi
+        for value in "${db_name}" "${db_user}"; do
+            case "${value}" in
+                '' | [!A-Za-z_]* | *[!A-Za-z0-9_-]*)
+                    fail "PostgreSQL database and user must start with a letter or underscore and contain only letters, digits, underscores or hyphens"
+                    exit 1 ;;
+            esac
+        done
+        if [ -z "${db_password}" ]; then
+            fail "PostgreSQL password is required"
+            exit 1
+        fi
+        pg="/var/packages/scripton-postgresql/target/bin/pg"
+        if [ ! -x "${pg}" ]; then
+            fail "install scripton-postgresql before selecting PostgreSQL"
+            exit 1
+        fi
+        case "${db_server}" in
+            127.0.0.1 | localhost) db_ssl_mode="disable" ;;
+            *) db_ssl_mode="verify-full" ;;
+        esac
+        client_version=$(PGHOST="${db_server}" PGPORT="${db_port}" PGDATABASE="${db_name}" \
+            PGUSER="${db_user}" PGPASSWORD="${db_password}" PGSSLMODE="${db_ssl_mode}" PGCONNECT_TIMEOUT=10 \
+            /usr/bin/python3 -I "${TARGET_DIR}/lib/lifecycle_backup.py" select-pg-client) || {
+            fail "cannot select a compatible PostgreSQL client for this database"
+            exit 1
+        }
+        # Check the actual session before creating secrets or running migrations.
+        # Do not create probe tables or alter an existing database.
+        readiness=$(SCRIPTON_PG_VERSION="${client_version}" PGPASSWORD="${db_password}" PGSSLMODE="${db_ssl_mode}" PGCONNECT_TIMEOUT=10 \
+            "${pg}" psql -X -w -A -t -v ON_ERROR_STOP=1 \
+            --host="${db_server}" --port="${db_port}" --username="${db_user}" \
+            --dbname="${db_name}" <<'SQL'
+SELECT CASE
+    WHEN current_database() IN ('postgres', 'template0', 'template1') THEN 'system'
+    WHEN current_setting('is_superuser') = 'on' THEN 'superuser'
+    WHEN current_setting('server_encoding') <> 'UTF8' THEN 'encoding'
+    WHEN pg_is_in_recovery() OR current_setting('transaction_read_only') = 'on' THEN 'readonly'
+    WHEN current_schema() IS DISTINCT FROM 'public'
+         OR NOT has_schema_privilege('public', 'USAGE')
+         OR NOT has_schema_privilege('public', 'CREATE') THEN 'schema'
+    WHEN EXISTS (
+        SELECT FROM pg_catalog.pg_class c
+        JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname NOT IN ('pg_catalog', 'information_schema')
+          AND n.nspname !~ '^pg_(toast|temp_)'
+    ) THEN 'occupied'
+    ELSE 'ready'
+END;
+SQL
+        ) || {
+            fail "cannot verify PostgreSQL readiness with the supplied settings"
+            exit 1
+        }
+        case "${readiness}" in
+            ready) ;;
+            system) fail "use a dedicated application database, not a maintenance or template database"; exit 1 ;;
+            superuser) fail "use a dedicated non-superuser PostgreSQL role for Forgejo"; exit 1 ;;
+            encoding) fail "Forgejo requires a UTF8 PostgreSQL database"; exit 1 ;;
+            readonly) fail "PostgreSQL is read-only; connect to a writable primary"; exit 1 ;;
+            schema) fail "set public as the current schema and grant the application role USAGE and CREATE on it"; exit 1 ;;
+            occupied) fail "PostgreSQL database is not empty; use a new dedicated database or recover the earlier installation"; exit 1 ;;
+            *) fail "unexpected PostgreSQL readiness result"; exit 1 ;;
+        esac
+        db_host="${db_server}:${db_port}"
+        ;;
+    *) fail "database type must be sqlite3, postgres-auto or postgres"; exit 1 ;;
+esac
 for dir in custom/conf data log repositories; do
     mkdir -p "${share}/${dir}" || { fail "cannot create ${share}/${dir}; choose a different empty folder on retry"; exit 1; }
 done
@@ -300,7 +405,9 @@ chmod 700 "${share}/custom/conf" "${share}/data" || {
     fail "cannot restrict ${share}; choose a different empty folder on retry"
     exit 1
 }
-if [ "${db_type}" = postgres ]; then
+if [ -n "${db_password_uri}" ]; then
+    unset db_password
+elif [ "${db_type}" = postgres ]; then
     umask 077
     db_password_file=$(mktemp "${share}/custom/conf/db-password.XXXXXXXX") || {
         fail "cannot create PostgreSQL password file; choose a different empty folder on retry"
@@ -334,23 +441,26 @@ staged="${app_ini}.new"
 cleanup_staged() { rm -f "${staged}"; }
 
 umask 077
-if ! sed -e "s|%%WORK_PATH%%|$(escape "${share}")|g" \
-    -e "s|%%RUN_USER%%|$(escape "${run_user}")|g" \
-    -e "s|%%DOMAIN%%|$(escape "${domain}")|g" \
-    -e "s|%%HTTP_BIND%%|$(escape "${http_bind}")|g" \
-    -e "s|%%HTTP_PORT%%|$(escape "${http_port}")|g" \
-    -e "s|%%SSH_PORT%%|$(escape "${ssh_port}")|g" \
-    -e "s|%%ROOT_URL%%|$(escape "${root_url}")|g" \
-    -e "s|%%SECRET_KEY%%|$(escape "${secret_key}")|g" \
-    -e "s|%%JWT_SECRET%%|$(escape "${jwt_secret}")|g" \
-    -e "s|%%LFS_JWT_SECRET%%|$(escape "${lfs_jwt_secret}")|g" \
-    -e "s|%%DB_TYPE%%|$(escape "${db_type}")|g" \
-    -e "s|%%DB_HOST%%|$(escape "${db_host}")|g" \
-    -e "s|%%DB_NAME%%|$(escape "${db_name}")|g" \
-    -e "s|%%DB_USER%%|$(escape "${db_user}")|g" \
-    -e "s|%%DB_PASSWORD_URI%%|$(escape "${db_password_uri}")|g" \
-    -e "s|%%DB_SSL_MODE%%|$(escape "${db_ssl_mode}")|g" \
-    "${APP_INI_TEMPLATE}" >"${staged}"; then
+# Keep generated keys out of the process argument list.
+if ! sed -f - "${APP_INI_TEMPLATE}" >"${staged}" <<EOF
+s|%%WORK_PATH%%|$(escape "${share}")|g
+s|%%RUN_USER%%|$(escape "${run_user}")|g
+s|%%DOMAIN%%|$(escape "${domain}")|g
+s|%%HTTP_BIND%%|$(escape "${http_bind}")|g
+s|%%HTTP_PORT%%|$(escape "${http_port}")|g
+s|%%SSH_PORT%%|$(escape "${ssh_port}")|g
+s|%%ROOT_URL%%|$(escape "${root_url}")|g
+s|%%SECRET_KEY%%|$(escape "${secret_key}")|g
+s|%%JWT_SECRET%%|$(escape "${jwt_secret}")|g
+s|%%LFS_JWT_SECRET%%|$(escape "${lfs_jwt_secret}")|g
+s|%%DB_TYPE%%|$(escape "${db_type}")|g
+s|%%DB_HOST%%|$(escape "${db_host}")|g
+s|%%DB_NAME%%|$(escape "${db_name}")|g
+s|%%DB_USER%%|$(escape "${db_user}")|g
+s|%%DB_PASSWORD_URI%%|$(escape "${db_password_uri}")|g
+s|%%DB_SSL_MODE%%|$(escape "${db_ssl_mode}")|g
+EOF
+then
     cleanup_staged
     fail "cannot render ${staged}"
     exit 1
@@ -361,6 +471,18 @@ if grep -q '%%[A-Z_]*%%' "${staged}"; then
     exit 1
 fi
 
+if ! /usr/bin/python3 -I "${TARGET_DIR}/lib/instance_settings.py" initialize "${staged}"; then
+    cleanup_staged
+    fail "cannot initialize Forgejo service settings"
+    exit 1
+fi
+if [ -n "$valkey_ini" ]; then
+    if ! printf '\n%s\n' "$valkey_ini" >>"$staged"; then
+        cleanup_staged
+        fail "cannot append cache and session settings"
+        exit 1
+    fi
+fi
 if ! "${FORGEJO_BIN}" migrate --config "${staged}" --work-path "${share}"; then
     cleanup_staged
     fail "database migration failed; the database may contain partial changes and must be recovered before retrying"
@@ -370,7 +492,7 @@ fi
 # it is visible to local process listings only for the duration of this call.
 if ! "${FORGEJO_BIN}" admin user create --config "${staged}" --work-path "${share}" \
     --admin --username "${admin_user}" --email "${admin_email}" \
-    --password "${admin_password}" --must-change-password=false; then
+    --password "${admin_password}" --must-change-password=true >/dev/null 2>&1; then
     cleanup_staged
     fail "cannot create administrator '${admin_user}'; the database may contain partial changes and must be recovered before retrying"
     exit 1
@@ -398,7 +520,15 @@ if ! mv "${staged}" "${app_ini}"; then
     fail "cannot install ${app_ini}; the database may contain partial changes and must be recovered before retrying"
     exit 1
 fi
+valkey_ini=""
 db_password_file=""
 domain_published=""
 trap 'exit 1' HUP INT TERM
+if [ -z "${INSTANCE_WORK_PATH:-}" ] && [ -n "${wizard_default_backup:-}" ]; then
+    if ! /usr/bin/python3 -I "${TARGET_DIR}/lib/backup_preference.py" store \
+        "${channel}" "${wizard_default_backup}"; then
+        fail "Forgejo는 생성했지만 기본 백업 경로를 저장하지 못했습니다. 설치 복구 후 백업 경로를 다시 지정하세요."
+        exit 1
+    fi
+fi
 echo "created ${app_ini} and administrator '${admin_user}'"

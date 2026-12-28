@@ -1,0 +1,241 @@
+[
+  {
+    "step_title": "@DISPLAYNAME@ data folder",
+    "items": [
+      {
+        "type": "combobox",
+        "desc": "Only this channel’s instances/primary is checked. Data at the shared folder root is not reused.",
+        "subitems": [
+          {
+            "key": "wizard_install_mode",
+            "desc": "Installation mode",
+            "defaultValue": "auto",
+            "editable": false,
+            "store": [
+              [
+                "auto",
+                "Reuse existing primary or create new"
+              ],
+              [
+                "fresh",
+                "Create in an empty primary path"
+              ],
+              [
+                "reuse",
+                "Reuse existing primary"
+              ]
+            ],
+            "validator": {
+              "allowBlank": false
+            }
+          }
+        ]
+      },
+      {
+        "type": "textfield",
+        "desc": "Enter a new share name for DSM to create, or use an empty share dedicated to this channel for a new installation.",
+        "subitems": [
+          {
+            "key": "wizard_share_name",
+            "desc": "Shared folder name",
+            "defaultValue": "@PKG_ID@",
+            "validator": {
+              "allowBlank": false,
+              "regex": {
+                "expr": "/^[\\w가-힣-]+(?:[ \\w가-힣-]*[\\w가-힣-])?$/",
+                "errorText": "Check the shared folder name."
+              }
+            }
+          }
+        ]
+      },
+      {
+        "type": "combobox",
+        "desc": "The default is @CHANNEL_DIR@/backups in the data share. Enter @data/backups/daily for a subfolder or an existing path such as /volume1/backups/forgejo for another share.",
+        "subitems": [
+          {
+            "key": "wizard_default_backup",
+            "desc": "Default backup folder",
+            "editable": true,
+            "store": [],
+            "validator": {
+              "allowBlank": false
+            },
+            "defaultValue": "@data/backups"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "step_title": "Network ports",
+    "items": [
+      {
+        "type": "textfield",
+        "desc": "Ports for a new installation. Choose distinct unused HTTP and SSH ports. Reused installations retain their ports. When DSM Firewall is enabled, allow the selected ports in its rules.",
+        "subitems": [
+          {
+            "key": "wizard_http_port",
+            "desc": "HTTP",
+            "defaultValue": "@PORT_HTTP@",
+            "validator": {
+              "allowBlank": false,
+              "regex": {
+                "expr": "/^[0-9]{1,5}$/",
+                "errorText": "Enter a port from 1024 to 65535."
+              }
+            }
+          },
+          {
+            "key": "wizard_ssh_port",
+            "desc": "SSH",
+            "defaultValue": "@PORT_SSH@",
+            "validator": {
+              "allowBlank": false,
+              "regex": {
+                "expr": "/^[0-9]{1,5}$/",
+                "errorText": "Enter a port from 1024 to 65535."
+              }
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "step_title": "@DISPLAYNAME@ database",
+    "items": [
+      {
+        "type": "combobox",
+        "desc": "Recommended: postgres-auto provisions forgejo_@CHANNEL_DIR@ and its password on a running PostgreSQL 16+ instance of Scripton PostgreSQL 0.1.0-6 or later. Choose postgres for manual setup or sqlite3 for embedded storage. Reuse keeps existing settings.",
+        "subitems": [
+          {
+            "key": "wizard_db_type",
+            "desc": "Database type",
+            "defaultValue": "sqlite3",
+            "editable": false,
+            "store": [
+              "postgres-auto",
+              "sqlite3",
+              "postgres"
+            ],
+            "validator": {
+              "allowBlank": false
+            }
+          }
+        ]
+      },
+      {
+        "type": "textfield",
+        "subitems": [
+          {
+            "key": "wizard_pg_instance",
+            "desc": "Automatic · PostgreSQL instance name",
+            "defaultValue": "primary",
+            "validator": {
+              "allowBlank": true
+            }
+          },
+          {
+            "key": "wizard_db_host",
+            "desc": "Manual · PostgreSQL host",
+            "defaultValue": "127.0.0.1",
+            "validator": {
+              "allowBlank": true
+            }
+          },
+          {
+            "key": "wizard_db_port",
+            "desc": "Manual · PostgreSQL port",
+            "defaultValue": "5433",
+            "validator": {
+              "allowBlank": true
+            }
+          },
+          {
+            "key": "wizard_db_name",
+            "desc": "Manual · PostgreSQL database",
+            "validator": {
+              "allowBlank": true
+            }
+          },
+          {
+            "key": "wizard_db_user",
+            "desc": "Manual · PostgreSQL user",
+            "validator": {
+              "allowBlank": true
+            }
+          }
+        ]
+      },
+      {
+        "type": "password",
+        "subitems": [
+          {
+            "key": "wizard_db_password",
+            "desc": "Manual · Application database password",
+            "validator": {
+              "allowBlank": true
+            }
+          }
+        ]
+      },
+      {
+        "desc": "PostgreSQL fields are ignored for SQLite. Database and user names must start with a letter or underscore and use only letters, digits, underscores and hyphens. Remote hosts require a trusted TLS certificate matching the hostname."
+      }
+    ]
+  },
+  {
+    "step_title": "@DISPLAYNAME@ administrator",
+    "items": [
+      {
+        "type": "textfield",
+        "desc": "New installations require an email and temporary password. You can change the default username siteadmin. Forgejo reserves admin. Reusing an installation ignores these fields.",
+        "subitems": [
+          {
+            "key": "wizard_admin_username",
+            "defaultValue": "siteadmin",
+            "desc": "Username",
+            "validator": {
+              "allowBlank": false,
+              "regex": {
+                "expr": "/^(?!(?:api|metrics|v2|assets|attachments|avatars?|repo-avatars|captcha|login|org|repo|user|admin|explore|issues|pulls|milestones|notifications|report_abuse|favicon\\.ico|manifest\\.json|robots\\.txt|sitemap\\.xml|ssh_info|swagger\\.v1\\.json|ghost|gitea-actions|forgejo-actions|actor)$)(?!.*\\.(?:keys|gpg|rss|atom|png)$)(?!.*[._-]{2})[A-Za-z0-9](?:[A-Za-z0-9._-]{0,38}[A-Za-z0-9])?$/i",
+                "errorText": "Up to 40 letters, digits, '.', '_' or '-'; start and end with a letter or digit, no repeated '.', '_' or '-'. Names reserved by Forgejo such as admin, user or api are not allowed."
+              }
+            }
+          },
+          {
+            "key": "wizard_admin_email",
+            "desc": "Email (required)",
+            "validator": {
+              "allowBlank": false,
+              "regex": {
+                "expr": "/^[^\\s@]+@[^\\s@]+$/",
+                "errorText": "Enter an administrator email such as admin@example.com."
+              }
+            }
+          }
+        ]
+      },
+      {
+        "desc": "Reserved names, case-insensitive: api, metrics, v2, assets, attachments, avatar, avatars, repo-avatars, captcha, login, org, repo, user, admin, explore, issues, pulls, milestones, notifications, report_abuse, favicon.ico, manifest.json, robots.txt, sitemap.xml, ssh_info, swagger.v1.json, ghost, gitea-actions, forgejo-actions, actor. The name admin is reserved for Forgejo's /admin site administration route. Names ending in .keys, .gpg, .rss, .atom or .png are also reserved."
+      },
+      {
+        "type": "password",
+        "subitems": [
+          {
+            "key": "wizard_admin_password",
+            "desc": "Temporary password (change on first login)",
+            "validator": {
+              "allowBlank": false,
+              "minLength": 10
+            }
+          }
+        ]
+      },
+      {
+        "desc": "After installation connect to the NAS LAN address and chosen HTTP port. Configure public domains in @DISPLAYNAME@ Manager from the DSM menu."
+      }
+    ]
+  }
+]

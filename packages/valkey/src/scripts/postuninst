@@ -1,0 +1,3 @@
+#!/bin/sh
+# DSM keeps the dedicated share, including all backup and recovery generations.
+exit 0

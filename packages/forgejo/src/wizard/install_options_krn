@@ -1,0 +1,241 @@
+[
+  {
+    "step_title": "@DISPLAYNAME@ 데이터 폴더",
+    "items": [
+      {
+        "type": "combobox",
+        "desc": "채널의 instances/primary만 확인합니다. 기존 공유 폴더 루트 데이터는 사용하지 않습니다.",
+        "subitems": [
+          {
+            "key": "wizard_install_mode",
+            "desc": "설치 방식",
+            "defaultValue": "auto",
+            "editable": false,
+            "store": [
+              [
+                "auto",
+                "기존 기본 인스턴스 재사용 또는 새로 생성"
+              ],
+              [
+                "fresh",
+                "빈 기본 경로에 새로 설치"
+              ],
+              [
+                "reuse",
+                "기존 기본 인스턴스 재사용"
+              ]
+            ],
+            "validator": {
+              "allowBlank": false
+            }
+          }
+        ]
+      },
+      {
+        "type": "textfield",
+        "desc": "새 공유 폴더 이름을 입력하면 DSM이 만듭니다. 기존 폴더에 새로 설치할 때는 이 채널만 사용할 빈 공유 폴더 이름을 입력하세요.",
+        "subitems": [
+          {
+            "key": "wizard_share_name",
+            "desc": "공유 폴더 이름",
+            "defaultValue": "@PKG_ID@",
+            "validator": {
+              "allowBlank": false,
+              "regex": {
+                "expr": "/^[\\w가-힣-]+(?:[ \\w가-힣-]*[\\w가-힣-])?$/",
+                "errorText": "공유 폴더 이름을 확인하세요."
+              }
+            }
+          }
+        ]
+      },
+      {
+        "type": "combobox",
+        "desc": "기본 백업 위치는 채널의 @CHANNEL_DIR@/backups입니다. 하위 폴더는 @data/backups/daily, 다른 공유 폴더는 /volume1/backups/forgejo처럼 입력하세요.",
+        "subitems": [
+          {
+            "key": "wizard_default_backup",
+            "desc": "기본 백업 폴더",
+            "editable": true,
+            "store": [],
+            "validator": {
+              "allowBlank": false
+            },
+            "defaultValue": "@data/backups"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "step_title": "접속 포트",
+    "items": [
+      {
+        "type": "textfield",
+        "desc": "새 설치에 사용할 HTTP와 SSH 포트입니다. 서로 다른 미사용 포트를 입력하세요. 기존 설치를 재사용하면 기존 포트가 유지됩니다. DSM 방화벽이 켜져 있으면 선택한 포트에 대한 방화벽 허용 규칙이 필요합니다.",
+        "subitems": [
+          {
+            "key": "wizard_http_port",
+            "desc": "HTTP",
+            "defaultValue": "@PORT_HTTP@",
+            "validator": {
+              "allowBlank": false,
+              "regex": {
+                "expr": "/^[0-9]{1,5}$/",
+                "errorText": "1024부터 65535까지 입력하세요."
+              }
+            }
+          },
+          {
+            "key": "wizard_ssh_port",
+            "desc": "SSH",
+            "defaultValue": "@PORT_SSH@",
+            "validator": {
+              "allowBlank": false,
+              "regex": {
+                "expr": "/^[0-9]{1,5}$/",
+                "errorText": "1024부터 65535까지 입력하세요."
+              }
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "step_title": "@DISPLAYNAME@ 데이터베이스",
+    "items": [
+      {
+        "type": "combobox",
+        "desc": "postgres-auto 권장 · Scripton PostgreSQL 0.1.0-6 이상에서 실행 중인 PostgreSQL 16 이상을 선택합니다. forgejo_@CHANNEL_DIR@ 전용 DB와 계정, 비밀번호가 자동 생성됩니다. postgres는 직접 연결, sqlite3는 내장 DB입니다. 재사용 시 기존 설정을 유지합니다.",
+        "subitems": [
+          {
+            "key": "wizard_db_type",
+            "desc": "데이터베이스 종류",
+            "defaultValue": "sqlite3",
+            "editable": false,
+            "store": [
+              "postgres-auto",
+              "sqlite3",
+              "postgres"
+            ],
+            "validator": {
+              "allowBlank": false
+            }
+          }
+        ]
+      },
+      {
+        "type": "textfield",
+        "subitems": [
+          {
+            "key": "wizard_pg_instance",
+            "desc": "자동 발급 · PostgreSQL 인스턴스 이름",
+            "defaultValue": "primary",
+            "validator": {
+              "allowBlank": true
+            }
+          },
+          {
+            "key": "wizard_db_host",
+            "desc": "직접 연결 · PostgreSQL 호스트",
+            "defaultValue": "127.0.0.1",
+            "validator": {
+              "allowBlank": true
+            }
+          },
+          {
+            "key": "wizard_db_port",
+            "desc": "직접 연결 · PostgreSQL 포트",
+            "defaultValue": "5433",
+            "validator": {
+              "allowBlank": true
+            }
+          },
+          {
+            "key": "wizard_db_name",
+            "desc": "직접 연결 · PostgreSQL 데이터베이스",
+            "validator": {
+              "allowBlank": true
+            }
+          },
+          {
+            "key": "wizard_db_user",
+            "desc": "직접 연결 · PostgreSQL 사용자",
+            "validator": {
+              "allowBlank": true
+            }
+          }
+        ]
+      },
+      {
+        "type": "password",
+        "subitems": [
+          {
+            "key": "wizard_db_password",
+            "desc": "직접 연결 · 앱 DB 비밀번호",
+            "validator": {
+              "allowBlank": true
+            }
+          }
+        ]
+      },
+      {
+        "desc": "SQLite를 선택하면 PostgreSQL 입력값은 사용하지 않습니다. 데이터베이스와 사용자 이름은 영문 또는 밑줄로 시작하고 영문, 숫자, 밑줄, 하이픈만 사용할 수 있습니다. 원격 호스트에는 호스트 이름과 일치하는 신뢰된 TLS 인증서가 필요합니다."
+      }
+    ]
+  },
+  {
+    "step_title": "@DISPLAYNAME@ 관리자",
+    "items": [
+      {
+        "type": "textfield",
+        "desc": "새 설치에는 이메일과 임시 비밀번호가 필요합니다. 기본 이름 siteadmin을 변경할 수 있습니다. admin은 예약어입니다. 기존 설치를 재사용하면 관리자 입력값은 무시됩니다.",
+        "subitems": [
+          {
+            "key": "wizard_admin_username",
+            "defaultValue": "siteadmin",
+            "desc": "사용자 이름",
+            "validator": {
+              "allowBlank": false,
+              "regex": {
+                "expr": "/^(?!(?:api|metrics|v2|assets|attachments|avatars?|repo-avatars|captcha|login|org|repo|user|admin|explore|issues|pulls|milestones|notifications|report_abuse|favicon\\.ico|manifest\\.json|robots\\.txt|sitemap\\.xml|ssh_info|swagger\\.v1\\.json|ghost|gitea-actions|forgejo-actions|actor)$)(?!.*\\.(?:keys|gpg|rss|atom|png)$)(?!.*[._-]{2})[A-Za-z0-9](?:[A-Za-z0-9._-]{0,38}[A-Za-z0-9])?$/i",
+                "errorText": "영문, 숫자, '.', '_', '-'로 40자 이내. 영문이나 숫자로 시작하고 끝나야 하며 '.', '_', '-'를 연달아 쓸 수 없습니다. admin, user, api처럼 Forgejo가 예약한 이름은 쓸 수 없습니다."
+              }
+            }
+          },
+          {
+            "key": "wizard_admin_email",
+            "desc": "이메일 (필수)",
+            "validator": {
+              "allowBlank": false,
+              "regex": {
+                "expr": "/^[^\\s@]+@[^\\s@]+$/",
+                "errorText": "관리자 이메일을 입력하세요. 예: admin@example.com"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "desc": "예약 이름(대소문자 구분 없음): api, metrics, v2, assets, attachments, avatar, avatars, repo-avatars, captcha, login, org, repo, user, admin, explore, issues, pulls, milestones, notifications, report_abuse, favicon.ico, manifest.json, robots.txt, sitemap.xml, ssh_info, swagger.v1.json, ghost, gitea-actions, forgejo-actions, actor. admin은 Forgejo의 /admin 사이트 관리 경로에 예약되어 있습니다. .keys, .gpg, .rss, .atom, .png로 끝나는 이름도 예약됩니다."
+      },
+      {
+        "type": "password",
+        "subitems": [
+          {
+            "key": "wizard_admin_password",
+            "desc": "임시 비밀번호 (첫 로그인 시 변경)",
+            "validator": {
+              "allowBlank": false,
+              "minLength": 10
+            }
+          }
+        ]
+      },
+      {
+        "desc": "설치 후 내부 네트워크의 NAS 주소와 선택한 HTTP 포트로 접속하세요. 외부 도메인은 DSM 메뉴의 @DISPLAYNAME@ Manager에서 연결합니다."
+      }
+    ]
+  }
+]

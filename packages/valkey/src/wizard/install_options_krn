@@ -1,0 +1,199 @@
+[
+  {
+    "step_title": "@DISPLAYNAME@ 데이터 폴더",
+    "items": [
+      {
+        "type": "combobox",
+        "desc": "기본 인스턴스(primary)는 NAS 내부에서만 접속할 수 있습니다. 자동 설치는 기존 인스턴스를 재사용하고, 비어 있는 폴더에서는 새 인스턴스를 만듭니다.",
+        "subitems": [
+          {
+            "key": "wizard_install_mode",
+            "desc": "설치 방식",
+            "defaultValue": "auto",
+            "editable": false,
+            "store": [
+              [
+                "auto",
+                "자동 설치 (권장)"
+              ],
+              [
+                "reuse",
+                "기존 서버 데이터 사용"
+              ],
+              [
+                "fresh",
+                "새 서버 설치"
+              ]
+            ],
+            "validator": {
+              "allowBlank": false
+            }
+          }
+        ]
+      },
+      {
+        "type": "textfield",
+        "desc": "데이터와 백업을 보관할 전용 공유 폴더를 선택하세요. 기존 설치를 재사용하려면 원래 공유 폴더를 선택하세요.",
+        "subitems": [
+          {
+            "key": "wizard_share_name",
+            "desc": "공유 폴더",
+            "defaultValue": "@PKG_ID@",
+            "validator": {
+              "allowBlank": false,
+              "regex": {
+                "expr": "/^[\\w _-]+$/",
+                "errorText": "최상위 공유 폴더 이름(영문, 숫자, 공백, _, -)을 입력하세요."
+              }
+            }
+          }
+        ]
+      },
+      {
+        "desc": "폴더의 접근 권한은 관리자에게만 부여하세요."
+      },
+      {
+        "desc": "패키지를 제거해도 공유 폴더와 백업은 유지됩니다. 다른 볼륨을 사용하려면 먼저 해당 볼륨에 공유 폴더를 만드세요."
+      }
+    ]
+  },
+  {
+    "step_title": "기본 인스턴스 설정",
+    "items": [
+      {
+        "desc": "새 인스턴스에만 적용됩니다. 기존 데이터를 사용할 때는 비밀번호를 비워 두세요."
+      },
+      {
+        "type": "textfield",
+        "subitems": [
+          {
+            "key": "wizard_valkey_port",
+            "desc": "로컬 포트",
+            "defaultValue": "@PORT_VALKEY@",
+            "validator": {
+              "allowBlank": false,
+              "regex": {
+                "expr": "/^[0-9]{1,5}$/",
+                "errorText": "1024~65535 사이의 포트를 입력하세요."
+              }
+            }
+          }
+        ]
+      },
+      {
+        "type": "textfield",
+        "subitems": [
+          {
+            "key": "wizard_valkey_maxmemory_mb",
+            "desc": "메모리 상한 (MiB)",
+            "defaultValue": "128",
+            "validator": {
+              "allowBlank": false,
+              "regex": {
+                "expr": "/^[0-9]{1,5}$/",
+                "errorText": "16~65536 MiB를 입력하세요."
+              }
+            }
+          }
+        ]
+      },
+      {
+        "type": "combobox",
+        "subitems": [
+          {
+            "key": "wizard_valkey_persistence",
+            "desc": "영속성",
+            "defaultValue": "rdb",
+            "validator": {
+              "allowBlank": false
+            },
+            "editable": false,
+            "store": [
+              [
+                "rdb",
+                "RDB 스냅샷"
+              ],
+              [
+                "aof",
+                "AOF 변경 기록"
+              ],
+              [
+                "both",
+                "RDB + AOF"
+              ]
+            ]
+          }
+        ]
+      },
+      {
+        "type": "combobox",
+        "subitems": [
+          {
+            "key": "wizard_valkey_policy",
+            "desc": "메모리 부족 시",
+            "defaultValue": "noeviction",
+            "validator": {
+              "allowBlank": false
+            },
+            "editable": false,
+            "store": [
+              [
+                "noeviction",
+                "쓰기 거부"
+              ],
+              [
+                "allkeys-lru",
+                "가장 오래 사용하지 않은 키부터 삭제"
+              ],
+              [
+                "allkeys-lfu",
+                "사용 빈도가 낮은 키부터 삭제"
+              ]
+            ]
+          }
+        ]
+      },
+      {
+        "type": "textfield",
+        "subitems": [
+          {
+            "key": "wizard_valkey_username",
+            "desc": "앱 사용자",
+            "defaultValue": "app",
+            "validator": {
+              "allowBlank": false,
+              "regex": {
+                "expr": "/^[a-z][a-z0-9_-]{0,31}$/",
+                "errorText": "영문 소문자로 시작하는 32자 이내 이름을 입력하세요."
+              }
+            }
+          }
+        ]
+      },
+      {
+        "type": "password",
+        "desc": "새 설치에는 인쇄 가능한 ASCII 문자 12~128자로 된 비밀번호를 입력하세요.",
+        "subitems": [
+          {
+            "key": "wizard_valkey_password",
+            "desc": "비밀번호",
+            "validator": {
+              "allowBlank": true,
+              "minLength": 12,
+              "maxLength": 128
+            }
+          },
+          {
+            "key": "wizard_valkey_password_confirm",
+            "desc": "비밀번호 확인",
+            "validator": {
+              "allowBlank": true,
+              "minLength": 12,
+              "maxLength": 128
+            }
+          }
+        ]
+      }
+    ]
+  }
+]

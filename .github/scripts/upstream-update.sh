@@ -43,7 +43,7 @@ while IFS= read -r row; do
 이 라인의 이후 릴리스로는 이슈를 다시 열지 않습니다.
 
 메이저 버전은 자동으로 반영하지 않습니다. 업스트림 릴리스 노트에서 호환성·마이그레이션을 확인한 뒤
-\`packages/$pkg/package.toml\`의 \`version\`을 올리고 \`revision = 1\`로 되돌린 다음 \`make lock PKG=$pkg\`을 실행하세요.
+\`packages/$pkg/package.toml\`의 업스트림 버전을 변경하세요. 독립 패키지 버전을 쓰면 개정 번호를 올리고, 그 외에는 개정 번호를 1로 되돌리세요. 이후 \`make lock PKG=$pkg\`을 실행하세요.
 
 감지한 실행: $run_url
 EOF
@@ -61,9 +61,9 @@ fi
 
 # A report row changes the manifest through a new release (.patch) or through
 # changed bundled packages of the same release (.drift, apt upstreams only).
-applied='select(.patch != null or (.drift | length) > 0)'
+applied='select(.patch != null or (.drift | length) > 0 or (.runtime_patches | length) > 0)'
 summary=$(jq -r "[.[] | $applied"' | "\(.package)/\(.channel) " + (if .patch then "\(.current) -> \(.patch)" else "rebuild" end)] | join(", ")' "$report")
-changes=$(jq -r "[.[] | $applied"'] | .[] | "- `\(.package)` / `\(.channel)` (`\(.id)`): " + (if .patch then "\(.current) → **\(.patch)**" else "번들 패키지 갱신\n" + ([.drift[] | "  - \(.arch) `\(.package)` \(.locked) → \(.offered)"] | join("\n")) end)' "$report")
+changes=$(jq -r "[.[] | $applied"'] | .[] | "- `\(.package)` / `\(.channel)` (`\(.id)`): " + (if .patch then "\(.current) → **\(.patch)**" else "번들 패키지 갱신\n" + ([.drift[] | "  - \(.arch) `\(.package)` \(.locked) → \(.offered)"] | join("\n")) end) + (if (.runtime_patches | length) > 0 then "\n  - 새 런타임 " + (.runtime_patches | join(", ")) else "" end)' "$report")
 
 # lock keeps existing pins, so packages with drift have to be resolved again.
 drifted=$(jq -r '[.[] | select((.drift | length) > 0) | .package] | unique | .[]' "$report")

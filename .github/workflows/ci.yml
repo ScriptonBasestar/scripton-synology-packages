@@ -23,17 +23,26 @@ jobs:
       - run: make sync
       - run: make lint
       - run: make validate
+      - run: make public-check
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: build/cache
           key: upstream-${{ hashFiles('packages/*/upstream.lock.json') }}
           restore-keys: upstream-
-      - name: Build every package
+      - name: Build packages except the PostgreSQL runtime check target
         run: |
           set -euo pipefail
           # Assignment first: a failing listing must fail the step, not build nothing.
           pkgs=$(uv run --frozen spkbuild list --json | jq -r '[.[].package] | unique | .[]')
           test -n "$pkgs"
           while IFS= read -r pkg; do
-            uv run --frozen spkbuild build "$pkg"
+            if [[ $pkg == postgresql ]]; then
+              # pg-integration builds the x86_64 artifact in an empty directory.
+              uv run --frozen spkbuild build "$pkg" --arch aarch64
+            else
+              uv run --frozen spkbuild build "$pkg"
+            fi
           done <<<"$pkgs"
+      - name: Exercise packaged PostgreSQL runtimes on Linux
+        timeout-minutes: 30
+        run: make pg-integration

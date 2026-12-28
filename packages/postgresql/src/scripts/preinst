@@ -1,11 +1,34 @@
 #!/bin/sh
-# Reject a bad wizard password before DSM installs anything. Upgrades have no
-# install wizard, so only a new installation is checked.
-
+# New installations and reused data shares are distinguished in postinst.
 # shellcheck source-path=SCRIPTDIR source=common
 . "$(dirname "$0")/common"
-
-if [ "${SYNOPKG_PKG_STATUS:-}" = "INSTALL" ]; then
-    require_password || exit 1
+if [ ! -x /usr/bin/python3 ]; then
+    fail "DSM built-in /usr/bin/python3 is required"
+    exit 1
 fi
-exit 0
+
+# DSM needs this value to provision and link the data-share before postinst.
+# Without wizard values, fail before the package is partially installed.
+if [ "${SYNOPKG_PKG_STATUS:-}" = INSTALL ]; then
+    if ! /usr/bin/python3 -I -c 'import re,sys; name=sys.argv[1]; sys.exit(0 if name.strip() and re.fullmatch(r"[\w -]+", name) else 1)' "${wizard_share_name:-}"; then
+        fail "Choose a valid data shared folder in the Package Center installation wizard."
+        exit 1
+    fi
+fi
+
+case "${wizard_share_choice:-}" in
+    create|select)
+        share_name="${wizard_share_name:-}"
+        case "${share_name}" in ''|.|..|*/*) fail "invalid shared folder name"; exit 1 ;; esac
+        found=no
+        for volume in /volume[0-9]* /volumeUSB[0-9]*; do
+            if [ -e "${volume}/${share_name}" ] || [ -L "${volume}/${share_name}" ]; then
+                found=yes
+                break
+            fi
+        done
+        case "${wizard_share_choice}:${found}" in
+            create:yes) fail "Name already exists. Choose an existing shared folder or another name."; exit 1 ;;
+            select:no) fail "Cannot find selected shared folder. Refresh the list."; exit 1 ;;
+        esac ;;
+esac

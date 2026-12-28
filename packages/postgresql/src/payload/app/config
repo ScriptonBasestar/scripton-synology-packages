@@ -1,0 +1,12 @@
+{
+  ".url": {
+    "com.scripton.packages.@PKG_ID@": {
+      "title": "@DISPLAYNAME@ Manager",
+      "desc": "PostgreSQL 인스턴스 관리",
+      "icon": "images/@PKG_ID@-{0}.png",
+      "type": "url",
+      "url": "/webman/3rdparty/@PKG_ID@/manager.html?v=@SPK_VERSION@",
+      "allUsers": false
+    }
+  }
+}
