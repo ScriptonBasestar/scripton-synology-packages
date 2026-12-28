@@ -294,7 +294,11 @@ backup = ["configuration", "data", "repositories", "lfs", "attachments", "databa
 - `client_modes`는 설치 시 로컬 PostgreSQL 클라이언트가 필요한 선택지다. Miniflux 직접 연결은 `manual_client_fallback`의 기존 클라이언트도 허용한다. 이 예외로 자동 발급을 허용하지 않는다.
 - `upgrade`는 일반 서비스(`service`), 같은 메이저만 허용하는 앱(`same-major`), 클러스터 이관을 별도로 관리하는 패키지(`cluster`)를 구분한다. `data_schema`와 `config_schema`는 패키지 관리 영역의 구조 버전이다. 최초 선언은 각각 1로 두고 기존 파일을 수정하지 않는다. `backup`은 복구에 필요한 자원 목록이며 실제 백업 성공 여부는 별도로 대조한다.
 
-`uv run --frozen spkbuild upgrade-plan forgejo --channel lts --installed 15.0.14-16`으로 같은 채널에서 업데이트 전 확인할 조건을 조회한다. 설치된 데이터와 설정은 읽지 않는다. 설치 당시의 구조 버전을 확인했다면 같은 명령에 `--installed-config-schema 1 --installed-data-schema 1`처럼 두 값을 함께 지정한다. 둘 다 생략하면 `schema_check`는 `unknown`이며 버전이 같아도 구조 호환성은 미확인이다. 두 값이 대상과 일치하면 `matched`를 반환한다. 하나만 지정하거나 구조 버전이 다르면 계획 생성을 거부한다. 구조 변환이나 중단된 이관 재개는 수행하지 않는다.
+`uv run --frozen spkbuild upgrade-plan forgejo --channel lts --installed 15.0.14-16`으로 같은 채널에서 업데이트 전 확인할 조건을 조회한다. 설치된 데이터와 설정은 읽지 않는다. 설치 당시의 구조 버전을 확인했다면 같은 명령에 `--installed-config-schema 1 --installed-data-schema 1`처럼 두 값을 함께 지정한다. 둘 다 생략하면 `schema_check`는 `unknown`이며 버전이 같아도 구조 호환성은 미확인이다. 두 값이 대상과 일치하면 `matched`를 반환한다. 하나만 지정하거나 선언한 경로에 없는 조합이면 계획 생성을 거부한다.
+
+구조 변경이 있는 패키지는 `[lifecycle]`에 적용 순서대로 `migrations = [{ id = "settings-v2", area = "config" }, { id = "storage-v2", area = "data" }]`처럼 기록한다. 각 단계는 한 영역의 버전을 1 올린다. 목표가 (2, 2)라면 (1, 1)에서 두 단계, (2, 1)에서 두 번째 단계만 남는다. (1, 2)는 차단한다. 이 경로가 있으면 두 입력이 필수다. 중간 SPK가 먼저 필요하면 그 버전에서 다시 계획한다.
+
+`migrate`는 백업이 필요한 읽기 전용 계획이다. 패키지는 단계별로 별도 사본을 변환·검증하고 결과와 구조 버전을 함께 확정해야 한다. 중단 후에는 마지막으로 확정한 두 버전에서 `schema_steps`를 다시 계산한다. 미확정 사본을 입력으로 사용하지 않는다. 빌더는 변환 코드를 실행하거나 운영 파일을 수정하지 않는다.
 
 사전 계획에 중간 단계가 필요하면 `[lifecycle.via]`에 채널별로 같은 메이저의 이전 SPK 버전 목록을 오름차순으로 선언한다. 해당 단계를 거치지 않은 경우 `intermediate`와 남은 버전 목록을 반환한다. 이 목록은 운영자 안내용이며 DSM의 직접 설치를 막으려면 패키지의 preupgrade 검사도 적용해야 한다. 현재 중간 단계를 요구하는 패키지는 없다. 실제 이관은 각 패키지의 스크립트와 관리자 화면에서 검증한다.
 

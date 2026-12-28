@@ -154,6 +154,31 @@ def main():
         ),
         "data schema migration",
     )
+    route = replace(
+        forgejo.lifecycle,
+        config_schema=2,
+        data_schema=2,
+        migrations=(("settings", "config"), ("storage", "data")),
+    )
+
+    def resume(c, d):
+        return policy.upgrade_plan(
+            replace(forgejo, lifecycle=route),
+            "lts",
+            target.spk_version,
+            config_schema=c,
+            data_schema=d,
+        )
+
+    first = resume(1, 1)
+    require(
+        first["require_upgrade_backup"] and first["action"] == "migrate", "migration preconditions"
+    )
+    require([s["id"] for s in first["schema_steps"]] == ["settings", "storage"], "migration order")
+    require(resume(2, 1)["schema_steps"] == first["schema_steps"][1:], "resume from checkpoint")
+    require(resume(2, 2)["schema_steps"] == [], "replayed completed migration")
+    rejected(lambda: resume(1, 2), "schema migration")
+    rejected(lambda: resume(None, None), "provide both")
     require(same["action"] == "unchanged", "same-version planning")
     check_service_lifecycle(by_name["gatus"])
     for package in packages:

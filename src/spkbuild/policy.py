@@ -37,6 +37,43 @@ class Lifecycle:
     upgrade: str
     backup: tuple[str, ...]
     via: dict[str, tuple[str, ...]]
+    migrations: tuple[tuple[str, str], ...] = ()
+
+
+def _migrations(t: Table, config: int, data: int) -> tuple[tuple[str, str], ...]:
+    if not t.has("migrations"):
+        return ()
+    remaining = {"config": config, "data": data}
+    steps = []
+    seen = set()
+    for index, item in enumerate(t.get_list("migrations")):
+        row = Table(item, f"{t.ctx}.migrations[{index}]")
+        name = row.get_str("id", _ID)
+        area = row.get_str("area")
+        row.finish()
+        if name in seen or area not in remaining or remaining[area] <= 1:
+            raise ManifestError(f"{row.ctx}: invalid or duplicate migration")
+        remaining[area] -= 1
+        seen.add(name)
+        steps.append((name, area))
+    return tuple(steps)
+
+
+def schema_steps(policy: Lifecycle, config: int, data: int) -> list[dict]:
+    """Walk backwards from the target. Only fully committed boundaries can resume."""
+    current = {"config": policy.config_schema, "data": policy.data_schema}
+    observed = {"config": config, "data": data}
+    pending = []
+    for name, area in reversed(policy.migrations):
+        if observed == current:
+            break
+        after = current.copy()
+        current[area] -= 1
+        pending.append({"id": name, "before": current.copy(), "after": after})
+    if observed != current:
+        area = "config" if config != current["config"] else "data"
+        raise ManifestError(f"no supported {area} schema migration from {observed}")
+    return pending[::-1]
 
 
 def lifecycle(top: Table, targets: dict[str, str]) -> Lifecycle | None:
@@ -61,12 +98,14 @@ def lifecycle(top: Table, targets: dict[str, str]) -> Lifecycle | None:
                 raise ManifestError(f"{routes.ctx}: expected ascending earlier same-major SPKs")
             via[channel] = steps
         routes.finish()
+    config, data = t.get_int("config_schema"), t.get_int("data_schema")
     value = Lifecycle(
-        t.get_int("data_schema"),
-        t.get_int("config_schema"),
+        data,
+        config,
         t.get_str("upgrade"),
         t.get_str_list("backup"),
         via,
+        _migrations(t, config, data),
     )
     t.finish()
     if min(value.data_schema, value.config_schema) < 1:
@@ -221,29 +260,31 @@ def upgrade_plan(
         raise ManifestError("direct major change is not supported")
     if (config_schema is None) != (data_schema is None):
         raise ManifestError("provide both installed config and data schemas")
-    if config_schema is not None:
-        for name, source, destination in (
-            ("config", config_schema, policy.config_schema),
-            ("data", data_schema, policy.data_schema),
-        ):
+    pending = []
+    if config_schema is not None and data_schema is not None:
+        for name, source in (("config", config_schema), ("data", data_schema)):
             if type(source) is not int or source < 1:
                 raise ManifestError(f"invalid installed {name} schema")
-            if source != destination:
-                raise ManifestError(
-                    f"no supported {name} schema migration: {source} -> {destination}"
-                )
+        pending = schema_steps(policy, config_schema, data_schema)
+    elif policy.migrations:
+        raise ManifestError("provide both installed schemas for a migration plan")
     steps = [step for step in policy.via.get(channel, ()) if version_key(step) > old]
     return {
         "package": target.id,
         "installed": installed,
-        "schema_check": "unknown" if config_schema is None else "matched",
+        "schema_check": "unknown"
+        if config_schema is None
+        else ("migration" if pending else "matched"),
+        "schema_steps": [] if steps else pending,
         "target": target.spk_version,
         "action": "intermediate"
         if steps
+        else "migrate"
+        if pending
         else ("unchanged" if installed == target.spk_version else "preflight"),
         "intermediate": steps,
         "check_cluster_separately": policy.upgrade == "cluster",
-        "require_upgrade_backup": policy.upgrade == "same-major"
-        and installed.rsplit("-", 1)[0] != target.version,
+        "require_upgrade_backup": bool(pending)
+        or (policy.upgrade == "same-major" and installed.rsplit("-", 1)[0] != target.version),
         **describe(pkg),
     }
