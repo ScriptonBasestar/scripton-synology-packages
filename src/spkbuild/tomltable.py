@@ -44,6 +44,9 @@ class Table:
             raise ManifestError(f"{self.ctx}.{key}: '{value}' does not match {pattern.pattern}")
         return value
 
+    def get_bool(self, key: str) -> bool:
+        return self._get(key, bool, required=True)
+
     def get_int(self, key: str) -> int:
         return self._get(key, int, required=True)
 

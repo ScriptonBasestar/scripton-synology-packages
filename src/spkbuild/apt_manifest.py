@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+from .debversion import upstream_part
 from .tomltable import FPR_RE, HTTPS_RE, NAME_RE, ManifestError, Table
 
 _DEB_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9+.-]+$")
@@ -60,6 +61,14 @@ class AptUpstream:
     payload: tuple[str, ...]
     source_url: str
     license_from_package: str | None = None
+    debian_repack: bool = False
+
+    def channel_version(self, deb_version: str) -> str:
+        """Map Debian repack releases to upstream channels, keeping the lock verbatim."""
+        version = upstream_part(deb_version)
+        if self.debian_repack:
+            return re.sub(r"\+ds[0-9]*\Z", "", version)
+        return version
 
     @property
     def package_names(self) -> tuple[str, ...]:
@@ -163,6 +172,7 @@ def parse_apt_upstream(t: Table, arches: tuple[str, ...]) -> AptUpstream:
             raise ManifestError(f"{t.ctx}.license_from_package: expected the sole selected package")
     upstream = AptUpstream(
         license_from_package=license_package,
+        debian_repack=t.get_bool("debian_repack") if t.has("debian_repack") else False,
         sources=sources,
         versioned_source=versioned_source,
         versioned_packages=versioned,

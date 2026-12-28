@@ -22,7 +22,6 @@ from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from .debversion import upstream_part
 from .manifest import AptUpstream, Package, ReleaseUpstream
 
 LOCK_SCHEMA = 2
@@ -186,7 +185,7 @@ def _apt_problems(up: AptUpstream, version: str, entries: tuple[LockEntry, ...])
         if not set(entry.signed_by.split(",")) <= repository.pinned_fprs:
             problems.append(f"{origin.package}: signer is not a pinned key")
         versioned = origin.package in up.versioned_packages
-        if versioned and upstream_part(origin.deb_version) != version:
+        if versioned and up.channel_version(origin.deb_version) != version:
             problems.append(f"{origin.package}: {origin.deb_version} is not {version}")
     if sorted(locked) != sorted(up.package_names):
         missing = sorted(set(up.package_names) - set(locked))

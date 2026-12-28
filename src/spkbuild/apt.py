@@ -27,7 +27,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from .apt_manifest import AptSource, AptUpstream
-from .debversion import compare_versions, upstream_part, version_key
+from .debversion import compare_versions, version_key
 from .manifest import Package
 from .upstream import (
     AptOrigin,
@@ -326,7 +326,7 @@ def select(up: AptUpstream, version: str, candidates: list[Candidate]) -> list[C
             c for c in candidates if c.package == name and c.repository in up.allowed_sources(name)
         ]
         if name in up.versioned_packages:
-            pool = [c for c in pool if upstream_part(c.version) == version]
+            pool = [c for c in pool if up.channel_version(c.version) == version]
         if pool:
             chosen.append(_newest(name, pool))
         else:

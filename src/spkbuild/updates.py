@@ -19,7 +19,6 @@ from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
 from .apt import Candidate, Drift, find_drift, load_candidates
-from .debversion import upstream_part
 from .manifest import (
     AptUpstream,
     Channel,
@@ -141,7 +140,7 @@ def apt_versions(up: AptUpstream, candidates: dict[str, list[Candidate]]) -> lis
     A release that is only partly published is not proposed yet.
     """
     offered = [
-        {upstream_part(c.version) for c in found if c.package == name}
+        {up.channel_version(c.version) for c in found if c.package == name}
         for found in candidates.values()
         for name in up.versioned_packages
     ]
@@ -160,7 +159,7 @@ def superseded(up: AptUpstream, version: str, candidates: dict[str, list[Candida
     found: list[str] = []
     for arch, offered in candidates.items():
         for name in up.versioned_packages:
-            releases = {upstream_part(c.version) for c in offered if c.package == name}
+            releases = {up.channel_version(c.version) for c in offered if c.package == name}
             if version in releases:
                 continue
             newer = [
