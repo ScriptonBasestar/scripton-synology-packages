@@ -12,7 +12,8 @@ Human docs are Korean (`README.md`, `docs/`); agent-facing text is English.
 - `make build PKG=<name> [CHANNEL=] [ARCH=]` — uses only locked SHA-256s (downloads what is not cached); output in `dist/`
 - `uv run --frozen spkbuild update [--apply]` — network: find newer upstream releases and changed apt packages; `--apply` bumps same-major versions, or `revision` for changed bundled packages
 - `.github/workflows/`: `ci.yml` (PR), `release.yml` (push to master → one release per unreleased channel, then redeploys the Package Center source to GitHub Pages via `spkbuild catalog`), `upstream-update.yml` (daily bot PR/issue); scripts in `.github/scripts/` (bash, linted by `make lint`). Details: `docs/release.md`.
-- No automated test suite exists.
+- Run `make public-check` on staged files and `make public-history` on a full clone before publishing. Keep examples synthetic and reports redacted.
+- Linux CI exercises the x86_64 PostgreSQL package with disposable clusters, migration, backup and restore scenarios. Record DSM installation and recovery separately.
 
 ## Rules
 

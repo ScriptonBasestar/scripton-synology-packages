@@ -62,3 +62,10 @@ build: ## Build SPKs: make build PKG=name [CHANNEL=c] [ARCH=a]
 
 clean: ## Remove build outputs (keeps the download cache in build/cache)
 	rm -rf build/work dist
+
+.PHONY: public-check public-history
+public-check: ## Inspect staged files for publication risks
+	$(UV) run --frozen python .github/scripts/check-public.py
+
+public-history: ## Inspect all locally reachable refs in a full clone
+	$(UV) run --frozen python .github/scripts/check-public.py --history
