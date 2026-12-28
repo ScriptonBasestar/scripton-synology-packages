@@ -234,7 +234,7 @@ def diagnose_private_settings(work, version):
                     PORT,
                     ADMIN,
                     "SELECT json_agg(json_build_array(name,error)) FROM pg_file_settings "
-                    "WHERE error IS NOT NULL",
+                    "WHERE error IS NOT NULL;",
                 ),
                 flush=True,
             )
