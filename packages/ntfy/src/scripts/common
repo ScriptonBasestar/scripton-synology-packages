@@ -1,0 +1,47 @@
+#!/bin/sh
+# shellcheck disable=SC2034 # Settings are shared by the lifecycle scripts.
+PATH="/usr/bin:/bin:/usr/sbin:/sbin"
+LC_ALL=C
+export PATH LC_ALL
+umask 077
+
+root="/var/packages/@PKG_ID@"
+binary="${root}/target/usr/bin/ntfy"
+template="${root}/target/share/server.yml"
+pid_file="${root}/var/ntfy.pid"
+console="${root}/var/ntfy-console.log"
+
+fail() {
+    if [ -n "${SYNOPKG_TEMP_LOGFILE:-}" ]; then
+        printf '%s\n' "$*" >>"${SYNOPKG_TEMP_LOGFILE}"
+    fi
+    printf 'error: %s\n' "$*" >&2
+    return 1
+}
+
+select_share() {
+    share=
+    for entry in "${root}/shares/"*; do
+        [ -d "$entry" ] || continue
+        [ -z "$share" ] || { fail "expected one ntfy shared folder"; return 1; }
+        share="$entry"
+    done
+    [ -n "$share" ] || { fail "ntfy shared folder is missing"; return 1; }
+    state="${share}/ntfy"
+    config="${state}/server.yml"
+}
+
+require_state() {
+    [ -d "$state" ] && [ ! -L "$state" ] &&
+        [ -f "${state}/.initialized" ] && [ ! -L "${state}/.initialized" ] &&
+        [ -s "${state}/user.db" ] && [ ! -L "${state}/user.db" ] &&
+        [ -f "$config" ] && [ ! -L "$config" ] &&
+        [ ! -L "${state}/cache.db" ] || {
+        fail "incomplete ntfy installation in $state. Select the original folder or recover a complete backup."
+        return 1
+    }
+    cmp -s "$config" "$template" || {
+        fail "ntfy configuration differs from the package defaults. Check $config before starting."
+        return 1
+    }
+}

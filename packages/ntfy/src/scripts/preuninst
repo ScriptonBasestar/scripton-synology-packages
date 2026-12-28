@@ -1,0 +1,3 @@
+#!/bin/sh
+# Keep all ntfy state in the selected shared folder.
+exit 0

@@ -1,0 +1,51 @@
+#!/bin/sh
+# shellcheck source-path=SCRIPTDIR source=common
+. "$(dirname "$0")/common"
+
+select_share || exit 1
+mode="${wizard_install_mode:-fresh}"
+if [ "${SYNOPKG_PKG_STATUS:-}" = UPGRADE ]; then
+    mode=reuse
+fi
+case "$mode" in
+    reuse) require_state || exit 1; exit 0 ;;
+    fresh) ;;
+    *) fail "choose a new installation or reuse an existing one"; exit 1 ;;
+esac
+
+for entry in "$share"/* "$share"/.[!.]* "$share"/..?*; do
+    [ -e "$entry" ] || [ -L "$entry" ] || continue
+    case "${entry##*/}" in
+        '@eaDir'|'#recycle') continue ;;
+    esac
+    fail "a new ntfy installation requires an empty dedicated shared folder"
+    exit 1
+done
+
+admin="${wizard_admin_username:-}"
+password="${wizard_admin_password:-}"
+unset wizard_admin_password NTFY_PASSWORD_HASH
+case "$admin" in
+    ''|[-.]*|*[!a-zA-Z0-9_-]*) fail "invalid ntfy administrator name"; exit 1 ;;
+esac
+case "$password" in
+    *[![:graph:]]*) fail "use printable ASCII without spaces for the ntfy password"; exit 1 ;;
+esac
+if [ "${#password}" -lt 12 ] || [ "${#password}" -gt 72 ]; then
+    fail "the ntfy administrator password must contain 12 to 72 characters"
+    exit 1
+fi
+
+# A newly created private directory prevents reuse of existing files. ntfy's user
+# command requires the database path to exist and initializes an empty SQLite file.
+if ! mkdir "$state" || ! cd "$state" || ! cp "$template" "$config" || ! : >user.db; then
+    fail "cannot prepare ntfy data in $state. Check the shared folder permissions."
+    exit 1
+fi
+if ! NTFY_PASSWORD="$password" "$binary" user --config "$config" add --role=admin "$admin"; then
+    fail "cannot create the ntfy administrator. Keep the incomplete folder for recovery."
+    exit 1
+fi
+unset password
+: >.initialized || { fail "cannot mark ntfy setup complete in $state"; exit 1; }
+require_state || exit 1

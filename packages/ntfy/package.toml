@@ -1,0 +1,53 @@
+schema = 1
+
+[package]
+name = "ntfy"
+description = "Private push notifications for NAS services, accessible via loopback HTTP."
+description_krn = "NAS 내부 서비스에서 사용하는 비공개 푸시 알림 서버입니다."
+maintainer = "ScriptonBasestar"
+maintainer_url = "https://github.com/ScriptonBasestar"
+support_url = "https://github.com/ScriptonBasestar/scripton-synology-packages"
+helpurl = "https://docs.ntfy.sh/"
+license = "Apache-2.0"
+os_min_ver = "7.2-64570"
+arches = ["x86_64", "aarch64"]
+unverified_arches = ["x86_64", "aarch64"]
+install_dep_packages = []
+
+[upstream]
+kind = "apt"
+license_from_package = "ntfy"
+# Upstream builds a static Linux binary. Do not allow host libraries.
+host_glibc = "2.36"
+host_libs = []
+payload = ["usr/bin/ntfy"]
+source_url = "https://github.com/binwiederhier/ntfy/tree/v{version}"
+
+[upstream.arch_map]
+x86_64 = "amd64"
+aarch64 = "arm64"
+
+[upstream.sources.ntfy]
+url = "https://archive.ntfy.sh/apt"
+suites = ["stable"]
+component = "main"
+archive_url = "https://github.com/binwiederhier/ntfy/releases/download/v{source_version}/{asset}"
+source_page = "https://github.com/binwiederhier/ntfy/tree/v{source_version}"
+# Official keyring from https://docs.ntfy.sh/install/#debianubuntu-repository
+signing_keys = [
+    { fpr = "55BA774A6F5EE67431E4B6B7CFDB962D4F1EC4AF", url = "https://archive.ntfy.sh/apt/keyring.gpg" },
+]
+
+[upstream.select.versioned]
+source = "ntfy"
+packages = ["ntfy"]
+
+[channels.stable]
+id = "scripton-ntfy"
+displayname = "ntfy"
+version = "2.39.0"
+revision = 1
+track = "latest"
+changelog = "Provide a private notification server with a wizard-created administrator and persistent message cache."
+ports = { http = 8650 }
+vars = {}

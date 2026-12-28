@@ -1,0 +1,35 @@
+{
+  "schema": 2,
+  "artifacts": {
+    "2.39.0": {
+      "aarch64": [
+        {
+          "asset": "ntfy_2.39.0_linux_arm64.deb",
+          "url": "https://archive.ntfy.sh/apt/pool/main/n/ntfy/ntfy_2.39.0_linux_arm64.deb",
+          "sha256": "01b9c600a3af5c20498ec6fd7ca82ecadf08b47ee2cb159a4e8ef810e1ce0f83",
+          "signed_by": "55BA774A6F5EE67431E4B6B7CFDB962D4F1EC4AF",
+          "repository": "ntfy",
+          "package": "ntfy",
+          "deb_version": "2.39.0",
+          "source": "ntfy",
+          "source_version": "2.39.0",
+          "archive_url": "https://github.com/binwiederhier/ntfy/releases/download/v2.39.0/ntfy_2.39.0_linux_arm64.deb"
+        }
+      ],
+      "x86_64": [
+        {
+          "asset": "ntfy_2.39.0_linux_amd64.deb",
+          "url": "https://archive.ntfy.sh/apt/pool/main/n/ntfy/ntfy_2.39.0_linux_amd64.deb",
+          "sha256": "f530a905b2fbf617c1dbbd6ad715e13b569d797512dccbffe37ba8e5acd2dee8",
+          "signed_by": "55BA774A6F5EE67431E4B6B7CFDB962D4F1EC4AF",
+          "repository": "ntfy",
+          "package": "ntfy",
+          "deb_version": "2.39.0",
+          "source": "ntfy",
+          "source_version": "2.39.0",
+          "archive_url": "https://github.com/binwiederhier/ntfy/releases/download/v2.39.0/ntfy_2.39.0_linux_amd64.deb"
+        }
+      ]
+    }
+  }
+}

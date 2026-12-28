@@ -1,0 +1,7 @@
+listen-http: "127.0.0.1:@PORT_HTTP@"
+auth-file: "user.db"
+auth-default-access: "deny-all"
+enable-login: true
+require-login: true
+enable-signup: false
+cache-file: "cache.db"
