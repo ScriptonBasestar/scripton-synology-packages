@@ -5,6 +5,11 @@ on:
     branches: [develop]
   pull_request:
   workflow_dispatch:
+    inputs:
+      stack_only:
+        description: Build and check only the PostgreSQL and Forgejo stack after static checks
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -42,6 +47,7 @@ jobs:
           key: upstream-${{ hashFiles('packages/*/upstream.lock.json') }}
           restore-keys: upstream-
       - name: Build packages except the PostgreSQL runtime check target
+        if: inputs.stack_only != true
         run: |
           set -euo pipefail
           # Assignment first: a failing listing must fail the step, not build nothing.
@@ -56,6 +62,7 @@ jobs:
             fi
           done <<<"$pkgs"
       - run: make package-check
+        if: inputs.stack_only != true
       - name: Exercise PostgreSQL and the Forgejo stack on Linux
         timeout-minutes: 45
         run: make stack-integration

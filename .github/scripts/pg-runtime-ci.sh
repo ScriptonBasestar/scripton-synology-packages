@@ -34,8 +34,8 @@ image=docker.io/library/python:3.12-bookworm@sha256:1881c05f01b230414fa4b1fc23f0
 run_sandbox() {
 podman run --rm --init --userns=keep-id --user "$uid:$gid" --network none --pid private \
     --cap-drop ALL --security-opt no-new-privileges --read-only --pids-limit 128 \
-    --tmpfs "/var/packages:rw,exec,nosuid,nodev,mode=0700,uid=$uid,gid=$gid,size=2g" \
-    --tmpfs "/volume1:rw,exec,nosuid,nodev,mode=0700,uid=$uid,gid=$gid,size=2g" \
+    --tmpfs "/var/packages:rw,exec,nosuid,nodev,mode=1777,size=2g" \
+    --tmpfs "/volume1:rw,exec,nosuid,nodev,mode=1777,size=2g" \
     --tmpfs /tmp:rw,exec,nosuid,nodev,mode=1777,size=512m \
     --volume "$scratch/passwd:/etc/passwd:ro" --volume "$scratch/python3:/usr/bin/python3:ro" \
     --volume "${packages[0]}:/package.spk:ro" \
