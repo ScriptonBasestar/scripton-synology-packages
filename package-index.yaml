@@ -32,6 +32,8 @@ packages:
     category: personal-cloud
     purpose: RSS 구독 및 읽기
   - name: Mailpit
+    path: packages/mailpit
+    blocker: DSM 호환 서명 배포물 미확보
     priority: 4
     status: planned
     category: development
