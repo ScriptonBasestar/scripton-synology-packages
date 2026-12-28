@@ -1,0 +1,15 @@
+schema = 1
+suite = "stack"
+programs = ["usr/bin/valkey-server", "usr/bin/valkey-cli"]
+integration = []
+
+[install]
+fresh = true
+reuse = true
+
+[upgrade]
+previous_revision = true
+
+[recovery]
+backup = true
+restore = true

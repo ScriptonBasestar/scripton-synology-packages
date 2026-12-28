@@ -9,19 +9,8 @@ import sys
 import tarfile
 from pathlib import Path, PurePosixPath
 
-from spkbuild import assemble, deb, elf, manifest
+from spkbuild import assemble, deb, elf, manifest, scenarios
 
-PROGRAMS = {
-    "beszel": "bin/beszel",
-    "ntfy": "usr/bin/ntfy",
-    "gatus": "usr/bin/gatus",
-    "victoriametrics": "usr/bin/victoria-metrics",
-    "grafana": "usr/share/grafana/bin/grafana",
-    "zot": "usr/bin/zot",
-    "kopia": "usr/bin/kopia",
-    "ffmpeg": "usr/bin/ffmpeg",
-    "miniflux": "usr/bin/miniflux",
-}
 PASSWORDS = {
     "beszel": {"admin_password": (12, 72)},
     "ntfy": {"admin_password": (12, 72)},
@@ -117,7 +106,7 @@ def check_wizards(name, channel, files):
     return fields
 
 
-def check_config(name, channel, files, payload, arch):
+def check_config(name, channel, files, payload, arch, health_path):
     """Check persistence and access defaults that matter on fresh install and reuse."""
     if name == "kopia":
         require(
@@ -130,6 +119,12 @@ def check_config(name, channel, files, payload, arch):
         return
     require(channel.mode == "service", "service must be startable")
     port = str(channel.ports["http"])
+    endpoint = f"http://127.0.0.1:{port}{health_path}"
+    service = files["scripts/start-stop-status"].decode()
+    require(
+        any(f"{quote}{endpoint}{quote}" in service for quote in ("'", '"')),
+        "service does not probe its declared health endpoint",
+    )
     if name == "ntfy":
         # The template uses only flat YAML scalars. Reject ambiguous or duplicate keys.
         values = {}
@@ -148,7 +143,6 @@ def check_config(name, channel, files, payload, arch):
             "invalid ntfy authentication, storage or listener",
         )
     elif name == "beszel":
-        service = files["scripts/start-stop-status"].decode()
         require(
             payload["lib/bootstrap.py"].size > 0
             and "check_state install" in files["scripts/postinst"].decode()
@@ -168,7 +162,7 @@ def check_config(name, channel, files, payload, arch):
             "port": port,
             "type": "sqlite",
             "path": "history.db",
-            "url": f"http://127.0.0.1:{port}/health",
+            "url": endpoint,
         }.items():
             values = re.findall(rf"^ +{key}: +(.+)$", config, re.M)
             require(values == [value], f"invalid initial Gatus {key}")
@@ -269,7 +263,7 @@ def check_apt_payload(upstream, tar, payload, inner, files):
         )
 
 
-def check_spk(path, package, channel, arch):
+def check_spk(path, package, channel, arch, cases):
     require(path.is_file() and not path.is_symlink(), "missing or linked SPK")
     rendered = assemble.render_templates(package, channel, arch)
     outer = {p: v for p, v in rendered.items() if not p.startswith("payload/")}
@@ -293,16 +287,15 @@ def check_spk(path, package, channel, arch):
         with tarfile.open(fileobj=stream, mode="r:gz") as tar:
             payload = members(tar, links=True)
             files.update(verify_templates(tar, payload, inner))
-            program = payload[PROGRAMS[package.name]]
-            require(program.isfile() and program.mode == 0o755, "missing executable")
-            binary = elf.parse_elf(tar.extractfile(program).read())
-            require(binary.machine == MACHINES[arch], "wrong executable architecture")
+            for name in cases.programs:
+                program = payload[name]
+                require(program.isfile() and program.mode == 0o755, f"missing executable {name}")
+                binary = elf.parse_elf(tar.extractfile(program).read())
+                require(binary.machine == MACHINES[arch], f"wrong executable architecture: {name}")
             if package.name == "ffmpeg":
-                probe = payload["usr/bin/ffprobe"]
-                require(probe.isfile() and probe.mode == 0o755, "missing FFprobe executable")
                 require(
-                    elf.parse_elf(tar.extractfile(probe).read()).machine == MACHINES[arch],
-                    "wrong FFprobe architecture",
+                    set(cases.programs) == {"usr/bin/ffmpeg", "usr/bin/ffprobe"},
+                    "expected FFmpeg and FFprobe executables",
                 )
                 for tool in ("ffmpeg", "ffprobe"):
                     wrapper = f"bin/{tool}"
@@ -328,7 +321,7 @@ def check_spk(path, package, channel, arch):
                 check_apt_payload(upstream, tar, payload, inner, files)
             else:
                 require(
-                    upstream.install_as == PROGRAMS[package.name]
+                    upstream.install_as == cases.programs[0]
                     and payload.keys() - inner.keys() == {upstream.install_as}
                     and not binary.needed,
                     "expected one static release executable",
@@ -357,7 +350,7 @@ def check_spk(path, package, channel, arch):
         },
         "invalid shared folder permissions",
     )
-    check_config(package.name, channel, files, payload, arch)
+    check_config(package.name, channel, files, payload, arch, cases.health_path)
     return check_wizards(package.name, channel, files)
 
 
@@ -366,17 +359,28 @@ def main():
     parser.add_argument("directory", type=Path)
     parser.add_argument("packages", nargs="*", metavar="PACKAGE")
     args = parser.parse_args()
-    for name in args.packages or PROGRAMS:
-        if name not in PROGRAMS:
-            parser.error(f"unknown package {name}")
-        package = manifest.find_package(Path.cwd(), name)
+    try:
+        packages = (
+            [manifest.find_package(Path.cwd(), name) for name in args.packages]
+            if args.packages
+            else manifest.discover_packages(Path.cwd())
+        )
+        selected = [(pkg, scenarios.load_scenarios(pkg)) for pkg in packages]
+    except manifest.ManifestError as error:
+        parser.error(str(error))
+    for package, cases in selected:
+        name = package.name
+        if cases.suite != "archive":
+            if args.packages:
+                parser.error(f"{name} requires stack-integration")
+            continue
         require(set(package.arches) == MACHINES.keys(), f"{name}: expected both architectures")
         for channel in package.channels.values():
             fields = None
             for arch in package.arches:
                 path = args.directory / assemble.spk_filename(package, channel, arch)
                 try:
-                    current = check_spk(path, package, channel, arch)
+                    current = check_spk(path, package, channel, arch, cases)
                     require(fields is None or current == fields, "wizard differs by architecture")
                     fields = current
                 except (

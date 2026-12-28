@@ -1,0 +1,15 @@
+schema = 1
+suite = "archive"
+programs = ["usr/bin/ffmpeg", "usr/bin/ffprobe"]
+integration = []
+
+[install]
+fresh = true
+reuse = false
+
+[upgrade]
+previous_revision = true
+
+[recovery]
+backup = false
+restore = false

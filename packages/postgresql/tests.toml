@@ -1,0 +1,19 @@
+schema = 1
+suite = "stack"
+programs = [
+    "usr/lib/postgresql/18/bin/postgres",
+    "usr/lib/postgresql/18/bin/pg_dump",
+    "usr/lib/postgresql/18/bin/pg_restore",
+]
+integration = []
+
+[install]
+fresh = true
+reuse = true
+
+[upgrade]
+previous_revision = true
+
+[recovery]
+backup = true
+restore = true
