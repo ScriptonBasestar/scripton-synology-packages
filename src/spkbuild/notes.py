@@ -91,7 +91,7 @@ def _apt_artifacts(
     return lines
 
 
-def release_notes(pkg: Package, ch: Channel, dist: Path) -> str:
+def release_notes(pkg: Package, ch: Channel, dist: Path, *, split_provenance: bool = False) -> str:
     """Notes for the SPKs of ch in dist, which must all be built and locked."""
     all_locks = read_lock(pkg)
     lock = all_locks.get(ch.version, {})
@@ -140,7 +140,7 @@ def release_notes(pkg: Package, ch: Channel, dist: Path) -> str:
         names = ", ".join(f"`{arch}`" for arch in pkg.unverified_arches)
         lines += [f"**실장비 미검증:** {names} 파일은 실제 NAS에 설치해 확인하지 않았습니다.", ""]
     artifacts = _apt_artifacts if isinstance(pkg.upstream, AptUpstream) else _release_artifacts
-    lines += artifacts(pkg, ch, lock)
+    provenance = artifacts(pkg, ch, lock)
     if isinstance(pkg.upstream, AptUpstream):
         for version in pkg.upstream.runtime_versions:
             if version == ch.version:
@@ -148,7 +148,24 @@ def release_notes(pkg: Package, ch: Channel, dist: Path) -> str:
             runtime_lock = all_locks.get(version, {})
             if any(arch not in runtime_lock for arch in pkg.arches):
                 raise UpstreamError(f"{pkg.name}: {version} runtime is not locked for every arch")
-            lines += ["", *_apt_artifacts(pkg, ch, runtime_lock, version)]
+            provenance += ["", *_apt_artifacts(pkg, ch, runtime_lock, version)]
+    if split_provenance:
+        path = dist / f"{ch.release_tag}-provenance.md"
+        try:
+            with path.open("x", encoding="utf-8") as output:
+                output.write("\n".join(provenance) + "\n")
+            digest = sha256_file(path)
+        except OSError as exc:
+            raise AssembleError(f"{path}: cannot write provenance: {exc}") from exc
+        lines += [
+            "### 업스트림",
+            "",
+            f"소스 링크, 라이선스 안내와 서명 검증 내역은 첨부 파일 `{path.name}`에서 확인하세요.",
+            "",
+            f"`SHA-256 {digest}`",
+        ]
+    else:
+        lines += provenance
     lines += ["", "### SPK SHA-256", "", "```"]
     lines += [f"{sha256_file(p)}  {p.name}" for p in spks.values()]
     lines += [

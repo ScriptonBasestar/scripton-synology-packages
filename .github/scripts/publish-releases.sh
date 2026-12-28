@@ -39,13 +39,14 @@ while IFS= read -r row; do
 
   out="$RUNNER_TEMP/dist/$id"
   "${spkbuild[@]}" build "$pkg" --channel "$channel" --out "$out"
-  notes=$("${spkbuild[@]}" release-notes "$pkg" --channel "$channel" --dist "$out")
+  "${spkbuild[@]}" release-notes "$pkg" --channel "$channel" --dist "$out" \
+    --split-provenance > "$out/summary.md"
   spks=("$out"/*.spk)
 
   # Upload as a draft first so a failed upload never leaves a public release with
   # missing assets; publishing creates the tag at the built commit.
-  gh release create "$tag" "${spks[@]}" --draft --target "$GITHUB_SHA" \
-    --title "$displayname $spk_version" --notes "$notes"
+  gh release create "$tag" "${spks[@]}" "$out/$tag-provenance.md" --draft --target "$GITHUB_SHA" \
+    --title "$displayname $spk_version" --notes-file "$out/summary.md"
   # --latest=false only avoids pinning this release as "Latest". GitHub still puts
   # that badge on the full release with the newest commit date.
   gh release edit "$tag" --draft=false --latest=false

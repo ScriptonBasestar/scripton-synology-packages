@@ -12,7 +12,7 @@ GitHub Actions 워크플로 3개가 빌드 확인, 릴리스 발행, 업스트�
 
 - 채널 하나 = 릴리스 하나. 태그는 `<패키지 ID>-v<SPK 버전>` (예: `scripton-forgejo-lts-v15.0.14-8`, `scripton-forgejo-stable-v17.0.4-8`).
 - 이미 발행된 태그는 다시 빌드하지 않는다. **패키징만 바꿨다면 `revision`을 올려야** 새 릴리스가 나온다.
-- 릴리스 노트(`spkbuild release-notes`)에는 아키텍처 선택표, 실장비 미검증 아키텍처(`unverified_arches`), 업스트림 소스 링크, SPK SHA-256이 들어간다.
+- 릴리스 본문에는 아키텍처 선택표, 실장비 미검증 아키텍처(`unverified_arches`), SPK SHA-256과 업스트림 자료의 파일명·SHA-256이 들어간다. 릴리스에 첨부한 `<태그>-provenance.md`를 내려받아 본문에 적힌 해시와 대조하면 아래 정보를 확인할 수 있다.
   - `release` 방식: 서명 검증된 업스트림 바이너리의 파일·해시·서명 키.
   - `apt` 방식: 아키텍처별 동봉 `.deb`의 버전·저장소·해시·서명 키, 동봉 라이선스 위치, 대응 소스 패키지 링크(GPL·LGPL 포함).
 - 업로드는 초안으로 먼저 하고 모든 파일이 올라간 뒤 공개한다. 중간에 실패해 남은 초안은 다음 실행이 지우고 다시 만든다.
@@ -113,3 +113,8 @@ uv run --frozen spkbuild release-notes forgejo --channel stable --dist dist
 ```
 
 Actions 탭에서 각 워크플로를 `Run workflow`로 바로 실행할 수도 있다.
+
+`spkbuild release-notes`는 기본적으로 업스트림 표까지 표준 출력에 쓴다. 발행 워크플로의
+`--split-provenance` 옵션은 `--dist`에 새 `<태그>-provenance.md`를 만들고 본문만 표준 출력에 쓴다.
+같은 이름의 파일이 있으면 생성을 중단한다. 워크플로는 본문 파일을 `gh release create --notes-file`로
+전달하고 SPK와 업스트림 자료를 함께 첨부한다.

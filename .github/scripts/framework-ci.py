@@ -1,17 +1,20 @@
 """Exercise package contracts on a Linux CI runner without installing any SPK."""
 
+import hashlib
 import html
+import io
 import json
 import os
 import shutil
 import subprocess
 import tempfile
 import tomllib
+from contextlib import redirect_stdout
 from dataclasses import replace
 from pathlib import Path
 
-from spkbuild import impact, policy
-from spkbuild.assemble import render_templates
+from spkbuild import cli, impact, policy
+from spkbuild.assemble import render_templates, spk_filename
 from spkbuild.manifest import ManifestError, discover_packages
 
 
@@ -151,11 +154,46 @@ def check_removal(package, channel, files):
                     require(len(lines) == 3 and warning in lines[1], f"missing warning: {case}")
 
 
+def check_release_notes(package):
+    channel = package.channels["stable"]
+    with tempfile.TemporaryDirectory(prefix="release-notes-ci-") as directory:
+        dist = Path(directory)
+        for arch in package.arches:
+            (dist / spk_filename(package, channel, arch)).write_bytes(arch.encode())
+
+        def notes(*options):
+            output = io.StringIO()
+            args = ["release-notes", package.name, "--channel", "stable", "--dist", directory]
+            with redirect_stdout(output):
+                require(cli.main([*args, *options]) == 0, "release notes generation failed")
+            return output.getvalue()
+
+        full = notes()
+        summary = notes("--split-provenance")
+        asset = dist / f"{channel.release_tag}-provenance.md"
+        details = asset.read_text(encoding="utf-8")
+        require(asset.name in summary, "missing provenance asset name")
+        digest = hashlib.sha256(asset.read_bytes()).hexdigest()
+        require(digest in summary, "wrong provenance digest")
+        prefix, separator, suffix = full.partition(details)
+        require(separator and suffix.startswith("\n### SPK SHA-256"), "incomplete upstream data")
+        require(summary.startswith(prefix), "release summary changed the installation guidance")
+        require(len(summary.encode()) < 16 * 1024, "oversized release summary")
+        require("### PostgreSQL 런타임" not in summary, "runtime tables still in the summary")
+        require(
+            summary.split("### SPK SHA-256")[1] == full.split("### SPK SHA-256")[1],
+            "SPK checksums or build instructions changed",
+        )
+        for version in package.upstream.runtime_versions:
+            require(f"### PostgreSQL 런타임 {version}\n" in details, "missing runtime")
+
+
 def main():
     packages = discover_packages(Path.cwd())
     by_name = {pkg.name: pkg for pkg in packages}
     forgejo = by_name["forgejo"]
     postgres = by_name["postgresql"]
+    check_release_notes(postgres)
     require(policy.pkg_deps(forgejo.dependencies) == b"[Git]\n", "optional service forced")
     require(not policy.pkg_deps(by_name["miniflux"].dependencies), "manual DB blocked")
     require(

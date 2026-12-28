@@ -298,7 +298,14 @@ def cmd_release_notes(args: argparse.Namespace) -> int:
     pkg = find_package(_repo_root(), args.package)
     if args.channel not in pkg.channels:
         raise ManifestError(f"{pkg.name}: unknown channel '{args.channel}' {sorted(pkg.channels)}")
-    print(release_notes(pkg, pkg.channels[args.channel], Path(args.dist).resolve()))
+    print(
+        release_notes(
+            pkg,
+            pkg.channels[args.channel],
+            Path(args.dist).resolve(),
+            split_provenance=args.split_provenance,
+        )
+    )
     return 0
 
 
@@ -403,6 +410,11 @@ def _parser() -> argparse.ArgumentParser:
     notes.add_argument("package")
     notes.add_argument("--channel", required=True)
     notes.add_argument("--dist", default="dist", help="directory holding the built SPKs")
+    notes.add_argument(
+        "--split-provenance",
+        action="store_true",
+        help="write upstream details to a new <tag>-provenance.md in --dist and print a summary",
+    )
 
     catalog = sub.add_parser(
         "catalog", help="write the static Package Center source from released SPKs"
