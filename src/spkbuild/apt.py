@@ -235,12 +235,17 @@ def _candidates(
             # "Source: name (version)"; both default to the binary package's own.
             source, _, source_version = stanza.get("Source", name).partition(" ")
             filename = stanza["Filename"]
-            # Some publishers place artifacts next to the verified Packages index.
-            directory, _, asset = filename.rpartition("/")
-            adjacent = directory == index_dir and re.fullmatch(
-                r"[a-zA-Z0-9][a-zA-Z0-9.+_~-]*\.deb", asset
+            # A flat index can only name files at its own root.
+            if not index_dir:
+                filename = filename.removeprefix("./")
+            directory, separator, asset = filename.rpartition("/")
+            adjacent = (
+                directory == index_dir
+                and bool(separator) == bool(index_dir)
+                and re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9.+_~-]*\.deb", asset)
             )
-            if not (filename.startswith("pool/") or adjacent) or ".." in filename.split("/"):
+            pooled = bool(index_dir) and filename.startswith("pool/")
+            if not (pooled or adjacent) or ".." in filename.split("/"):
                 raise ValueError(f"unexpected Filename '{filename}'")
             compare_versions(version, version)  # reject malformed versions here
             yield Candidate(
@@ -262,7 +267,8 @@ def _suite_index(
     source: AptSource, suite: str, debarch: str, home: Path, tmp: Path
 ) -> tuple[str, str]:
     """(verified Packages text, signer fingerprints) of one suite and architecture."""
-    base = f"{source.url}/dists/{suite}"
+    base = source.url if source.component is None else f"{source.url}/dists/{suite}"
+    prefix = "" if source.component is None else f"{source.component}/binary-{debarch}/"
     # A repository without by-hash files may publish a new Release between our two
     # downloads; one retry covers that race, anything else is an error.
     for attempt in (1, 2):
@@ -277,21 +283,20 @@ def _suite_index(
         if release.valid_until is not None and release.valid_until < datetime.now(UTC):
             raise UpstreamError(f"{base}: Release expired at {release.valid_until}")
 
-        directory = f"{source.component}/binary-{debarch}"
-        listed = [f for f in _INDEX_FORMATS if f"{directory}/{f[0]}" in release.sha256]
+        listed = [f for f in _INDEX_FORMATS if f"{prefix}{f[0]}" in release.sha256]
         if not listed:
-            raise UpstreamError(f"{base}: Release lists no Packages index in {directory}")
+            raise UpstreamError(f"{base}: Release lists no Packages index under {prefix or 'root'}")
         name, decompress = listed[0]
-        digest, size = release.sha256[f"{directory}/{name}"]
+        digest, size = release.sha256[f"{prefix}{name}"]
         leaf = f"by-hash/SHA256/{digest}" if release.acquire_by_hash else name
         index_path = tmp / f"{source.name}-{suite}-{debarch}-{name}"
-        download(f"{base}/{directory}/{leaf}", index_path)
+        download(f"{base}/{prefix}{leaf}", index_path)
         if index_path.stat().st_size == size and sha256_file(index_path) == digest:
             text = decompress(index_path.read_bytes()).decode("utf-8")
             return text, ",".join(sorted(signers))
         if release.acquire_by_hash or attempt == 2:
             break
-    raise UpstreamError(f"{base}/{directory}/{name}: does not match the signed Release")
+    raise UpstreamError(f"{base}/{prefix}{name}: does not match the signed Release")
 
 
 def load_candidates(up: AptUpstream, arch: str, tmp: Path) -> list[Candidate]:
@@ -303,7 +308,11 @@ def load_candidates(up: AptUpstream, arch: str, tmp: Path) -> list[Candidate]:
         with _source_keyring(source, tmp) as home:
             for suite in source.suites:
                 text, signed_by = _suite_index(source, suite, debarch, home, tmp)
-                index_dir = f"dists/{suite}/{source.component}/binary-{debarch}"
+                index_dir = (
+                    ""
+                    if source.component is None
+                    else f"dists/{suite}/{source.component}/binary-{debarch}"
+                )
                 found.extend(_candidates(source.name, text, wanted, debarch, signed_by, index_dir))
     return found
 
@@ -381,7 +390,7 @@ def _pin(up: AptUpstream, candidate: Candidate, cache_dir: Path) -> LockEntry:
     """Download the .deb, check it against the signed index and build its lock entry."""
     source = up.sources[candidate.repository]
     url = f"{source.url}/{candidate.filename}"
-    asset = candidate.filename.rsplit("/", 1)[1]
+    asset = candidate.filename.rsplit("/", 1)[-1]
     artifact = cache_dir / asset
     if not artifact.exists() or sha256_file(artifact) != candidate.sha256:
         download(url, artifact)

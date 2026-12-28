@@ -131,7 +131,8 @@ packages:
     category: personal-cloud
     purpose: 사진과 동영상 관리
   - name: Audiobookshelf
-    blocker: 공식 Debian 설치 안내는 amd64 전용이며 aarch64 배포물과 FFmpeg 호환성 확인 필요
+    path: packages/audiobookshelf
+    blocker: 서명된 apt 색인은 amd64 전용이며 aarch64 배포물과 FFmpeg 호환성 확인 필요
     status: planned
     category: personal-cloud
     purpose: 오디오북 및 팟캐스트 관리

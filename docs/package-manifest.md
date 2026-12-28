@@ -113,7 +113,13 @@ libpq5 = ["pgdg"]
   `1.145.0+ds1-2`는 채널 `1.145.0`과 대응한다. 잠금과 다운그레이드 검사는 Debian 버전 전체를 쓴다.
 - 선택하는 패키지는 모두 명시한다. `Depends:`를 따라가지 않는다. 빠진 라이브러리는 빌드의 ELF 검사가 알려 준다.
 - 정의한 저장소를 쓰지 않거나, 정의하지 않은 저장소를 참조하면 오류다. 한 패키지를 두 번 선택할 수 없다.
-- 서명된 색인의 `Filename`은 `pool/` 아래 또는 해당 색인과 같은 `dists/<suite>/<component>/binary-<arch>/` 바로 아래의 .deb 파일을 가리킨다.
+- 기본 형식에서 서명된 색인의 `Filename`은 `pool/` 아래 또는 해당 색인과 같은 `dists/<suite>/<component>/binary-<arch>/` 바로 아래의 .deb 파일을 가리킨다.
+- 저장소 루트에 `Release`, `Release.gpg`, `Packages` 색인이 함께 있는 경우에만 해당
+  `[upstream.sources.<이름>]`에 `flat = true`를 지정한다. `component`는 생략하고
+  `suites`에는 서명된 `Codename` 하나만 쓴다. 예를 들어 `suites = ["stable"]`이다.
+  색인은 기본 형식과 같은 압축 형식과 서명·만료·해시 검사를 거친다. 아키텍처는 각 항목에서 확인한다.
+  `Filename`은 루트 바로 아래의 `파일명.deb` 또는 `./파일명.deb`만 허용한다.
+  `archive_url`의 `{filename}`에는 앞의 `./`를 뺀 이름이 들어간다. `source_page`에는 `{pool_dir}`를 쓸 수 없다.
 - `archive_url`은 저장소가 파일을 지운 뒤의 대체 다운로드 위치다. `{sha1}`은 snapshot.debian.org의 `/file/<sha1>` 형식에 쓴다.
   릴리스 경로에는 소스 버전 `{source_version}`과 디렉터리를 제외한 파일명 `{asset}`을 쓸 수 있다.
 - `source_page`는 릴리스 노트의 대응 소스 링크다. `{pool_dir}`은 `.deb`가 있던 pool 디렉터리다.

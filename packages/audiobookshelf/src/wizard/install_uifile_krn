@@ -1,0 +1,28 @@
+[
+  {
+    "step_title": "Audiobookshelf 앱 데이터",
+    "items": [
+      {
+        "type": "textfield",
+        "desc": "설정 DB와 메타데이터를 보관할 로컬 전용 공유 폴더를 지정하세요. 새 설치에는 빈 폴더를, 재설치에는 원래 폴더를 선택하세요.",
+        "subitems": [
+          {
+            "key": "wizard_share_name",
+            "desc": "공유 폴더",
+            "defaultValue": "@PKG_ID@",
+            "validator": {
+              "allowBlank": false,
+              "regex": {
+                "expr": "/^[\\w _-]+$/",
+                "errorText": "최상위 공유 폴더 이름을 입력하세요."
+              }
+            }
+          }
+        ]
+      },
+      {
+        "desc": "원본 미디어는 다른 폴더에 보관하고 패키지 계정에 읽기 권한만 부여하세요. 여기에는 미디어 폴더를 지정하지 마세요."
+      }
+    ]
+  }
+]
