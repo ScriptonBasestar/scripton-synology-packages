@@ -214,17 +214,16 @@ class Instance:
     def check_rules(self, hba, ident):
         refs = acl.references(hba, ident)
         if not self.running:
-            if (hba or ident) and not any(
-                (row["hba"], row["ident"]) == (hba, ident) for row in self.state["history"]
-            ):
-                raise Error("중지 상태에서는 기존 접속 규칙 복원 또는 제거만 가능합니다.")
+            if hba or ident:
+                raise Error("역할 권한 검사를 위해 서버 실행 중에 접속 규칙을 복원하세요.")
             return
         if not refs["roles"]:
             return
         catalog = self.query("""
             SELECT json_build_object(
-              'roles', ARRAY(SELECT rolname FROM pg_roles WHERE rolcanlogin AND NOT
+              'roles', ARRAY(SELECT rolname FROM pg_catalog.pg_roles r WHERE rolcanlogin AND NOT
                 (rolsuper OR rolcreaterole OR rolcreatedb OR rolreplication OR rolbypassrls)
+                AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_auth_members m WHERE m.member = r.oid)
                 AND rolname <> 'scripton_monitor'),
               'databases', ARRAY(SELECT datname FROM pg_database
                                  WHERE datallowconn AND NOT datistemplate),
@@ -248,17 +247,27 @@ class Instance:
                 raise Error("해당 복원 지점을 찾을 수 없습니다.")
         if any(len(source[key].encode()) > LIMIT for key in ("config", "hba", "ident")):
             raise Error("파일별 편집 한도는 64 KiB입니다.")
+        preserve_rules = (
+            not self.running and form.get("restore_id") and (source["hba"] or source["ident"])
+        )
+        if preserve_rules:
+            source = dict(source, hba=self.current["hba"], ident=self.current["ident"])
         values = schema.validate(schema.parse(source["config"]), metadata=self.meta)
         hba, ident, warnings = acl.rewrite(
             self.files[HBA], self.files[IDENT], source["hba"], source["ident"]
         )
         config = schema.render(values)
         updated = {CONFIG: HEADER + config if values else None, HBA: hba, IDENT: ident}
+        if any(len((value or "").encode()) > 1048576 for value in updated.values()):
+            raise Error("변경 후 파일이 관리 한도를 초과합니다.")
+        final = projection({**self.files, **updated})
+        if preserve_rules:
+            warnings.append("중지 상태에서는 서버 설정만 복원하고 현재 인증 규칙을 유지합니다.")
         changed = {k: v for k, v in updated.items() if self.files[k] != v}
         if not changed:
             raise Error("변경된 설정이 없습니다.")
         if HBA in changed or IDENT in changed:
-            self.check_rules(source["hba"], source["ident"])
+            self.check_rules(final["hba"], final["ident"])
             for key, filename in (("hba_file", HBA), ("ident_file", IDENT)):
                 if self.setting(key) != str(self.data / filename):
                     raise Error("외부 인증 파일을 사용하는 인스턴스입니다.")
@@ -280,13 +289,13 @@ class Instance:
             )
         preview = dict(
             config=config,
-            hba=source["hba"],
-            ident=source["ident"],
+            hba=final["hba"],
+            ident=final["ident"],
             warnings=warnings,
             restart=restart,
             digest=self.digest(),
         )
-        return preview, changed, values
+        return preview, changed, final
 
     def start(self):
         pg.start_server(self.version, self.data, self.log)
@@ -307,7 +316,8 @@ class Instance:
         pg.atomic_json(self.path, self.state)
 
     def apply(self, form, user):
-        preview, changed, values = self.plan(form)
+        preview, changed, final = self.plan(form)
+        values = final["values"]
         mode = form.get("mode")
         if mode not in (("restart", "reload") if self.running else ("save",)):
             raise Error("서버 상태에 맞는 적용 방식을 선택하세요.")
@@ -400,7 +410,7 @@ class Instance:
                 "적용 검증에 실패해 이전 설정을 복원했습니다. 설정 출처와 로그를 확인하세요."
             ) from failure
         self.files.update(changed)
-        self.current = projection(self.files)
+        self.current = final
         if not self.running:
             self.meta = self.metadata()
         return self.view(
