@@ -10,7 +10,7 @@ import sys
 from dataclasses import asdict
 from pathlib import Path
 
-from . import candidates, impact, policy, scenarios
+from . import candidates, impact, policy, scenarios, source_lock
 from .apt import lock_apt_package
 from .assemble import (
     AssembleError,
@@ -73,6 +73,7 @@ def _source_date_epoch(repo_root: Path) -> int:
 
 def _check(repo_root: Path) -> list[str]:
     problems: list[str] = []
+    source_lock.validate(repo_root)
     packages = discover_packages(repo_root)
     impact.plan(packages, None)
     seen_ids: dict[str, str] = {}
@@ -305,6 +306,12 @@ def cmd_catalog(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_source_lock(args: argparse.Namespace) -> int:
+    result = source_lock.run(_repo_root(), args.package, args.inspect)
+    print(json.dumps(result, indent=2))
+    return 0
+
+
 def cmd_candidates(args: argparse.Namespace) -> int:
     rows = candidates.planned(_repo_root(), args.package)
     for row in rows:
@@ -332,6 +339,12 @@ def _parser() -> argparse.ArgumentParser:
     upgrade.add_argument("--installed", required=True, help="installed SPK version with revision")
     list_p = sub.add_parser("list", help="list packages and channels")
     list_p.add_argument("--json", action="store_true", help="machine-readable output")
+
+    src = sub.add_parser("source-lock", help="verify signed source inputs and lock them")
+    src.add_argument("package")
+    src.add_argument(
+        "--inspect", action="store_true", help="report evidence without writing a lock"
+    )
 
     pending = sub.add_parser("candidates", help="list planned packages and their blockers")
     pending.add_argument("package", nargs="?", help="planned product name (default: all)")
@@ -396,6 +409,7 @@ def main(argv: list[str] | None = None) -> int:
         "validate": cmd_validate,
         "list": cmd_list,
         "candidates": cmd_candidates,
+        "source-lock": cmd_source_lock,
         "lock": cmd_lock,
         "impact": cmd_impact,
         "upgrade-plan": cmd_upgrade_plan,

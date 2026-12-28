@@ -39,6 +39,42 @@ make lock PKG=forgejo                   # 버전 변경 후: 업스트림 다운
 make lock PKG=postgresql REFRESH=1      # apt 방식: 동봉 패키지를 최신으로 다시 선택
 ```
 
+## 서명된 소스 입력 확인
+
+`uv run --frozen spkbuild source-lock victorialogs --inspect`는 Git과 GPG를 사용해
+[VictoriaLogs의 소스 설정](../packages/victorialogs/source.toml)을 온라인으로 확인합니다.
+임시 저장소에 태그를 가져와 객체 무결성, 태그 이름, 태그·커밋·트리 ID와 두 서명의
+주 키 지문을 대조합니다. 소스는 체크아웃하거나 실행하지 않습니다. 결과 JSON에서
+`written_or_matched=false`는 잠금 파일을 쓰지 않은 조회 결과를 뜻합니다.
+
+`observed_primary`는 서명에서 관찰한 지문입니다. 릴리스 권한을 증명하지 않습니다.
+공식 키 근거와 두 빌더가 준비되지 않은 현재 상태에서 `--inspect`를 생략하면
+잠금을 거부합니다. 기존 `make lock`은 이 경로를 호출하지 않습니다.
+
+### 잠금에 필요한 입력
+
+- 새 버전은 태그·커밋·트리 ID를 검토하고 조회 결과의 `snapshot_sha256`을 대조합니다.
+  처음 해시를 조사할 때만 이 필드를 생략할 수 있습니다.
+- 배포자가 서명 권한을 부여한 키를 독립적으로 확인한 뒤 검토자가 `[authority]`의
+  `release_primary`와 `reference`에 주 키 지문과 근거 URL을 등록합니다. 도구는
+  지문 일치와 키 다운로드 주소와 다른 HTTPS 근거 주소를 검사합니다.
+  근거의 내용과 독립성은 사람이 검토해야 합니다.
+- `[builders.x86_64]`와 `[builders.aarch64]` 각각에 검토한 도구 묶음의 HTTPS 출처
+  `source`, `sha256`, `go_version`, `gcc_version`을 기록합니다. 각 묶음에는 해당
+  컴파일러와 시스템 라이브러리가 필요합니다. 보관소의 `sha256/<해시>/builder.tar`를
+  바이트 단위로 대조하며 다운로드나 실행, 내부 버전 검사는 수행하지 않습니다.
+
+`spkbuild source-lock victorialogs`는 위 조건이 충족되면 보관소에
+`sha256/<해시>/source.gitobjects`를 저장하고 패키지의 `source-locks/<태그>.json`에
+입력을 기록합니다. 보관소는 기존 `SPKBUILD_ARCHIVE` 설정을 따릅니다.
+소스 보관본은 태그·커밋과 해당 트리 전체의 중복 없는 객체 ID를 정렬해
+`git cat-file --batch`로 출력한 바이트입니다. 부모 커밋 이력은 제외합니다.
+심볼릭 링크, 서브모듈과 Git LFS 포인터는 지원하지 않습니다.
+
+같은 태그의 잠금 파일은 바이트가 같을 때만 재사용합니다. `make validate`는 오프라인으로
+소스 설정과 현재 태그의 기존 잠금 파일을 검사합니다. 빌더 실행이나 SPK 생성은
+[후속 빌드 단계](architecture.md#검증-순서와-중단-조건)에 속합니다.
+
 ## 계획 중인 패키지 조회
 
 `make candidates`는 [패키지 인덱스](../package-index.yaml)에서 계획 중인 제품의 배포처와 구현을 막는 조건을 읽습니다.

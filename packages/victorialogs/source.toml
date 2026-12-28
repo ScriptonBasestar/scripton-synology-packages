@@ -1,0 +1,11 @@
+# Inspection only. This observed signer is not a release authority pin.
+schema = 1
+repository = "VictoriaMetrics/VictoriaLogs"
+tag = "v1.57.0"
+tag_object = "cfe6a654cf6bde3f63537f186c2ca770c20d8c6e"
+commit = "0df6f2010a95c35d879a5d4a0854dd808a5f6010"
+tree = "88920e618048354762a1aaacb4ea641cc582e093"
+key_url = "https://github.com/func25.gpg"
+observed_primary = "7958688EAD03F2C42E2AD67B746D8D0E266CD0E5"
+recipe = "victoria-logs-community-v1"
+snapshot_sha256 = "16f8375d90818c89cf8e49927a392bc77db94485bd276d5e354316a944186640"
