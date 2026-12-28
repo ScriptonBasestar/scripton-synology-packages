@@ -43,7 +43,10 @@ tree and the embedded `app/vlselect/vmui` assets. The [production recipes](https
 use CGO on both targets, `x86_64-linux-gnu-gcc` or `aarch64-linux-gnu-gcc`,
 `-trimpath`, `-buildvcs=false`, static external linking and `netgo osusergo`.
 Pin `DATEINFO_TAG` and `BUILDINFO_TAG` from the [root Makefile](https://github.com/VictoriaMetrics/VictoriaLogs/blob/v1.57.0/Makefile)
-instead of deriving them from wall time and local Git state. No build was run.
+instead of deriving them from wall time and local Git state. The two pinned Go/GCC images have local archives.
+Use `source-builder victorialogs` to check those inputs. No VictoriaLogs build
+was run. Keep `source-build victorialogs` gated on verified release authority
+and a matching source lock. It compares two offline builds per target.
 
 Use `uv run --frozen spkbuild source-lock victorialogs --inspect` to recheck
 [source.toml](source.toml). Keep this file inspection-only until the primary

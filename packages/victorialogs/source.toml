@@ -9,3 +9,22 @@ key_url = "https://github.com/func25.gpg"
 observed_primary = "7958688EAD03F2C42E2AD67B746D8D0E266CD0E5"
 recipe = "victoria-logs-community-v1"
 snapshot_sha256 = "16f8375d90818c89cf8e49927a392bc77db94485bd276d5e354316a944186640"
+
+# Docker Official Image golang:1.27.5, Linux platform manifest digests.
+[platforms]
+x86_64 = "docker.io/library/golang@sha256:187ee4553ae5186379f8d809ee20c9d2936de4d3054a5deedc189ec6128be5f2"
+aarch64 = "docker.io/library/golang@sha256:18472be64fa41bf765d64a23f6e4098f52cc60f10bfb9e17fd217a08010a58ae"
+
+[builders.x86_64]
+source = "https://docker.io/library/golang@sha256:187ee4553ae5186379f8d809ee20c9d2936de4d3054a5deedc189ec6128be5f2"
+image_id = "sha256:187ee4553ae5186379f8d809ee20c9d2936de4d3054a5deedc189ec6128be5f2"
+go_version = "1.27.5"
+gcc_version = "14.2.0"
+sha256 = "1ddd9e04a91a9bf450d1a75e49bb40ef2bc67b6cfa8bd69d24318930ea1af178"
+
+[builders.aarch64]
+source = "https://docker.io/library/golang@sha256:18472be64fa41bf765d64a23f6e4098f52cc60f10bfb9e17fd217a08010a58ae"
+image_id = "sha256:18472be64fa41bf765d64a23f6e4098f52cc60f10bfb9e17fd217a08010a58ae"
+go_version = "1.27.5"
+gcc_version = "14.2.0"
+sha256 = "58f320feeee282e0e2f266783183bf117eadc605cd2a9ab0e52ed51aad55f57d"

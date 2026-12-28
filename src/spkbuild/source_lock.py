@@ -46,11 +46,19 @@ def _read(folder: Path) -> dict:
         if auth.get_str("reference", HTTPS_RE) == t.raw()["key_url"]:
             raise ManifestError(f"{path}: independent release authority reference required")
         auth.finish()
+    platforms = t.get_table("platforms")
+    for arch in _ARCHES:
+        platforms.get_str(arch, re.compile(r"docker\.io/library/golang@sha256:[a-f0-9]{64}"))
+    platforms.finish()
+    if len(set(platforms.raw().values())) != len(_ARCHES):
+        raise ManifestError(f"{path}: each target requires its own platform digest")
     if t.has("builders"):
         builders = t.get_table("builders")
         for arch in _ARCHES:
             item = builders.get_table(arch)
-            item.get_str("source", HTTPS_RE)
+            if item.get_str("source", HTTPS_RE) != "https://" + platforms.raw()[arch]:
+                raise ManifestError(f"{arch}: builder does not match pinned platform")
+            item.get_str("image_id", re.compile("sha256:[0-9a-f]{64}"))
             item.get_str("sha256", _SHA)
             item.get_str("go_version", re.compile(r"[0-9]+\.[0-9]+\.[0-9]+"))
             item.get_str("gcc_version", re.compile(r"[0-9][0-9a-zA-Z.+:~-]*"))
@@ -185,6 +193,11 @@ def _inspect(tmp: Path, source: dict, dest: Path) -> dict:
         tmp, "-c", "fetch.fsckObjects=true", "fetch", "--depth=1", "--no-tags", url, f"{ref}:{ref}"
     )
     _git(tmp, "fsck", "--full", "--no-dangling")
+    return _verified_record(tmp, source, dest)
+
+
+def _verified_record(tmp: Path, source: dict, dest: Path) -> dict:
+    ref = "refs/tags/" + source["tag"]
     expected = [source[k].encode() for k in ("tag_object", "commit", "tree")]
     if _git(tmp, "rev-parse", ref, ref + "^{commit}", ref + "^{tree}").splitlines() != expected:
         raise UpstreamError("tag moved or source object mismatch")
@@ -211,11 +224,12 @@ def _record(source: dict, digest: str, epoch: int) -> dict:
         "compilers": _ARCHES,
         "go_flags": ["-mod=vendor", "-trimpath", "-buildvcs=false", "-tags=netgo,osusergo"],
         "cgo_enabled": True,
-        "external_link_flags": ["-static"],
+        "link_flags": ["-s", "-w", "-buildid="],
+        "external_link_flags": ["-static", "-Wl,--build-id=none"],
     }
 
 
-def _publish(path: Path, src: Path) -> None:
+def _publish(path: Path, src: Path, *, executable: bool = False) -> None:
     # Create-only publication even when two lock commands race.
     if path.parent.parent.is_symlink() or path.parent.is_symlink() or path.is_symlink():
         raise UpstreamError(f"unexpected link: {path}")
@@ -223,6 +237,8 @@ def _publish(path: Path, src: Path) -> None:
     with tempfile.TemporaryDirectory(dir=path.parent) as staging:
         pending = Path(staging) / "pending"
         shutil.copyfile(src, pending)
+        if executable:
+            pending.chmod(0o755)
         try:
             os.link(pending, path)
         except FileExistsError:
@@ -230,11 +246,17 @@ def _publish(path: Path, src: Path) -> None:
                 raise UpstreamError(f"refusing to replace different locked bytes: {path}") from None
 
 
-def run(root: Path, name: str, inspect: bool) -> dict:
+def inputs(root: Path, name: str) -> tuple[Path, dict]:
     if not NAME_RE.fullmatch(name):
         raise ManifestError("invalid source package name")
     folder = root / "packages" / name
-    source = _read(folder)
+    if folder.is_symlink():
+        raise ManifestError("linked source directory")
+    return folder, _read(folder)
+
+
+def run(root: Path, name: str, inspect: bool) -> dict:
+    folder, source = inputs(root, name)
     try:
         if not inspect:
             _require_inputs(source)
@@ -261,6 +283,7 @@ def run(root: Path, name: str, inspect: bool) -> dict:
             if not inspect:
                 dest = archive_root() / "sha256" / record["snapshot_sha256"] / snapshot.name
                 _publish(dest, snapshot)
+                _publish(dest.with_name("signer.gpg"), tmp / "key.gpg")
                 data = tmp / "lock.json"
                 data.write_bytes(encoded)
                 _publish(lock, data)

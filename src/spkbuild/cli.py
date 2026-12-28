@@ -10,7 +10,7 @@ import sys
 from dataclasses import asdict
 from pathlib import Path
 
-from . import candidates, impact, policy, scenarios, source_lock
+from . import candidates, impact, policy, scenarios, source_build, source_lock
 from .apt import lock_apt_package
 from .assemble import (
     AssembleError,
@@ -306,6 +306,14 @@ def cmd_catalog(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_source_build(args: argparse.Namespace) -> int:
+    result = source_build.run(
+        _repo_root(), args.package, args.arch, args.command == "source-builder"
+    )
+    print(json.dumps(result, indent=2))
+    return 0
+
+
 def cmd_source_lock(args: argparse.Namespace) -> int:
     result = source_lock.run(_repo_root(), args.package, args.inspect)
     print(json.dumps(result, indent=2))
@@ -339,6 +347,14 @@ def _parser() -> argparse.ArgumentParser:
     upgrade.add_argument("--installed", required=True, help="installed SPK version with revision")
     list_p = sub.add_parser("list", help="list packages and channels")
     list_p.add_argument("--json", action="store_true", help="machine-readable output")
+
+    for action, description in (
+        ("source-builder", "inspect and archive preloaded native Linux builder images"),
+        ("source-build", "build locked source twice offline and compare static executables"),
+    ):
+        target = sub.add_parser(action, help=description)
+        target.add_argument("package")
+        target.add_argument("--arch", choices=("x86_64", "aarch64"))
 
     src = sub.add_parser("source-lock", help="verify signed source inputs and lock them")
     src.add_argument("package")
@@ -410,6 +426,8 @@ def main(argv: list[str] | None = None) -> int:
         "list": cmd_list,
         "candidates": cmd_candidates,
         "source-lock": cmd_source_lock,
+        "source-builder": cmd_source_build,
+        "source-build": cmd_source_build,
         "lock": cmd_lock,
         "impact": cmd_impact,
         "upgrade-plan": cmd_upgrade_plan,

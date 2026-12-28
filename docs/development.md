@@ -48,7 +48,7 @@ make lock PKG=postgresql REFRESH=1      # apt 방식: 동봉 패키지를 최신
 `written_or_matched=false`는 잠금 파일을 쓰지 않은 조회 결과를 뜻합니다.
 
 `observed_primary`는 서명에서 관찰한 지문입니다. 릴리스 권한을 증명하지 않습니다.
-공식 키 근거와 두 빌더가 준비되지 않은 현재 상태에서 `--inspect`를 생략하면
+공식 릴리스 키의 권한 근거가 확인되지 않은 현재 상태에서 `--inspect`를 생략하면
 잠금을 거부합니다. 기존 `make lock`은 이 경로를 호출하지 않습니다.
 
 ### 잠금에 필요한 입력
@@ -59,21 +59,40 @@ make lock PKG=postgresql REFRESH=1      # apt 방식: 동봉 패키지를 최신
   `release_primary`와 `reference`에 주 키 지문과 근거 URL을 등록합니다. 도구는
   지문 일치와 키 다운로드 주소와 다른 HTTPS 근거 주소를 검사합니다.
   근거의 내용과 독립성은 사람이 검토해야 합니다.
-- `[builders.x86_64]`와 `[builders.aarch64]` 각각에 검토한 도구 묶음의 HTTPS 출처
-  `source`, `sha256`, `go_version`, `gcc_version`을 기록합니다. 각 묶음에는 해당
-  컴파일러와 시스템 라이브러리가 필요합니다. 보관소의 `sha256/<해시>/builder.tar`를
-  바이트 단위로 대조하며 다운로드나 실행, 내부 버전 검사는 수행하지 않습니다.
+- `[platforms]`에 Linux 아키텍처별 공식 Go 이미지 다이제스트를 고정합니다.
+  각 `[builders.<아키텍처>]`에 출처, 이미지 ID, Go와 GCC 버전, 보관본 SHA-256을 기록합니다.
+  잠금 시에는 보관본 해시를 대조합니다.
 
 `spkbuild source-lock victorialogs`는 위 조건이 충족되면 보관소에
-`sha256/<해시>/source.gitobjects`를 저장하고 패키지의 `source-locks/<태그>.json`에
+`sha256/<해시>/source.gitobjects`와 같은 폴더의 공개 키 `signer.gpg`를 저장하고 패키지의 `source-locks/<태그>.json`에
 입력을 기록합니다. 보관소는 기존 `SPKBUILD_ARCHIVE` 설정을 따릅니다.
 소스 보관본은 태그·커밋과 해당 트리 전체의 중복 없는 객체 ID를 정렬해
 `git cat-file --batch`로 출력한 바이트입니다. 부모 커밋 이력은 제외합니다.
 심볼릭 링크, 서브모듈과 Git LFS 포인터는 지원하지 않습니다.
 
 같은 태그의 잠금 파일은 바이트가 같을 때만 재사용합니다. `make validate`는 오프라인으로
-소스 설정과 현재 태그의 기존 잠금 파일을 검사합니다. 빌더 실행이나 SPK 생성은
-[후속 빌드 단계](architecture.md#검증-순서와-중단-조건)에 속합니다.
+소스 설정과 현재 태그의 기존 잠금 파일을 검사합니다.
+
+### VictoriaLogs 격리 빌드
+
+두 명령 모두 기본으로 x86_64와 aarch64를 처리합니다. 한 대상만 지정하려면
+`--arch x86_64` 또는 `--arch aarch64`를 덧붙입니다.
+
+1. `uv run --frozen spkbuild source-builder victorialogs`는 로컬 Docker의 고정 이미지를
+   조회하고 Go 1.27.5와 GCC 14.2.0, 대상 아키텍처를 확인합니다. 보관소의
+   `sha256/<해시>/builder.tar`를 검사하거나 이미지에서 내보냅니다. 다시 내보낸 파일도
+   기존 해시와 일치해야 하므로 원본 보관 파일을 보존합니다. Docker는 로컬 Unix 소켓
+   (`DOCKER_HOST`, 기본 `unix:///var/run/docker.sock`)을 사용하며 이미지를 자동으로
+   다운로드하거나 가져오지 않습니다.
+2. 서명 권한 확인과 소스 잠금이 끝나면 `uv run --frozen spkbuild source-build victorialogs`로
+   보관한 객체와 공개 키에서 서명과 잠금 내용을 다시 검증합니다. 빌더 보관본과
+   고정 이미지가 모두 필요합니다. 네트워크와 호스트 디렉터리 연결 없이 읽기 전용
+   컨테이너에서 일반 사용자로 동봉된 의존성을 빌드합니다. 각 컨테이너는 CPU 4개,
+   메모리 6 GiB, 임시 작업 공간 4 GiB로 제한합니다.
+3. 대상별로 새 컨테이너 두 개에서 얻은 ELF의 아키텍처와 동적 라이브러리 의존성 유무를
+   검사합니다. 모든 요청 대상에서 각각 두 SHA-256이 같아야
+   `build/source/victorialogs/<태그>/<아키텍처>/<해시>/victoria-logs`에 저장합니다.
+   이 단계는 SPK를 만들거나 DSM에서 실행하지 않습니다.
 
 ## 계획 중인 패키지 조회
 
