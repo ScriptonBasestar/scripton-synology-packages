@@ -27,3 +27,30 @@ Use the lock generator for actual pins.
   Reject incomplete state and preserve existing users, metadata and progress on reinstall.
 - Before shipping, resume playback after a restart with a read-only library and check that
   media hashes are unchanged. Record hardware verification separately for each architecture.
+
+## 3.0.1 amd64 static assessment (2026-12-28)
+
+The signed index matched the 34,586,808-byte Debian archive by size and SHA-256.
+The executable requires GLIBCXX through 3.4.21 and CXXABI through 1.3.11.
+Using the PostgreSQL manifest's DSM host libraries and glibc 2.36 as a comparison,
+`load_problems` reported missing `libgcc_s.so.1` and `libstdc++.so.6`. It reported
+no problems after adding the Debian amd64 payload from `libgcc-s1`, `libstdc++6`
+and `gcc-12-base` (12.2.0-14+deb12u1), checked against the PostgreSQL 15.19 lock.
+This comparison does not establish DSM runtime compatibility. Generate independent
+pins for this product. The app archive lacks `usr/share/doc/audiobookshelf/copyright`;
+verify the matching upstream license and include it before packaging.
+Preserve hidden files under `client-react/.next`.
+
+- [BinaryManager.js](https://github.com/advplyr/audiobookshelf/blob/v3.0.1/server/managers/BinaryManager.js)
+  can download missing binaries, including an optional SQLite extension. Neither FFmpeg
+  nor FFprobe was present in the archive. Validate both locked executables independently,
+  set absolute `FFMPEG_PATH` and `FFPROBE_PATH`, then use `SKIP_BINARIES_CHECK=1` to
+  prevent runtime downloads. The flag alone does not verify the executables.
+- [Server.js](https://github.com/advplyr/audiobookshelf/blob/v3.0.1/server/Server.js)
+  accepts an empty initial password. For a fresh share only, evaluate a private Unix socket
+  under a package-owned 0700 directory during postinst. The server chmods the socket to
+  0666, so the parent must restrict access before startup. Send a generated nonempty
+  password in the POST /init body under `newRoot`, without logging it or putting it in
+  argv. Require successful initialization and GET /status with `isInit=true` after restart
+  before exposing TCP. Never initialize an existing share based on a failed status probe.
+  This flow has only been inspected in source.
