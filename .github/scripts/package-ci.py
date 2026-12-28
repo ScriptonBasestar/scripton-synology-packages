@@ -113,8 +113,9 @@ def check_config(name, channel, files, payload, arch):
         require(
             channel.mode == "cli"
             and not channel.ports
-            and all(payload[p].mode == 0o755 for p in ("bin/kopia", "bin/kopia-state")),
-            "Kopia must be a port-free CLI with executable state and command wrappers",
+            and payload["bin/kopia"].mode == 0o755
+            and payload["bin/kopia-state"].mode == 0o644,
+            "Kopia must be a port-free CLI with an executable command and a sourced state file",
         )
         return
     require(channel.mode == "service", "service must be startable")
