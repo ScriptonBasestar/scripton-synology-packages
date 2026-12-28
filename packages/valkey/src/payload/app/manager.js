@@ -152,7 +152,8 @@ function monitor(parent, item) {
     const labels = {
         used_memory: "사용 메모리", used_memory_peak: "최대 사용 메모리",
         connected_clients: "연결 수", uptime_in_seconds: "가동 시간",
-        keys: "키 수", evicted_keys: "삭제된 키 수"
+        keys: "키 수", evicted_keys: "삭제된 키 수",
+        keyspace_hits: "키 조회 성공", keyspace_misses: "키 조회 실패", hit_rate: "키 적중률"
     };
     const fields = {};
     for (const [key, title] of Object.entries(labels)) {
@@ -168,6 +169,10 @@ function monitor(parent, item) {
         try {
             const result = await request({action: "stats", instance: item.name});
             for (const [key, value] of Object.entries(fields)) {
+                if (key === "hit_rate") {
+                    value.textContent = result.hit_rate === null ? "조회 기록 없음" : result.hit_rate + "%";
+                    continue;
+                }
                 const n = Number(result[key]);
                 value.textContent = !Number.isFinite(n) ? "—" : key.startsWith("used_memory")
                     ? (n / 1048576).toFixed(1) + " MiB" : n.toLocaleString() + (key === "uptime_in_seconds" ? "초" : "");
@@ -211,23 +216,32 @@ function card(item) {
         ? "Forgejo " + item.forgejo.channel.toUpperCase() + " · " + item.forgejo.instance
         : item.name;
     const status = slot("status");
-    status.textContent = item.running ? "실행 중" : "중지됨";
-    status.className = "badge " + (item.running ? "bg-green-lt" : "bg-secondary-lt");
+    status.textContent = item.failed ? "기동 상태 확인 필요" : item.running ? "실행 중" : "중지됨";
+    status.className = "badge " + (item.failed ? "bg-red-lt" : item.running ? "bg-green-lt" : "bg-secondary-lt");
     slot("meta").textContent = "127.0.0.1:" + item.port + " · " + item.username + " · " +
         item.maxmemory_mb + " MiB · " + persistence[item.persistence] + " · " + (item.enabled ? "자동 시작" : "수동 시작");
-    const command = item.running ? "stop" : "start";
-    const label = item.running ? "중지" : "시작";
     if (!item.forgejo || (item.enabled && !item.running)) {
+        const label = item.running ? "중지" : "시작";
         slot("actions").append(button(label, () => {
             if (item.running && !window.confirm(item.name + "을 중지하면 앱 연결이 끊깁니다. 계속할까요?")) return;
-            operate({action: command, instance: item.name}, label);
+            operate({action: item.running ? "stop" : "start", instance: item.name}, label);
         }, item.running ? "btn-outline-secondary" : "btn-primary"));
+    }
+    if (item.forgejo && (item.running || item.enabled)) {
+        slot("actions").append(button("중지 및 자동 시작 해제", () => {
+            if (!window.confirm("Forgejo 캐시와 세션 연결이 끊깁니다. 서버를 중지하고 자동 시작을 해제할까요? 데이터는 보관됩니다.")) return;
+            operate({action: "stop", instance: item.name, expected: item.revision}, "중지 및 자동 시작 해제");
+        }));
     }
     const sections = slot("sections");
     if (item.running) monitor(sections, item);
+    if (item.backup_error) sections.append(element("p", "백업 목록을 확인할 수 없습니다.", "alert alert-danger"));
     if (item.forgejo) {
-        if (!item.enabled) sections.append(element("p", "발급 대기 중 · Forgejo에서 자동 연결을 다시 시도하세요.", "mt-2"));
-        sections.append(element("p", "Forgejo 전용 · " + policies[item.policy] + " · " + item.name, "mt-2"));
+        const installation = item.forgejo.installation || "기존 설치";
+        sections.append(element("p", "설치 ID " + installation + " · " + policies[item.policy], "mt-2"));
+        if (!item.enabled) {
+            sections.append(element("p", "미사용 후보 · Forgejo에서 자동 연결을 다시 선택하면 재활성화할 수 있습니다.", "mt-2"));
+        }
         return node;
     }
     const settings = section(sections, "메모리 및 영속성");
@@ -247,6 +261,9 @@ async function refresh() {
     const result = await request();
     const saved = ManagerCards.capture(container);
     container.replaceChildren(...result.instances.map(card));
+    if (result.failures?.length) {
+        container.prepend(element("p", "설정을 읽을 수 없는 인스턴스 · " + result.failures.join(", "), "alert alert-danger"));
+    }
     ManagerCards.restore(container, saved);
     document.querySelector("#create").hidden = false;
 }

@@ -73,7 +73,14 @@ start_instance() {
     [ -f "${app_ini}" ] || { fail "missing instance configuration: ${app_ini}"; return 1; }
     if running_pid >/dev/null; then return 0; fi
     require_git || return 1
-    /usr/bin/python3 -I "${TARGET_DIR}/lib/valkey_link.py" "${app_ini}" "$1" --wait || return 1
+    wait_budget=8
+    if [ "${command_name}" = package-start ]; then
+        uptime=$(uptime_seconds) || return 1
+        wait_budget=$((dependency_deadline - uptime))
+        if [ "$wait_budget" -lt 0 ]; then wait_budget=0; fi
+    fi
+    VALKEY_WAIT_SECONDS="$wait_budget" \
+        /usr/bin/python3 -I "${TARGET_DIR}/lib/valkey_link.py" "${app_ini}" "$1" --wait || return 1
     mkdir -p "$(dirname "${PID_FILE}")" "${home}" || { fail "cannot prepare instance runtime"; return 1; }
     cd "${work}" || return 1
     ready_url=""
@@ -359,33 +366,19 @@ case "${command_name}" in
         fi
         printf 'archived: %s\n' "${archive_dir}/instance" ;;
     package-start)
-        result=0
-        started=""
+        # DSM tracks the management plane. A stopped application must be
+        # repairable without taking down healthy siblings or the Manager.
         items=$(list_instances) || exit 1
+        boot_started=$(uptime_seconds) || exit 1
+        dependency_deadline=$((boot_started + 60))
+        cat /proc/sys/kernel/random/boot_id >"${package_state}" || { fail "cannot record package state"; exit 1; }
         for item in ${items}; do
-            select_instance "${item}" || { result=1; continue; }
+            select_instance "${item}" || continue
             [ ! -f "${disabled}" ] || continue
-            was_running=0
-            if running_pid >/dev/null; then was_running=1; fi
-            if start_instance "${item}"; then
-                if [ "${was_running}" -eq 0 ]; then
-                    started="${started} ${item}"
-                fi
-            else
-                result=1
+            if ! start_instance "${item}"; then
+                echo "Forgejo instance ${item} failed to start; check Manager" >&2
             fi
-        done
-        if [ "${result}" -eq 0 ] && ! cat /proc/sys/kernel/random/boot_id >"${package_state}"; then
-            fail "cannot record package state"
-            result=1
-        fi
-        if [ "${result}" -ne 0 ]; then
-            rm -f "${package_state}" || fail "cannot clear failed package state"
-            for item in ${started}; do
-                stop_instance "${item}" || fail "cannot stop partially started instance ${item}"
-            done
-            exit 1
-        fi ;;
+        done ;;
     package-stop)
         result=0
         items=$(list_instances) || exit 1
@@ -399,10 +392,5 @@ case "${command_name}" in
         boot_id=$(cat /proc/sys/kernel/random/boot_id) || { fail "cannot read boot identity"; exit 1; }
         recorded_boot=$(cat "${package_state}") || { fail "cannot read package state"; exit 1; }
         [ "${boot_id}" = "${recorded_boot}" ] || exit 3
-        items=$(list_instances) || exit 1
-        for item in ${items}; do
-            select_instance "${item}" || exit 1
-            [ ! -f "${disabled}" ] || continue
-            running_pid >/dev/null || exit 3
-        done ;;
+        exit 0 ;;
 esac

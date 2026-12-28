@@ -104,7 +104,8 @@ function form(parent, action, title, fields, name) {
     };
     return button;
 }
-const columns={name:"이름",owner:"소유자",bytes:"크기 (바이트)",allow_connections:"접속 허용",
+const columns={name:"이름",owner:"소유 역할",bytes:"크기",allow_connections:"접속 허용",
+    owned_databases:"소유 DB",applications:"접속 앱",application:"앱 이름",idle_candidate:"점검 후보",
     connections:"연결 수",can_login:"로그인 허용",superuser:"슈퍼유저",member_of:"소속 역할",
     pid:"PID",database:"DB",username:"사용자",state:"상태",wait_event_type:"대기 유형",
     wait_event:"대기 이벤트",backend_type:"프로세스 유형",started_at:"연결 시각"};
@@ -118,7 +119,17 @@ function table(rows) {
     const body=t.createTBody();
     for (const row of rows) {
         const tr=body.insertRow();
-        for (const key of keys) tr.insertCell().textContent = row[key] ?? "—";
+        for (const key of keys) {
+            const value=row[key];
+            const cell=tr.insertCell();
+            if (key==="idle_candidate") cell.textContent=value ? "현재 연결 없음" : "—";
+            else if (key==="bytes" && value!==null) {
+                cell.textContent=(value / 1048576).toLocaleString(undefined,{maximumFractionDigits:2}) + " MiB";
+                cell.title=value.toLocaleString() + " 바이트";
+            } else if (Array.isArray(value)) cell.textContent=value.join(", ") || "—";
+            else if (typeof value==="boolean") cell.textContent=value ? "예" : "아니요";
+            else cell.textContent=value || (value===0 ? "0" : "—");
+        }
     }
     return wrap;
 }
@@ -137,6 +148,9 @@ function monitor(parent,name) {
         try {
             const data=await request({action:"inventory",instance:name});
             result.replaceChildren(el("p","서버 프로세스 " + data.session_count + "개 · 최근 200개까지 표시"));
+            result.append(el("p","DB와 역할의 연결 수는 현재 클라이언트 연결 기준이며 이 조회는 제외합니다. "
+                + "점검 후보는 조회 시점에 연결이 없는 항목입니다. 예약 작업과 앱 설정을 함께 확인하세요. "
+                + "앱 이름은 클라이언트가 제공하며 DB별 최대 20개를 표시합니다."));
             for (const [key,title] of [["databases","데이터베이스"],["roles","역할"],["sessions","연결"]]) {
                 result.append(el("h3",title),table(data[key]));
             }
@@ -252,9 +266,10 @@ function migrationPanel(card, item) {
 function backupPanel(article, item) {
     const panel=el("details",undefined,"mt-3");
     const status=el("p"); status.setAttribute("role","status");
+    const completed=el("p");
     const button=el("button","백업하기","btn btn-outline-primary");
     const hint=el("p","중지된 인스턴스의 데이터와 설정을 전용 공유 폴더의 backups에 저장합니다.");
-    panel.append(el("summary","인스턴스 백업"),hint,button,status);
+    panel.append(el("summary","인스턴스 백업"),hint,completed,button,status);
     article.append(panel);
     let timer, busy=false;
     async function update(start) {
@@ -264,11 +279,14 @@ function backupPanel(article, item) {
         try {
             const result=await request({action:start ? "backup-start" : "backup-status",instance:item.name});
             const running=result?.state==="running";
+            const timestamp=result?.state==="complete" ? result.created : result?.last_completed;
+            completed.textContent=timestamp ? "최근 완료 " + new Date(timestamp * 1000).toLocaleString() : "";
             status.textContent=running ? "백업 중입니다." : result?.path ? "백업 완료 · " + result.path + " · SHA256 " + result.sha256 :
-                result?.message || "백업 기록이 없습니다.";
+                result?.message || (timestamp ? "최근 작업 기록이 없습니다." : "백업 기록이 없습니다.");
             if (running && panel.isConnected && panel.open) timer=setTimeout(()=>update(false),3000);
             button.disabled=running || item.running || item.unavailable;
         } catch(error) {
+            completed.textContent="";
             status.textContent=error.message; button.disabled=item.running || item.unavailable;
         } finally {busy=false;}
     }
@@ -872,8 +890,8 @@ async function refresh() {
             status.className="badge bg-yellow-lt";
             migrationPanel(sections,item); continue;
         }
-        status.textContent=item.running ? "실행 중" : "중지됨";
-        status.className=item.running ? "badge bg-green-lt" : "badge bg-secondary-lt";
+        status.textContent=item.running ? "실행 중" : item.enabled ? "시작 필요" : "중지됨";
+        status.className=item.running ? "badge bg-green-lt" : item.enabled ? "badge bg-yellow-lt" : "badge bg-secondary-lt";
         meta.textContent=(item.running ? "실행 중 PostgreSQL " : "선택 PostgreSQL ") + item.runtime_version + " · " +
             (item.runtime_track === "pin" ? "마이너 고정" : item.runtime_major + ".x 최신 추적") +
             " · 127.0.0.1:" + item.port;
@@ -906,6 +924,7 @@ async function refresh() {
             actions.append(remove);
         }
         if (!item.running) {
+            if (item.enabled) meta.append(" · 자동 시작 대상입니다. 패키지 로그와 포트를 확인하세요.");
             meta.append(" · 마지막 기동 " + (item.last_started || "기록 없음"));
         }
         if (item.runtime_planned && (!item.running || item.runtime_planned!==item.runtime_version)) {
@@ -929,6 +948,8 @@ async function refresh() {
         form(d,"create","앱 로그인과 소유 DB 생성",["role","database","password","admin_password"],item.name);
         form(d,"create-role","로그인 역할 생성",["role","password","admin_password"],item.name);
         form(d,"create-database","기존 역할에 DB 생성",["database","owner","admin_password"],item.name);
+        d.append(el("p","비밀번호를 바꾸면 기존 연결은 유지되지만 새 연결에는 새 비밀번호가 필요합니다. "
+            + "해당 역할을 사용하는 앱과 예약 작업의 접속 정보를 함께 갱신하세요."));
         form(d,"reset-password","로그인 비밀번호 변경",["role","password","admin_password"],item.name);
         form(d,"change-admin-password","postgres 비밀번호 변경",["admin_password","password"],item.name);
         form(d,"disable-login","로그인 비활성화",["role","admin_password"],item.name);

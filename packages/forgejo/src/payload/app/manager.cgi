@@ -67,6 +67,7 @@ import settings_store as store  # noqa: E402
 import settings_ui  # noqa: E402
 import valkey_link  # noqa: E402
 import valkey_ui  # noqa: E402
+import ops_status  # noqa: E402
 
 
 class UserError(Exception):
@@ -460,7 +461,7 @@ def instance_lock(share):
     )
     try:
         acquire_manager_lock(descriptor)
-        yield
+        yield descriptor
     finally:
         os.close(descriptor)
 
@@ -1056,6 +1057,14 @@ def policy_controls(name, token, config, preview):
     return section + "</details>"
 
 
+def release_old_link(original, updated, name):
+    try:
+        valkey_link.release_previous(original, updated, name)
+    except (valkey_link.LinkError, OSError):
+        return " 이전 전용 서버를 해제하지 못했습니다. Valkey Manager에서 확인하고 직접 중지하세요."
+    return ""
+
+
 def apply_instance_change(form, *, service=False):
     name = form.get("instance", "")
     share, path = config_path(name)
@@ -1096,9 +1105,6 @@ def apply_instance_change(form, *, service=False):
                                 "409 Conflict")
             if valkey_link.describe(original)["mode"] == "custom":
                 raise UserError("직접 구성한 저장소 설정은 관리 화면에서 변경할 수 없습니다.")
-            updated = valkey_link.configure(original, name, valkey_ui.fields(form))
-            if updated == original:
-                raise UserError("현재 연결 설정과 같습니다.")
             ports = []
         else:
             if not hmac.compare_digest(hashlib.sha256(original.encode()).hexdigest(),
@@ -1124,12 +1130,20 @@ def apply_instance_change(form, *, service=False):
             raise UserError("인스턴스 상태를 확인할 수 없습니다.", "500 Internal Server Error")
         running = status.returncode == 0
         probe_ports([port for port in ports if not running or port not in retained_ports])
-        if service or valkey:
-            atomic_config(path + ".manager-previous", original)
+        if valkey:
+            updated = valkey_link.configure(original, name, valkey_ui.fields(form))
+            if updated == original:
+                if valkey_link.describe(original)["mode"] == "auto":
+                    return ""
+                raise UserError("현재 연결 설정과 같습니다.")
         written = False
-        if running:
-            run_control(["volatile-stop", name], env, (lock_fd,))
+        stopped = False
         try:
+            if service or valkey:
+                atomic_config(path + ".manager-previous", original)
+            if running:
+                run_control(["volatile-stop", name], env, (lock_fd,))
+                stopped = True
             probe_ports(ports)
             with open(path, encoding="utf-8", newline="") as stream:
                 if stream.read() != original:
@@ -1142,22 +1156,31 @@ def apply_instance_change(form, *, service=False):
                 run_control(["volatile-start", name], env, (lock_fd,))
         except (OSError, UserError, subprocess.SubprocessError) as error:
             try:
-                if running:
+                if stopped:
                     run_control(["volatile-stop", name], env, (lock_fd,))
                 if written:
                     with open(path, encoding="utf-8", newline="") as stream:
                         if stream.read() != updated:
                             raise UserError("외부 변경이 있어 자동 복원을 중단했습니다.")
                     atomic_config(path, original)
-                if running:
+                if stopped:
                     run_control(["volatile-start", name], env, (lock_fd,))
             except (OSError, UserError, subprocess.SubprocessError) as rollback_error:
                 raise UserError("설정 또는 이전 인스턴스 실행 상태를 복원하지 못했습니다.",
                                 "500 Internal Server Error") from rollback_error
+            if valkey:
+                with open(path, encoding="utf-8", newline="") as stream:
+                    if stream.read() != original:
+                        raise UserError("설정이 변경되어 Valkey 연결을 유지했습니다. 현재 설정을 확인하세요.")
+                warning = release_old_link(updated, original, name)
+                if warning:
+                    raise UserError("기존 설정을 유지했습니다." + warning) from error
             if not written and isinstance(error, UserError):
                 raise error
             raise UserError("변경에 실패해 기존 설정을 복원했습니다. " + str(error),
                             "500 Internal Server Error") from error
+        if valkey:
+            return release_old_link(original, updated, name)
     finally:
         os.close(lock_fd)
 
@@ -1336,7 +1359,15 @@ def page(token, message="", preview=None, focus=None, lifecycle_result=None, por
             '<span class="text-secondary">HTTP ' + safe(port) + ' · SSH ' + safe(ssh_port) +
             '</span> <span class="instance-address">' + address + '</span>'
         )
-        row = domain_form
+        row = (
+            '<details class="instance-diagnostics"><summary>서비스 상태 및 연결 검사</summary>'
+            '<form method="post"><input type="hidden" name="token" value="'
+            + safe(token, quote=True) + '"><input type="hidden" name="instance" value="'
+            + safe(name, quote=True) + '"><input type="hidden" name="action" value="diagnose">'
+            '<button type="submit" class="btn btn-outline-primary">연결 검사</button></form>'
+            '<div class="diagnostic-results" role="status" aria-live="polite">'
+            'Forgejo, Git, 데이터베이스와 Valkey의 현재 상태를 확인합니다.</div></details>'
+        ) + domain_form
         if domain.get("mode") == "ddns":
             public = domain_connection.normalize_host(domain["public_host"])
             ddns = domain_connection.normalize_host(domain["ddns_host"])
@@ -1479,7 +1510,10 @@ def page(token, message="", preview=None, focus=None, lifecycle_result=None, por
         row += render_port_controls(name, token, server, port_preview)
         row += (
             '<details class="instance-backup"><summary>백업</summary><fieldset>'
-            '<p>중지된 인스턴스를 설치 시 지정한 백업 폴더에 저장합니다.</p>'
+            '<p>인스턴스를 중지하고 외부 DB 쓰기를 멈춘 뒤 백업하세요. 저장소, LFS, 설정과 '
+            '연결된 DB를 함께 저장합니다. 복원 시 이전 로그인 세션과 캐시는 초기화하세요.</p>'
+            '<p>복구할 때는 같은 백업의 파일과 DB를 함께 사용하고 별도 환경에서 로그인과 '
+            '저장소 읽기를 확인하세요. 백업에는 비밀값이 포함됩니다.</p>'
             '<p class="backup-status" role="status">백업 상태 확인 중…</p>'
             '<form method="post"><input type="hidden" name="token" value="'
             + safe(token, quote=True) + '"><input type="hidden" name="instance" value="'
@@ -1618,11 +1652,8 @@ def main():
             state = result[0] if result else "none"
             if state not in ("running", "completed", "failed", "interrupted", "none"):
                 raise UserError("백업 상태를 확인할 수 없습니다.")
-            detail = "\n".join(result[1:])
-            labels = {"running": "백업 진행 중", "completed": "백업 완료", "failed": "백업 실패",
-                      "interrupted": "백업 중단", "none": "백업 기록 없음"}
-            message = labels[state] + (": " + detail if detail else "")
-            response("200 OK", '<p data-backup-state="' + state + '">' + safe(message) + '</p>')
+            message = ops_status.backup_status(state, result[1:])
+            response("200 OK", '<p data-backup-state="' + state + '">' + html.escape(message) + '</p>')
             return
         if action == "check-write":
             # Same authentication, origin and double-submit checks as a write.
@@ -1630,6 +1661,23 @@ def main():
             response("200 OK", "", ["X-Forgejo-Write-Check: ok"])
             return
         name = form.get("instance", "")
+        if action == "diagnose":
+            _, path = config_path(name)
+            with open(path, encoding="utf-8", newline="") as stream:
+                text = stream.read()
+            try:
+                status = subprocess.run(
+                    [CONTROL, "status", name],
+                    env={"PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "HOME": ROOT + "/var"},
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5, check=False,
+                ).returncode
+            except (OSError, subprocess.SubprocessError):
+                status = -1
+            checks = ops_status.check(text, name, work_path(path), status)
+            rows = "".join("<dt>" + html.escape(label) + "</dt><dd>" + html.escape(value) + "</dd>"
+                           for label, value in checks)
+            response("200 OK", '<dl data-service-checks>' + rows + '</dl>')
+            return
         if action in ("start", "stop"):
             failure = ""
             try:
@@ -1666,10 +1714,24 @@ def main():
                 name.encode(), form.get("confirm_name", "").encode()
             ):
                 raise UserError("제거할 인스턴스 이름을 정확히 입력하세요.")
-            preserved = run_control(["archive", name]).strip()
+            share, path = config_path(name)
+            with instance_lock(share) as descriptor:
+                with open(path, encoding="utf-8", newline="") as stream:
+                    original = stream.read()
+                if descriptor != 9:
+                    os.dup2(descriptor, 9)
+                try:
+                    preserved = run_control(
+                        ["archive", name], {"INSTANCE_LOCK_HELD": "1"}, (9,)
+                    ).strip()
+                finally:
+                    if descriptor != 9:
+                        os.close(9)
+                warning = release_old_link(original, "", name)
             if preserved.startswith("archived: "):
                 preserved = preserved[len("archived: "):]
-            message = name + " 인스턴스를 목록에서 제거했습니다. 보존 위치: " + preserved
+            message = name + " 인스턴스를 목록에서 제거했습니다. 보존 위치: " + preserved + warning
+            lifecycle_result = "warning" if warning else "success"
         elif action in ("domain-configure", "domain-dns", "domain-challenge", "domain-confirm"):
             try:
                 message = domain_action(action, name, form)
@@ -1767,9 +1829,9 @@ def main():
             apply_instance_change(form)
             message = "포트를 변경했습니다. 방화벽과 프록시 설정을 확인하세요."
         elif action == "valkey-apply":
-            apply_instance_change(form)
-            message = name + " 인스턴스의 캐시 및 세션 설정을 적용했습니다."
-            lifecycle_result = "success"
+            warning = apply_instance_change(form)
+            message = name + " 인스턴스의 캐시 및 세션 설정을 적용했습니다." + warning
+            lifecycle_result = "warning" if warning else "success"
         elif action in ("apply", "settings-apply"):
             apply_settings(form)
             message = name + " 인스턴스의 설정을 적용했습니다."

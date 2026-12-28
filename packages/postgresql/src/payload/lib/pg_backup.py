@@ -48,9 +48,23 @@ def published(folder, basename):
     if (record["id"] != folder.name or record["instance"] != folder.parent.name
             or record["archive"] != basename or record["size"] != stat.st_size
             or record["mtime_ns"] != stat.st_mtime_ns
+            or type(record["created"]) is not int or not 0 < record["created"] <= 253402300799
             or not re.fullmatch("[0-9a-f]{64}", record["sha256"])):
         raise ValueError("백업 파일과 매니페스트가 일치하지 않습니다.")
     return dict(record, state="complete", path=str(archive))
+
+
+def last_completed(folder):
+    """A failed or running job may have replaced the last successful status."""
+    latest = None
+    for manifest in folder.glob("*.tar.gz.json"):
+        try:
+            record = published(folder, manifest.name[:-5])
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+        if record and (latest is None or record["created"] > latest):
+            latest = record["created"]
+    return latest
 
 
 def job_status(folder):
@@ -153,7 +167,13 @@ def handle(action, share, instance):
                 if not part.exists():
                     return None
                 folder = directory(part)
-            return job_status(folder)
+            result = job_status(folder)
+            if result and result["state"] == "complete":
+                return result
+            completed = last_completed(folder)
+            if completed is not None:
+                return dict(result or {}, last_completed=completed)
+            return result
         if (work / "manager").is_symlink():
             raise ValueError("관리자 설정 폴더가 심볼릭 링크입니다.")
         version, data = backup_source(work)

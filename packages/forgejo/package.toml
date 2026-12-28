@@ -43,9 +43,9 @@ aarch64 = "forgejo-{version}-linux-arm64.xz"
 id = "scripton-forgejo-lts"
 displayname = "Scripton Forgejo LTS"
 version = "15.0.14"
-revision = 15
+revision = 16
 track = "major"
-changelog = "설치와 Manager에서 Valkey 캐시·세션 자동 연결 및 수동 설정을 지원합니다."
+changelog = "설치별 Valkey 인증과 연결 해제, 장애 격리, 서비스 진단 및 백업 상태 확인을 개선했습니다."
 admin_port = "http"
 ports = { http = 8630, ssh = 8631 }
 vars = { CHANNEL_DIR = "lts" }
@@ -54,9 +54,9 @@ vars = { CHANNEL_DIR = "lts" }
 id = "scripton-forgejo-stable"
 displayname = "Scripton Forgejo Stable"
 version = "17.0.4"
-revision = 15
+revision = 16
 track = "latest"
-changelog = "설치와 Manager에서 Valkey 캐시·세션 자동 연결 및 수동 설정을 지원합니다."
+changelog = "설치별 Valkey 인증과 연결 해제, 장애 격리, 서비스 진단 및 백업 상태 확인을 개선했습니다."
 admin_port = "http"
 ports = { http = 8635, ssh = 8636 }
 vars = { CHANNEL_DIR = "stable" }

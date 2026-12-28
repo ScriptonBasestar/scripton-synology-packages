@@ -9,6 +9,7 @@ import socket
 import struct
 import sys
 import time
+import uuid
 from pathlib import Path
 from urllib.parse import quote, unquote
 
@@ -88,17 +89,36 @@ def describe(text):
         return {"mode": "custom"}
 
 
-def issue(name, verify=False):
+def identity(text, current, previous):
+    # The private installation capability stays in app.ini, never in describe().
+    _, entries, ends = instance_settings.parse(text)
+    section = "scripton.valkey"
+    if section in ends:
+        installation = entries.get((section, "INSTALLATION"), (0, ""))[1]
+        proof = entries.get((section, "PROOF"), (0, ""))[1]
+        if not re.fullmatch("[0-9a-f]{32}", installation) or not re.fullmatch(
+            "[0-9a-f]{64}", proof
+        ):
+            raise LinkError("Valkey 설치 식별 정보가 손상되었습니다. 원래 설정을 확인하세요.")
+        return {"installation": installation, "proof": proof}
+    if current["mode"] == "auto":
+        return {"legacy_password": previous[2]}
+    return {}
+
+
+def issue(name, claim, *, verify=False, release=False):
     try:
         with socket.socket(socket.AF_UNIX) as client:
-            client.settimeout(4 if verify else 80)
+            client.settimeout(4 if verify else 180 if release else 80)
             client.connect(ISSUER)
             uid = struct.unpack("3i", client.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))[
                 1
             ]
             if uid != pwd.getpwnam("scripton-valkey").pw_uid:
                 raise LinkError("Valkey 발급 서비스 계정을 확인하세요.")
-            request = {"instance": name}
+            request = {"instance": name, **claim}
+            if release:
+                request["release"] = True
             if verify:
                 request["verify"] = True
             client.sendall(json.dumps(request).encode() + b"\n")
@@ -106,16 +126,20 @@ def issue(name, verify=False):
                 reply = json.loads(stream.readline(1025))
         if not isinstance(reply, dict) or "error" in reply:
             raise ValueError
+        if release:
+            if reply != {"ok": True}:
+                raise ValueError
+            return None
         if reply["username"] != "forgejo" or not re.fullmatch("[0-9a-f]{64}", reply["password"]):
             raise ValueError
         return endpoint(LOCAL, str(reply["port"]), reply["username"], reply["password"])
     except (OSError, KeyError, ValueError, TypeError):
         raise LinkError(
-            "Valkey 자동 연결에 실패했습니다. 패키지 버전과 실행 상태를 확인하세요."
+            "Valkey 연결에 실패했습니다. 버전과 실행 상태, 같은 이름의 기존 전용 서버를 확인하세요."
         ) from None
 
 
-def check_manual(credentials, scopes):
+def check_access(credentials, scopes, namespaces, mode):
     port, user, password = credentials
 
     def expect(expected, *words):
@@ -125,7 +149,9 @@ def check_manual(credentials, scopes):
             + b"".join(b"$%d\r\n" % len(part) + part + b"\r\n" for part in parts)
         )
         if stream.readline(512) != expected:
-            raise LinkError("Valkey 인증과 논리 DB 접근 권한을 확인하세요.")
+            raise LinkError(
+                f"Valkey {words[0]} 명령의 응답을 확인하세요. 계정 및 접근 권한을 점검하세요."
+            )
 
     try:
         client = socket.create_connection((LOCAL, int(port)), timeout=4)
@@ -135,11 +161,91 @@ def check_manual(credentials, scopes):
             expect(b"+PONG\r\n", "PING")
             for scope in scopes:
                 expect(b"+OK\r\n", "SELECT", str(KEYS[scope][2]))
+                # The server checks command and key permissions at queue time.
+                # Never EXEC: on any error the connection closes and discards the queue.
+                prefix = f"fg-{mode}-{namespaces[scope]}-{scope}:"
+                key = prefix + "check-" + secrets.token_hex(16)
+                expect(b"+OK\r\n", "MULTI")
+                commands = [
+                    ("GET", key),
+                    ("SET", key, "1", "EX", "15"),
+                    ("EXISTS", key),
+                    ("DEL", key),
+                ]
+                if scope == "cache":
+                    index = prefix + "index"
+                    commands.extend(
+                        [
+                            ("INCR", key),
+                            ("DECR", key),
+                            ("HSET", index, key, "0"),
+                            ("HKEYS", index),
+                            ("HDEL", index, key),
+                        ]
+                    )
+                else:
+                    commands.append(("DBSIZE",))
+                for command in commands:
+                    expect(b"+QUEUED\r\n", *command)
+                expect(b"+OK\r\n", "DISCARD")
     except OSError:
         raise LinkError("Valkey 연결에 실패했습니다. 포트와 실행 상태를 확인하세요.") from None
 
 
+def release_previous(original, updated, name):
+    if describe(original)["mode"] != "auto" or describe(updated)["mode"] == "auto":
+        return
+    current, previous, _ = read_config(original)
+    issue(name, identity(original, current, previous), release=True)
+
+
+def diagnose(text, name):
+    current, credentials, namespaces = read_config(text)
+    if current["mode"] == "builtin":
+        return "내장 메모리 사용"
+    if current["mode"] == "auto":
+        verify_auto(text, name, current, credentials)
+    check_access(credentials, namespaces, namespaces, current["mode"])
+    labels = {"cache": "캐시", "session": "세션"}
+    return " · ".join(labels[k] for k in namespaces) + " 인증 및 명령 권한 확인"
+
+
 def configure(text, instance_name, fields):
+    current, previous, _ = read_config(text)
+    claim = {}
+    activate = fields["mode"] == "auto" and current["mode"] != "auto"
+    if fields["mode"] == "auto":
+        claim = identity(text, current, previous)
+        if not claim:
+            claim = {"installation": uuid.uuid4().hex, "proof": secrets.token_hex(32)}
+            text = text.rstrip("\r\n") + ("\r\n" if "\r\n" in text else "\n").join(
+                [
+                    "",
+                    "",
+                    "[scripton.valkey]",
+                    "INSTALLATION = " + claim["installation"],
+                    "PROOF = " + claim["proof"],
+                    "",
+                ]
+            )
+    try:
+        return render(text, instance_name, fields, claim)
+    except (LinkError, ValueError, OSError, KeyError) as error:
+        if (
+            activate
+            and fields.get("cache") in ("true", "false")
+            and "true" in (fields["cache"], fields.get("session"))
+        ):
+            try:
+                issue(instance_name, claim, release=True)
+            except LinkError:
+                raise LinkError(
+                    "연결을 완료하지 못했습니다. Valkey Manager에서 발급 상태를 확인하세요."
+                ) from error
+        raise
+
+
+def render(text, instance_name, fields, claim):
     current, previous, namespaces = read_config(text)
     mode = fields["mode"]
     if mode not in ("builtin", "auto", "manual") or any(
@@ -151,7 +257,7 @@ def configure(text, instance_name, fields):
         raise LinkError("캐시 또는 세션을 하나 이상 선택하세요.")
     credentials = None
     if mode == "auto":
-        credentials = issue(instance_name)
+        credentials = issue(instance_name, claim)
     elif mode == "manual":
         password = fields["password"]
         if (
@@ -161,7 +267,8 @@ def configure(text, instance_name, fields):
         ):
             password = previous[2]
         credentials = endpoint(fields["host"], fields["port"], fields["username"], password)
-        check_manual(credentials, scopes)
+        if current["mode"] == "auto" and credentials[0] == previous[0]:
+            raise LinkError("자동 발급 서버를 직접 입력 대상으로 사용할 수 없습니다.")
     if credentials != previous or mode != current["mode"]:
         namespaces.clear()
 
@@ -198,30 +305,40 @@ def configure(text, instance_name, fields):
         or any((actual[k] == "true") != (k in scopes) for k in KEYS)
     ):
         raise LinkError("Valkey 설정을 다시 확인할 수 없습니다.")
+    if credentials is not None:
+        check_access(credentials, scopes, read_config(updated)[2], mode)
     return updated
+
+
+def verify_auto(text, name, current, expected):
+    if issue(name, identity(text, current, expected), verify=True) != expected:
+        raise LinkError("발급 정보가 달라졌습니다. Manager에서 Valkey를 다시 연결하세요.")
 
 
 def wait_for_auto(text, name):
     # Hand-written and built-in providers retain Forgejo's own startup behaviour.
     if describe(text)["mode"] != "auto":
         return
-    _, expected, _ = read_config(text)
-    deadline = time.monotonic() + 30
+    current, expected, _ = read_config(text)
+    deadline = time.monotonic() + min(60, max(0, int(os.environ.get("VALKEY_WAIT_SECONDS", "8"))))
+    delay = 1
     while True:
         try:
-            actual = issue(name, verify=True)
+            verify_auto(text, name, current, expected)
         except LinkError:
             if time.monotonic() >= deadline:
                 raise
-            time.sleep(1)
+            time.sleep(min(delay, max(0, deadline - time.monotonic())))
+            delay = min(delay * 2, 5)
             continue
-        if actual != expected:
-            raise LinkError("발급 정보가 달라졌습니다. Manager에서 Valkey를 다시 연결하세요.")
         return
 
 
 if __name__ == "__main__":
     try:
+        if sys.argv[1:] == ["--cancel", "primary"]:
+            release_previous(sys.stdin.read(), "", "primary")
+            sys.exit(0)
         if sys.argv[3:] == ["--wait"]:
             wait_for_auto(Path(sys.argv[1]).read_text(encoding="utf-8"), sys.argv[2])
             sys.exit(0)

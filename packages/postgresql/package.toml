@@ -174,9 +174,9 @@ id = "scripton-postgresql"
 displayname = "Scripton PostgreSQL"
 version = "18.7"
 package_version = "0.1.0"
-revision = 7
+revision = 8
 # version selects the root runtime. package_version controls the DSM release line.
 track = "major"
-changelog = "인스턴스별 서버 설정과 접속 정책을 검토하고 변경 이력에서 복원할 수 있습니다."
+changelog = "DB별 소유 역할과 앱 연결, 백업 시각을 확인하고 인스턴스별 기동 장애를 분리합니다."
 ports = { postgres = 5433 }
 vars = { PG_NEW_MAJOR = "19" }

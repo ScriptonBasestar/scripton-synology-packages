@@ -277,7 +277,7 @@ def select_pg_client(env, connection):
     return ".".join(map(str, selected))
 
 
-def dump_postgres(parser, output, share):
+def postgres_connection(parser, share, env):
     if not os.access(PG, os.X_OK):
         raise ValueError("Backup requires PostgreSQL with compatible pg_dump")
     host = parser.get("database", "HOST", fallback="")
@@ -294,7 +294,6 @@ def dump_postgres(parser, output, share):
     password = Path(uri[5:]).resolve(strict=True)
     if not within(password, share) or not password.is_file():
         raise ValueError("PostgreSQL password file is outside the share")
-    env = os.environ.copy()
     env.update(
         PGPASSWORD=password.read_text(encoding="utf-8"),
         PGSSLMODE=parser.get("database", "SSL_MODE", fallback="disable"),
@@ -302,6 +301,11 @@ def dump_postgres(parser, output, share):
     )
     connection = ["--no-password", "--host", match.group(1), "--port", match.group(2),
                   "--username", user, "--dbname", name]
+    return env, connection
+
+
+def dump_postgres(parser, output, share):
+    env, connection = postgres_connection(parser, share, os.environ.copy())
     env["SCRIPTON_PG_VERSION"] = select_pg_client(env, connection)
     subprocess.run([PG, "pg_dump", "--format=custom", "--file", str(output), *connection],
                    env=env, check=True)

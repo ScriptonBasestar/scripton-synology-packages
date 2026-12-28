@@ -243,19 +243,34 @@ def enable_monitor(port, work, data, admin_secret):
 
 
 INVENTORY = """
+WITH clients AS (
+ SELECT datid, usesysid, NULLIF(left(application_name, 128), '') AS app
+ FROM pg_stat_activity
+ WHERE backend_type = 'client backend' AND pid <> pg_backend_pid()
+)
 SELECT json_build_object(
  'databases', COALESCE((SELECT json_agg(row_to_json(d)) FROM (
   SELECT d.datname AS name, pg_get_userbyid(d.datdba) AS owner,
    pg_database_size(d.oid) AS bytes, d.datallowconn AS allow_connections,
-   (SELECT count(*) FROM pg_stat_activity a WHERE a.datid=d.oid) AS connections
+   (SELECT count(*) FROM clients c WHERE c.datid=d.oid) AS connections,
+   ARRAY(SELECT DISTINCT c.app FROM clients c WHERE c.datid=d.oid AND c.app IS NOT NULL
+         ORDER BY c.app LIMIT 20) AS applications,
+   (NOT d.datistemplate AND d.datname <> 'postgres' AND d.datallowconn
+    AND NOT EXISTS (SELECT FROM clients c WHERE c.datid=d.oid)) AS idle_candidate
   FROM pg_database d ORDER BY d.datname LIMIT 200) d), '[]'::json),
  'roles', COALESCE((SELECT json_agg(row_to_json(r)) FROM (
   SELECT rolname AS name, rolcanlogin AS can_login, rolsuper AS superuser,
+   ARRAY(SELECT d.datname FROM pg_database d WHERE d.datdba=pg_roles.oid
+         ORDER BY d.datname LIMIT 200) AS owned_databases,
+   (SELECT count(*) FROM clients c WHERE c.usesysid=pg_roles.oid) AS connections,
+   (rolcanlogin AND NOT rolsuper AND rolname <> 'scripton_monitor'
+    AND NOT EXISTS (SELECT FROM clients c WHERE c.usesysid=pg_roles.oid)) AS idle_candidate,
    ARRAY(SELECT parent.rolname FROM pg_auth_members m JOIN pg_roles parent ON parent.oid=m.roleid
          WHERE m.member=pg_roles.oid ORDER BY parent.rolname LIMIT 100) AS member_of
   FROM pg_roles ORDER BY rolname LIMIT 500) r), '[]'::json),
  'sessions', COALESCE((SELECT json_agg(row_to_json(s)) FROM (
-  SELECT pid, datname AS database, usename AS username, state, wait_event_type, wait_event,
+  SELECT pid, datname AS database, usename AS username, left(application_name, 128) AS application,
+   state, wait_event_type, wait_event,
    backend_type, backend_start AS started_at
   FROM pg_stat_activity ORDER BY backend_start DESC LIMIT 200) s), '[]'::json),
  'session_count', (SELECT count(*) FROM pg_stat_activity)

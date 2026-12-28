@@ -30,6 +30,7 @@ VAR = ROOT / "var"
 ISSUER = "\0scripton-valkey.issuer.v1"
 CONSUMERS = {"scripton-forgejo-lts": "lts", "scripton-forgejo-stable": "stable"}
 FORGEJO_USER = "forgejo"
+SECRET = re.compile(r"[0-9a-f]{64}")
 POLICIES = {
     "noeviction",
     "allkeys-lru",
@@ -62,6 +63,17 @@ STATE_FIELDS = {
 
 class Error(Exception):
     """Messages suitable for a DSM administrator, with no raw command output."""
+
+
+INSTANCE_ERRORS = (
+    Error,
+    OSError,
+    ValueError,
+    KeyError,
+    TypeError,
+    IndexError,
+    subprocess.SubprocessError,
+)
 
 
 def sync(path):
@@ -164,19 +176,27 @@ def credentials(request):
 def forgejo_name(owner):
     if (
         not isinstance(owner, dict)
-        or set(owner) != {"channel", "instance"}
+        or set(owner) not in ({"channel", "instance"}, {"channel", "instance", "installation"})
         or owner["channel"] not in CONSUMERS.values()
         or not isinstance(owner["instance"], str)
         or not INSTANCE.fullmatch(owner["instance"])
     ):
         raise Error("Forgejo 인스턴스 정보를 확인하세요.")
     key = owner["channel"] + "/" + owner["instance"]
+    if "installation" in owner:
+        if not isinstance(owner["installation"], str) or not ID.fullmatch(owner["installation"]):
+            raise Error("Forgejo 설치 식별자를 확인하세요.")
+        key += "/" + owner["installation"]
     return "forgejo-" + hashlib.sha256(key.encode()).hexdigest()[:32]
 
 
 def validate(state, name):
     managed = "forgejo" in state
     fields = STATE_FIELDS | ({"forgejo"} if managed else set())
+    if managed and isinstance(state["forgejo"], dict) and "installation" in state["forgejo"]:
+        fields.add("proof_hash")
+        if not SECRET.fullmatch(state.get("proof_hash", "")):
+            raise Error("Forgejo 발급 인증 정보를 확인하세요.")
     if set(state) != fields or state["name"] != name or not INSTANCE.fullmatch(name):
         raise Error("인스턴스 등록 정보를 확인하세요.")
     if managed and (name != forgejo_name(state["forgejo"]) or state["username"] != FORGEJO_USER):
@@ -364,7 +384,7 @@ class Instance:
                 + " reset on #"
                 + state["password_hash"]
                 + " ~* -@all +ping +hello +auth +select +quit +client|setinfo +client|setname"
-                + " +get +set +del +exists +incr +decr +hset +hdel +hkeys +dbsize"
+                + " +get +set +del +exists +incr +decr +hset +hdel +hkeys +dbsize +multi +discard"
             )
         elif not bootstrap:
             lines.append(
@@ -500,8 +520,12 @@ class Instance:
                 "connected_clients",
                 "uptime_in_seconds",
                 "evicted_keys",
+                "keyspace_hits",
+                "keyspace_misses",
             )
         }
+        total = result["keyspace_hits"] + result["keyspace_misses"]
+        result["hit_rate"] = round(100 * result["keyspace_hits"] / total, 1) if total else None
         result["keys"] = sum(
             int(value.split(",", 1)[0].split("=", 1)[1])
             for key, value in info.items()
@@ -537,16 +561,31 @@ class Instance:
                 "revision",
             )
         }
-        result["running"] = self.status()
+        try:
+            result["running"] = self.status()
+            result["failed"] = self.state["enabled"] and not result["running"]
+            if result["running"] and read_json(self.pid).get("bootstrap"):
+                result["failed"] = True
+        except INSTANCE_ERRORS:
+            result["running"] = False
+            result["failed"] = True
         if "forgejo" in self.state:
-            result["forgejo"] = self.state["forgejo"]
+            result["forgejo"] = {
+                key: self.state["forgejo"][key]
+                for key in ("channel", "instance", "installation")
+                if key in self.state["forgejo"]
+            }
         result["backups"] = []
-        if self.backups.exists():
-            for entry in directory(self.backups).iterdir():
-                if ID.fullmatch(entry.name):
-                    meta = self.backup_info(entry.name)
-                    result["backups"].append(dict(id=entry.name, date=meta["date"]))
-        result["backups"].sort(key=lambda item: item["date"], reverse=True)
+        try:
+            if self.backups.exists():
+                for entry in directory(self.backups).iterdir():
+                    if ID.fullmatch(entry.name):
+                        meta = self.backup_info(entry.name)
+                        result["backups"].append(dict(id=entry.name, date=meta["date"]))
+            result["backups"].sort(key=lambda item: item["date"], reverse=True)
+        except INSTANCE_ERRORS:
+            result["backups"] = []
+            result["backup_error"] = True
         return result
 
     def backup(self):
@@ -643,7 +682,7 @@ class Instance:
             raise Error("지원하지 않는 관리 요청입니다.")
 
 
-def instances(share):
+def instances(share, failures=None):
     root = directory(share / "instances")
     result = {}
     for path in sorted(root.iterdir()):
@@ -651,21 +690,46 @@ def instances(share):
             continue
         if not INSTANCE.fullmatch(path.name):
             raise Error("인스턴스 폴더의 이름을 확인하세요.")
-        result[path.name] = Instance(share, path.name)
+        try:
+            result[path.name] = Instance(share, path.name)
+        except INSTANCE_ERRORS:
+            if failures is None or path.name == "primary":
+                raise
+            failures.append(path.name)
     if "primary" not in result:
         raise Error("기본 인스턴스가 없습니다.")
     return result
 
 
-def create(share, request, existing, primary=False, forgejo=None):
+def reserved_ports(items, exclude=None):
+    return {
+        item.state["port"]
+        for item in items.values()
+        if item is not exclude
+        and ("forgejo" not in item.state or item.state["enabled"] or item.status())
+    }
+
+
+def forgejo_password(secret, name):
+    return hmac.digest(
+        bytes.fromhex(secret), ("forgejo/valkey/v2/" + name).encode(), "sha256"
+    ).hex()
+
+
+def create(share, request, existing, primary=False, forgejo=None, proof_hash=None):
     name = request["instance"]
     if not INSTANCE.fullmatch(name) or name in existing or (name == "primary") != primary:
         raise Error("사용할 수 있는 인스턴스 이름을 입력하세요.")
     port = number(request["port"], 1024, 65535)
-    if any(item.state["port"] == port for item in existing.values()):
+    if port in reserved_ports(existing):
         raise Error("다른 인스턴스에 예약된 포트입니다.")
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
         listener.bind(("127.0.0.1", port))
+    manager_secret = secrets.token_hex(32)
+    if forgejo is not None:
+        request = dict(
+            request, username=FORGEJO_USER, password=forgejo_password(manager_secret, name)
+        )
     state = dict(
         name=name,
         port=port,
@@ -673,12 +737,13 @@ def create(share, request, existing, primary=False, forgejo=None):
         identity=secrets.token_hex(16),
         revision=secrets.token_hex(16),
         generation=secrets.token_hex(16),
-        manager_secret=secrets.token_hex(32),
+        manager_secret=manager_secret,
         **credentials(request),
         **settings(request),
     )
     if forgejo is not None:
         state["forgejo"] = forgejo
+        state["proof_hash"] = proof_hash
     root = directory(share / "instances", create=primary)
     stage = directory(root / (".new-" + state["identity"]), create=True)
     directory(stage / "data", create=True)
@@ -727,10 +792,13 @@ def install(share):
 
 
 def manage(share, request):
-    items = instances(share)
     action = request["action"]
+    failures = []
+    items = instances(share, failures)
     if action == "list":
-        return {"instances": [item.view() for item in items.values()]}
+        return {"instances": [item.view() for item in items.values()], "failures": failures}
+    if failures and action == "create":
+        raise Error("기존 인스턴스의 설정을 먼저 확인하세요.")
     if action == "create":
         return create(share, request, items).view()
     item = items.get(request["instance"])
@@ -743,8 +811,12 @@ def manage(share, request):
             item.backup()
         elif action == "start" and item.state["enabled"]:
             item.start()
+        elif action == "stop":
+            if request.get("expected") != item.state["revision"]:
+                raise Error("인스턴스가 변경되었습니다. 다시 읽으세요.")
+            disable(item)
         else:
-            raise Error("Forgejo 전용 인스턴스는 Forgejo에서 관리합니다.")
+            raise Error("Forgejo에서 자동 연결을 선택해 전용 인스턴스를 시작하세요.")
         return item.view()
     if action == "start":
         item.start()
@@ -759,64 +831,115 @@ def manage(share, request):
     return item.view()
 
 
-def provision(share, channel, request):
-    verify = request.get("verify") is True
-    if set(request) != ({"instance", "verify"} if verify else {"instance"}):
+def disable(item):
+    item.stop()
+    if item.state["enabled"]:
+        item.update({"enabled": False})
+
+
+def issuer_request(channel, request):
+    flags = set(request) & {"verify", "release"}
+    legacy = "legacy_password" in request
+    required = {"instance", "legacy_password"} if legacy else {"instance", "installation", "proof"}
+    if (
+        set(request) != required | flags
+        or len(flags) > 1
+        or any(request[key] is not True for key in flags)
+    ):
         raise Error("Forgejo 발급 요청을 확인하세요.")
     owner = {"channel": channel, "instance": request["instance"]}
+    if not legacy:
+        owner["installation"] = request["installation"]
+    secret = request["legacy_password" if legacy else "proof"]
+    if not isinstance(secret, str) or not SECRET.fullmatch(secret):
+        raise Error("Forgejo 발급 인증 정보를 확인하세요.")
+    return owner, secret, legacy
+
+
+def available_port(items, item):
+    used = reserved_ports(items, exclude=item)
+    candidates = list(range(16379, 16479))
+    if item is not None and item.state["port"] in candidates:
+        candidates.remove(item.state["port"])
+        candidates.insert(0, item.state["port"])
+    for port in candidates:
+        if port in used:
+            continue
+        with socket.socket(socket.AF_INET) as probe:
+            try:
+                probe.bind(("127.0.0.1", port))
+            except OSError:
+                continue
+        return port
+    raise Error("Forgejo 전용 Valkey 포트를 할당할 수 없습니다.")
+
+
+def provision(share, channel, request):
+    owner, secret, legacy = issuer_request(channel, request)
     name = forgejo_name(owner)
     if read_json(share / ".valkey-package-state") != {"boot": boot_id()}:
         raise Error("패키지 센터에서 Valkey를 먼저 시작하세요.")
-    items = instances(share)
-    secret = bytes.fromhex(items["primary"].state["manager_secret"])
-    password = hmac.digest(secret, ("forgejo/valkey/v1/" + name).encode(), "sha256").hex()
+    failures = []
+    items = instances(share, failures)
+    if name in failures:
+        raise Error("Forgejo 전용 인스턴스의 등록 정보를 확인하세요.")
     item = items.get(name)
-    if item is not None and (
-        item.state.get("forgejo") != owner
-        or not hmac.compare_digest(
-            item.state["password_hash"], hashlib.sha256(password.encode()).hexdigest()
-        )
-    ):
-        raise Error("기존 Valkey 인스턴스의 소유자 또는 인증 정보가 일치하지 않습니다.")
-    if verify and (item is None or not item.state["enabled"] or not item.status()):
+    digest = hashlib.sha256(secret.encode()).hexdigest()
+    if item is not None:
+        key = "password_hash" if legacy else "proof_hash"
+        if item.state.get("forgejo") != owner or not hmac.compare_digest(item.state[key], digest):
+            raise Error("Forgejo 전용 인스턴스의 소유자 또는 인증 정보가 일치하지 않습니다.")
+    if request.get("release"):
+        if item is not None:
+            disable(item)
+        return {"ok": True}
+    if item is None and legacy:
+        raise Error("기존 Forgejo 전용 인스턴스를 찾을 수 없습니다.")
+    if request.get("verify") and (item is None or not item.state["enabled"] or not item.status()):
         raise Error("Forgejo 전용 Valkey 인스턴스가 실행되지 않았습니다.")
     pending = item is None or not item.state["enabled"]
-    if pending and (item is None or not item.status()):
-        if len(os.fsencode(share / "instances" / name / "manager.sock")) >= 108:
-            raise Error("Forgejo 전용 관리 소켓 경로가 너무 깁니다.")
-        used = {other.state["port"] for other in items.values() if other is not item}
-        for port in range(16379, 16479):
-            if port in used:
-                continue
-            with socket.socket(socket.AF_INET) as probe:
-                try:
-                    probe.bind(("127.0.0.1", port))
-                except OSError:
-                    continue
+    if pending:
+        if failures:
+            raise Error("기존 인스턴스 설정을 확인한 후 자동 연결을 다시 시도하세요.")
+        for other in items.values():
+            binding = other.state.get("forgejo")
+            if (
+                other is not item
+                and binding
+                and binding["channel"] == channel
+                and binding["instance"] == owner["instance"]
+                and (other.state["enabled"] or other.status())
+            ):
+                raise Error("같은 이름의 이전 설치가 사용 중입니다. Valkey Manager에서 중지하세요.")
+        if item is None or not item.status():
+            if len(os.fsencode(share / "instances" / name / "manager.sock")) >= 108:
+                raise Error("Forgejo 전용 관리 소켓 경로가 너무 깁니다.")
+            port = available_port(items, item)
             if item is None:
                 item = create(
                     share,
                     dict(
                         instance=name,
                         port=port,
-                        username=FORGEJO_USER,
-                        password=password,
                         policy="noeviction",
                         persistence="rdb",
                         maxmemory_mb=128,
                     ),
                     items,
                     forgejo=owner,
+                    proof_hash=digest,
                 )
             elif item.state["port"] != port:
                 item.update({"port": port})
-            break
-        else:
-            raise Error("Forgejo 전용 Valkey 포트를 할당할 수 없습니다.")
-    # Only a server with a confirmed application login joins package startup.
+    password = secret if legacy else forgejo_password(item.state["manager_secret"], name)
+    if not hmac.compare_digest(
+        item.state["password_hash"], hashlib.sha256(password.encode()).hexdigest()
+    ):
+        raise Error("Forgejo 전용 계정의 인증 정보가 일치하지 않습니다.")
     port = item.state["port"]
     try:
-        item.start()
+        if not request.get("verify"):
+            item.start()
         client = socket.create_connection(("127.0.0.1", port), timeout=5)
         with client as conn, conn.makefile("rb") as stream:
             command(conn, "AUTH", FORGEJO_USER, password)
@@ -937,10 +1060,11 @@ def lifecycle(share, action):
         return 0
     if action == "check-stopped" and not os.path.lexists(share / "instances"):
         return 0
-    items = list(instances(share).values())
+    failures = []
+    items = list(instances(share, failures).values())
     marker = share / ".valkey-package-state"
     if action == "check-stopped":
-        if control("ping") or any(item.status() for item in items):
+        if failures or control("ping") or any(item.status() for item in items):
             raise Error("실행 중인 인스턴스가 있습니다. 패키지를 먼저 중지하세요.")
     elif action == "package-status":
         if (
@@ -949,35 +1073,39 @@ def lifecycle(share, action):
             or not control("ping")
         ):
             return 3
-        for item in items:
-            if item.state["enabled"] and (
-                not item.status() or read_json(item.pid).get("bootstrap")
-            ):
-                return 3
+        # Package readiness tracks the issuer. The manager reports each server separately.
     elif action == "package-start":
         started = []
         try:
             for item in items:
-                if item.state["enabled"]:
+                if not item.state["enabled"]:
+                    continue
+                try:
                     was_running = item.status()
                     item.start()
                     if not was_running:
                         started.append(item)
+                except INSTANCE_ERRORS:
+                    failures.append(item.name)
+            if failures:
+                print("인스턴스 시작 실패 · " + ", ".join(failures), file=sys.stderr)
             start_issuer()
             publish(marker, {"boot": boot_id()})
         except Exception:
             with contextlib.suppress(Error, OSError):
                 control("stop")
             for item in reversed(started):
-                item.stop()
+                try:
+                    item.stop()
+                except INSTANCE_ERRORS:
+                    print("종료 실패 · " + item.name, file=sys.stderr)
             raise
     elif action == "package-stop":
         control("stop")
-        failures = []
         for item in items:
             try:
                 item.stop()
-            except (Error, OSError):
+            except INSTANCE_ERRORS:
                 failures.append(item.name)
         if failures:
             raise Error("종료 실패 · " + ", ".join(failures))

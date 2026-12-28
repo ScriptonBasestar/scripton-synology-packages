@@ -304,6 +304,22 @@ manager.addEventListener("submit", async event => {
     const fields = creating && form.querySelector("fieldset");
     submitting = true;
     try {
+        if (action === "diagnose") {
+            const results = form.closest(".instance-diagnostics").querySelector(".diagnostic-results");
+            button.disabled = true;
+            results.textContent = "연결을 확인하고 있습니다…";
+            try {
+                const page = await fetchManager(data);
+                const checks = page.querySelector("[data-service-checks]");
+                if (!checks) throw new Error("검사 결과를 읽을 수 없습니다.");
+                results.replaceChildren(checks);
+            } catch (error) {
+                results.textContent = error.message;
+            } finally {
+                button.disabled = false;
+            }
+            return;
+        }
         if (settingsApply) {
             notice.hidden = true;
             if (button) button.disabled = true;
@@ -351,10 +367,6 @@ manager.addEventListener("submit", async event => {
             progress.textContent = data.get("instance") + " 인스턴스를 추가하는 중입니다…";
         }
         await requestManager(data, savedDetails);
-        if (archiving) {
-            const status = manager.querySelector('p[role="status"]');
-            if (status) showLifecycle(status.textContent, "success");
-        }
         if (creating) {
             const status = manager.querySelector('[role="status"]');
             if (status) {

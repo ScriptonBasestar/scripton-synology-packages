@@ -79,6 +79,7 @@
     color: var(--tblr-danger);
     border-color: var(--tblr-danger);
 }
+#lifecycle-toast[data-state=warning],
 #lifecycle-toast[data-state=pending] {
     color: var(--tblr-warning);
     border-color: var(--tblr-warning);
@@ -124,4 +125,21 @@
 @media(max-width:42rem) {
   .fg-grid,.fg-editor {grid-template-columns:minmax(0,1fr)}
   .fg-settings th,.fg-settings td {padding:.3rem;font-size:.85rem}
+}
+
+
+.manager-forgejo .diagnostic-results {
+    margin-top: .75rem;
+    overflow-wrap: anywhere;
+}
+.manager-forgejo .diagnostic-results dl {
+    display: grid;
+    grid-template-columns: minmax(6rem, auto) 1fr;
+    gap: .4rem 1rem;
+}
+.manager-forgejo .diagnostic-results dd {
+    margin: 0;
+}
+.manager-forgejo .backup-status {
+    overflow-wrap: anywhere;
 }

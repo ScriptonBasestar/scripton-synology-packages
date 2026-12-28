@@ -49,7 +49,9 @@ def render(token, name, digest, original):
 <label>연결 방식 <select name="mode">{"".join(options)}</select></label>
 {endpoint}
 <div data-valkey-scope>
-<p data-valkey-auto>자동 연결은 이 Forgejo 인스턴스 전용 Valkey 계정을 사용합니다.</p>
+<p data-valkey-auto>자동 연결은 설치별 전용 Valkey를 사용합니다.
+같은 이름의 이전 설치가 남아 있다면 사용 여부를 확인한 뒤
+Valkey Manager에서 중지하세요.</p>
 <p>선택하지 않은 기능은 Forgejo 내장 저장소를 사용합니다.</p>
 <div class="fields">
 <label><span><input type="checkbox" name="cache" value="true"{cache}> 캐시</span></label>
@@ -65,7 +67,8 @@ def render(token, name, digest, original):
 <small>{hint}</small></label>
 </div></div>
 <p>실행 중인 인스턴스는 적용 시 재시작합니다.
-세션 저장소를 변경하면 다시 로그인해야 할 수 있습니다.</p>
+세션 저장소를 변경하면 다시 로그인해야 할 수 있습니다.
+자동 연결을 해제하면 기존 전용 서버를 중지하고 데이터를 보관합니다.</p>
 <button type="submit" name="action" value="valkey-apply">연결 설정 적용</button>
 </fieldset></form></details>"""
     )

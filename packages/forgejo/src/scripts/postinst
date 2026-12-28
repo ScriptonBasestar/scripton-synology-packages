@@ -19,6 +19,14 @@ unset wizard_admin_password wizard_db_password wizard_valkey_password
 # shell captures the generated INI fragment; never export it or pass it in argv.
 unset valkey_ini
 valkey_ini=""
+cancel_valkey() {
+    if [ -n "$valkey_ini" ] && [ "${wizard_valkey_mode:-}" = auto ]; then
+        printf '%s\n' "$valkey_ini" | /usr/bin/python3 -I "$TARGET_DIR/lib/valkey_link.py" --cancel primary ||
+            fail "설치 중단 후 Valkey Manager에서 전용 서버 상태를 확인하세요."
+    fi
+}
+trap cancel_valkey EXIT
+trap 'exit 1' HUP INT TERM
 if [ "${SYNOPKG_PKG_STATUS:-}" = INSTALL ] && [ -z "${INSTANCE_WORK_PATH:-}" ] &&
     [ "${wizard_install_mode:-auto}" != reuse ] && [ "${wizard_valkey_mode:-builtin}" != builtin ]; then
     layout=$(share_path preflight "${wizard_share_name:-}" select "${wizard_install_mode:-auto}") || exit 1
@@ -143,6 +151,7 @@ if [ -n "${INSTANCE_WORK_PATH:-}" ]; then
 fi
 export HOME
 cleanup_password() {
+    cancel_valkey
     if [ -n "${db_password_file}" ]; then
         rm -f "${db_password_file}"
     fi
@@ -474,7 +483,6 @@ if [ -n "$valkey_ini" ]; then
         exit 1
     fi
 fi
-unset valkey_ini
 if ! "${FORGEJO_BIN}" migrate --config "${staged}" --work-path "${share}"; then
     cleanup_staged
     fail "database migration failed; the database may contain partial changes and must be recovered before retrying"
@@ -512,6 +520,7 @@ if ! mv "${staged}" "${app_ini}"; then
     fail "cannot install ${app_ini}; the database may contain partial changes and must be recovered before retrying"
     exit 1
 fi
+valkey_ini=""
 db_password_file=""
 domain_published=""
 trap 'exit 1' HUP INT TERM

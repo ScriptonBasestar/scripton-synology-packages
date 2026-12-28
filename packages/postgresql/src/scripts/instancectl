@@ -29,18 +29,15 @@ select_instance() {
 }
 
 list_instances() {
-    select_instance primary || return 1
-    [ -f "${data}/PG_VERSION" ] || [ -e "${work}/manager/migration/active" ] ||
-        { fail "primary cluster is missing"; return 1; }
+    # Enumerate registered names independently of each cluster's runtime.
+    # Consumers validate individual selections before accessing any cluster.
+    registered_instance "${instances}/primary" || return 1
     printf '%s\n' primary
     for entry in "${instances}"/*; do
         [ "${entry##*/}" != primary ] || continue
         [ -e "${entry}" ] || continue
         [ ! -L "${entry}" ] && [ -d "${entry}" ] || { fail "invalid instance directory"; return 1; }
         [ -f "${entry}/.registered" ] && [ ! -L "${entry}/.registered" ] || continue
-        select_instance "${entry##*/}" || return 1
-        [ -f "${data}/PG_VERSION" ] || [ -e "${entry}/manager/migration/active" ] ||
-            { fail "registered cluster is missing"; return 1; }
         valid_id "${entry##*/}" || { fail "invalid instance directory name"; return 1; }
         printf '%s\n' "${entry##*/}"
     done
@@ -440,6 +437,7 @@ last = json.loads(history.read_text())["version"] if history.exists() else None
 if last is not None and not re.fullmatch(r"[0-9]+\.[0-9]+", last):
     sys.exit("invalid startup version")
 json.dump({"last_started": last, "port": int(sys.argv[1]), "work_dir": sys.argv[2], "running": sys.argv[3] == "0",
+           "enabled": not (Path(sys.argv[2]) / ".disabled").is_file(),
            "runtime_version": sys.argv[4], "runtime_major": int(sys.argv[4].split(".")[0]),
            "runtime_track": sys.argv[5], "runtime_selected": sys.argv[6],
            "runtime_planned": sys.argv[7], "migration_active": False}, sys.stdout)
@@ -539,19 +537,25 @@ PYCOMPARE
     package-start)
         names=$(list_instances) || exit 1
         started=""
+        failed=0
+        ready=0
         for name in ${names}; do
-            select_instance "${name}" || exit 1
+            select_instance "${name}" || { failed=1; continue; }
             [ ! -f "${disabled}" ] || continue
             # Keep the DSM manager and other clusters available for recovery.
             [ ! -e "${work}/manager/migration/active" ] && [ ! -L "${work}/manager/migration/active" ] || continue
-            if server_status "${data}"; then continue; fi
+            if server_status "${data}"; then ready=1; continue; fi
             if start_instance "${name}"; then
                 started="${started} ${name}"
+                ready=1
             else
-                for previous in ${started}; do stop_instance "${previous}" || fail "cannot roll back ${previous}"; done
-                exit 1
+                failed=1
+                fail "instance ${name} failed to start; inspect its status in Manager"
             fi
         done
+        # Keep healthy clusters available. An all-disabled package can still
+        # serve the manager, but a failed start with no running peer must fail.
+        if [ "${failed}" -eq 1 ] && [ "${ready}" -eq 0 ]; then exit 1; fi
         if ! cat /proc/sys/kernel/random/boot_id >"${state_file}" ||
             ! /usr/bin/python3 -I "${TARGET_DIR}/lib/pg_issuer.py" start; then
             fail "cannot start the issuer or record package state"
@@ -582,11 +586,14 @@ PYCOMPARE
         [ -r "${state_file}" ] || exit 3
         [ "$(cat "${state_file}")" = "$(cat /proc/sys/kernel/random/boot_id)" ] || exit 3
         names=$(list_instances) || exit 3
+        missing=0
         for name in ${names}; do
-            select_instance "${name}" || exit 3
+            select_instance "${name}" || { missing=1; continue; }
             [ ! -f "${disabled}" ] || continue
             # Keep the DSM manager and other clusters available for recovery.
             [ ! -e "${work}/manager/migration/active" ] && [ ! -L "${work}/manager/migration/active" ] || continue
-            server_status "${data}" || exit 3
-        done ;;
+            if server_status "${data}"; then exit 0; fi
+            missing=1
+        done
+        [ "${missing}" -eq 0 ] || exit 3 ;;
 esac

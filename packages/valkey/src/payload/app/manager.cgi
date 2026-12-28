@@ -214,6 +214,8 @@ def execute(form):
             raise UserError("인스턴스 이름을 확인하세요.")
         payload["instance"] = instance
     keys = ACTIONS[action]
+    if action == "stop" and "expected" in form:
+        keys = ("expected",)
     if any(key not in form for key in keys):
         raise UserError("필수 항목을 확인하세요.")
     for key in keys:
