@@ -1,15 +1,19 @@
 """Exercise a built SPK in an isolated Linux namespace using disposable clusters."""
 
+import base64
 import errno
+import http.client
 import json
 import os
 import pwd
 import secrets
+import shutil
 import subprocess
 import sys
 import tarfile
 import tempfile
 import time
+import tomllib
 from contextvars import ContextVar
 from pathlib import Path
 from unittest.mock import patch
@@ -42,6 +46,9 @@ def run(*args, extra=None, stdin=None, fail=None):
         fail and (not result.returncode or fail not in result.stderr)
     ):
         diagnostic = result.stderr[-1200:].replace(ADMIN, "[redacted]").replace(APP, "[redacted]")
+        for key, value in (extra or {}).items():
+            if value and key.endswith("_password"):
+                diagnostic = diagnostic.replace(value, "[redacted]")
         raise RuntimeError(f"{args[0]} returned {result.returncode}: {diagnostic}")
     return result.stdout.strip()
 
@@ -615,6 +622,134 @@ def minor_and_backup(share, older, newer):
     require(sql(newer, "SELECT count(*) FROM project.child;") == "1", "restore touched source")
 
 
+def miniflux_restore(share, version):
+    import pg_backup_verify
+    import pg_issuer
+
+    with Path("/miniflux.toml").open("rb") as manifest:
+        declared = tomllib.load(manifest)["lifecycle"]["backup"]
+    require(sorted(declared) == ["configuration", "database"], "Miniflux backup scope changed")
+    app = Path("/var/packages/scripton-miniflux")
+    target = app / "target"
+    target.mkdir(parents=True)
+    (app / "var").mkdir()
+    (app / "shares").mkdir()
+    service = Path("/volume1/miniflux")
+    service.mkdir()
+    (app / "shares/ci").symlink_to(service)
+    with tarfile.open("/miniflux.spk") as outer:
+        for member in outer:
+            if member.name.startswith("scripts/"):
+                outer.extract(member, app, filter="data")
+        with tarfile.open(fileobj=outer.extractfile("package.tgz"), mode="r:gz") as payload:
+            payload.extractall(target, filter="data")
+
+    create(version)
+    work = share / "instances/primary"
+    secret = secrets.token_hex(32)
+    claim = dict(
+        action="issue",
+        instance="primary",
+        id=(work / ".registered").read_text().strip(),
+        secret=secret,
+    )
+    # The namespace has one package UID. Exercise the issuer directly, then use
+    # the issued credentials through the packaged Miniflux bootstrap.
+    db = pg_issuer.provision(claim, app.name)
+    password = secrets.token_hex(24)
+    scripts = app / "scripts"
+    run(
+        scripts / "postinst",
+        extra={
+            "SYNOPKG_PKG_STATUS": "INSTALL",
+            "wizard_db_mode": "manual",
+            "wizard_db_name": db["name"],
+            "wizard_db_port": str(db["port"]),
+            "wizard_db_password": secret,
+            "wizard_admin_username": "ciowner",
+            "wizard_admin_password": password,
+        },
+    )
+    auth = base64.b64encode(f"ciowner:{password}".encode()).decode()
+    control = scripts / "start-stop-status"
+
+    def categories(title=None):
+        conn = http.client.HTTPConnection("127.0.0.1", 8660, timeout=8)
+        try:
+            headers = {"Authorization": "Basic " + auth, "Content-Type": "application/json"}
+            body = json.dumps({"title": title}) if title else None
+            conn.request("POST" if title else "GET", "/v1/categories", body, headers)
+            reply = conn.getresponse()
+            require(reply.status == (201 if title else 200), f"Miniflux categories: {reply.status}")
+            return json.loads(reply.read())
+        finally:
+            conn.close()
+
+    run(control, "start")
+    try:
+        expected = categories("before-backup")
+        require(expected["title"] == "before-backup", "Miniflux category creation failed")
+    finally:
+        run(control, "stop")
+    run(CONTROL, "stop", "primary")
+    settings = service / "miniflux"
+    files = (".initialized", "database-url")
+    require({p.name for p in settings.iterdir()} == set(files), "unexpected Miniflux files")
+    original = {name: (settings / name).read_bytes() for name in files}
+    snapshot = share / "snapshot"
+    shutil.copytree(settings, snapshot)
+    backup(share, "start")
+    record = wait_for(lambda: backup(share, "status"), "complete")
+    require(record["format"] == "physical", "expected a physical Miniflux database backup")
+    backup(share, "verify", record["archive"])
+    wait_for(lambda: backup(share, "verification"), "complete")
+
+    # A write made after the snapshot must disappear in the restored copy.
+    run(CONTROL, "start", "primary")
+    run(control, "start")
+    try:
+        categories("after-backup")
+    finally:
+        run(control, "stop")
+    run(CONTROL, "stop", "primary")
+    scratch = share / "restore"
+    scratch.mkdir()
+    receipt = Path("manager/issuance") / (app.name + ".json")
+    with Path(record["path"]).open("rb") as stream:
+        restored = pg_backup_verify.extract(stream, scratch, record)
+        stream.seek(0)
+        with tarfile.open(fileobj=stream, mode="r:gz") as archive:
+            entry = archive.getmember(str(receipt))
+            require(entry.isfile() and 0 < entry.size <= 4096, "invalid Miniflux grant")
+            grant = archive.extractfile(entry).read()
+    data = work / version.split(".")[0] / "data"
+    data.rename(work / "saved-source")
+    restored.rename(data)
+    require((work / receipt).read_bytes() == grant, "Miniflux grant missing from snapshot")
+    (work / receipt).rename(work / "saved-grant")
+    (work / receipt).write_bytes(grant)
+    settings.rename(share / "saved-settings")
+    snapshot.rename(settings)
+    for name in files:
+        copy = settings / name
+        require(
+            copy.read_bytes() == original[name] and copy.stat().st_mode & 0o077 == 0,
+            "Miniflux configuration or permissions changed",
+        )
+    run(CONTROL, "start", "primary")
+    require(pg_issuer.provision(claim, app.name) == db, "Miniflux grant changed after restore")
+    run(scripts / "postinst", extra={"wizard_install_mode": "reuse"})
+    run(control, "start")
+    try:
+        entries = {item["title"]: item["id"] for item in categories()}
+        require(entries.get("before-backup") == expected["id"], "lost Miniflux category")
+        require("after-backup" not in entries, "Miniflux read the post-backup state")
+        require(categories("after-restore")["title"] == "after-restore", "Miniflux write failed")
+    finally:
+        run(control, "stop")
+    print("Miniflux: restored configuration, issued database and grant", flush=True)
+
+
 def isolated(case, *args, **kwargs):
     port = next(PORT_PAIRS, None)
     require(port is not None, "PostgreSQL scenario port range exhausted")
@@ -697,9 +832,12 @@ def marker_transition():
 def main():
     catalog = install()
     sys.path.insert(0, str(LIB))
+    latest = {item["major"]: item["version"] for item in catalog if item["latest"]}
+    if os.environ.get("TEST_MINIFLUX") == "1":
+        isolated(miniflux_restore, latest[18])
+        return
     storage_faults()
     marker_transition()
-    latest = {item["major"]: item["version"] for item in catalog if item["latest"]}
     older = next(item["version"] for item in catalog if item["major"] == 18 and not item["latest"])
     print(
         f"Pin, minor update, sibling and backup verification ({older} -> {latest[18]})", flush=True

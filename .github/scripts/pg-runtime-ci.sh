@@ -62,9 +62,13 @@ if not 200 <= cases.health_status < 300:
 print(json.dumps([cases.health_path, cases.health_status]))
 PYTHON
 )
-    for pkg in forgejo valkey; do
+    for pkg in forgejo valkey miniflux; do
         "${UV:-uv}" run --frozen spkbuild build "$pkg" --arch x86_64 --out "$scratch"
     done
+    miniflux=("$scratch"/scripton-miniflux_x86_64-*.spk)
+    [[ ${#miniflux[@]} == 1 && -f ${miniflux[0]} && ! -L ${miniflux[0]} ]] || fail 'expected one Miniflux SPK'
+    run_sandbox --env TEST_MINIFLUX=1 --volume "${miniflux[0]}:/miniflux.spk:ro" \
+        --volume "$PWD/packages/miniflux/package.toml:/miniflux.toml:ro"
     mounts=(
         --volume "$PWD/.github/scripts/stack-runtime.py:/stack.py:ro"
         --volume "$PWD/packages/forgejo/package.toml:/forgejo.toml:ro"

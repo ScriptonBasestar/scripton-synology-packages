@@ -36,9 +36,11 @@ def plan(packages: list[Package], changes: list[str] | None, *, stack_only: bool
     # These are the only services actually started by pg-runtime-ci.sh.
     if stack != {"postgresql", "forgejo", "valkey"}:
         raise ManifestError("stack suite does not match the Linux runtime fixture")
+    # Miniflux keeps its archive checks and also runs against PostgreSQL.
+    fixtures = stack | {"miniflux"}
     selected = set(edges)
     if stack_only:
-        selected = stack.copy()
+        selected = fixtures.copy()
     elif changes is not None:
         selected = set()
         for path in changes:
@@ -60,8 +62,8 @@ def plan(packages: list[Package], changes: list[str] | None, *, stack_only: bool
             if not more:
                 break
             selected.update(more)
-        if selected & stack:
-            selected.update(stack)
+        if selected & fixtures:
+            selected.update(fixtures)
     return {
         "packages": sorted(selected),
         "archive": sorted(selected - stack),
