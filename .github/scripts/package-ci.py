@@ -58,6 +58,21 @@ def wizard(data):
 
 def check_wizards(name, channel, files):
     path = "WIZARD_UIFILES/install_uifile"
+    removal = "WIZARD_UIFILES/uninstall_uifile"
+    if name in {
+        "beszel",
+        "gatus",
+        "grafana",
+        "kopia",
+        "miniflux",
+        "ntfy",
+        "victoriametrics",
+        "zot",
+    }:
+        require(
+            files[removal + ".sh"] == files[removal + "_krn.sh"],
+            f"{name}: inconsistent removal scripts",
+        )
     fields = wizard(files[path])
     require(fields == wizard(files[path + "_krn"]), "inconsistent installation wizards")
     passwords = PASSWORDS.get(name, {})

@@ -1,9 +1,12 @@
 """Exercise package contracts on a Linux CI runner without installing any SPK."""
 
+import html
+import json
 import os
 import shutil
 import subprocess
 import tempfile
+import tomllib
 from dataclasses import replace
 from pathlib import Path
 
@@ -105,6 +108,49 @@ curl() {
         require(not pid_file.exists(), "stopped service retained its PID file")
 
 
+def check_removal(package, channel, files):
+    form = package.src_dir / "wizard/install.toml"
+    if not form.exists():
+        return
+    translations = tomllib.loads(form.read_text()).get("reinstall")
+    if not translations:
+        return
+    prefix = "WIZARD_UIFILES/uninstall_uifile"
+    script, mode = files[prefix + ".sh"]
+    require(mode == 0o755 and files[prefix + "_krn.sh"] == (script, mode), "removal pair")
+    root = f"/var/packages/{channel.id}/shares"
+    text = script.decode()
+    require(text.count(root) == 1 and "@REINSTALL_" not in text, "removal placeholders")
+    # Only render the informational form against a disposable directory, never DSM hooks.
+    with tempfile.TemporaryDirectory() as tmp:
+        base = Path(tmp)
+        shares = base / "shares"
+        log = base / "result"
+        fixture = text.replace(root, str(shares))
+        for case in ("missing", "empty", "single", "multiple"):
+            if case == "empty":
+                shares.mkdir()
+            if case == "single":
+                target = base / "volume & data"
+                target.mkdir()
+                (shares / "original").symlink_to(target)
+            if case == "multiple":
+                (shares / "other").mkdir()
+            for lang, key in (("enu", "en"), ("krn", "ko")):
+                env = {"SYNOPKG_DSM_LANGUAGE": lang, "SYNOPKG_TEMP_LOGFILE": str(log)}
+                log.unlink(missing_ok=True)
+                subprocess.run(["/bin/sh", "-s"], input=fixture, text=True, env=env, check=True)
+                (page,) = json.loads(log.read_text())
+                lines = [item["desc"] for item in page["items"]]
+                require(lines[-1] == html.escape(translations[key]), "incorrect reinstall advice")
+                if case == "single":
+                    require(html.escape(str(target)) in lines[1], "missing retained path")
+                    require(lines[2].endswith("original"), "missing share name")
+                else:
+                    warning = "확인하지 못했습니다" if key == "ko" else "Could not identify"
+                    require(len(lines) == 3 and warning in lines[1], f"missing warning: {case}")
+
+
 def main():
     packages = discover_packages(Path.cwd())
     by_name = {pkg.name: pkg for pkg in packages}
@@ -193,6 +239,7 @@ def main():
     for package in packages:
         for channel in package.channels.values():
             files = render_templates(package, channel, package.arches[0])
+            check_removal(package, channel, files)
             script = files["scripts/start-stop-status"][0]
             if (package.src_dir / "scripts/start-stop-status").read_text().find("# spkbuild:") >= 0:
                 require(b"# spkbuild:" not in script, "unexpanded lifecycle")
