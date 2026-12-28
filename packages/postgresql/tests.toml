@@ -14,6 +14,9 @@ reuse = true
 [upgrade]
 previous_revision = true
 
+[upgrade.from]
+stable = "0.1.0-12"
+
 [recovery]
 backup = true
 restore = true

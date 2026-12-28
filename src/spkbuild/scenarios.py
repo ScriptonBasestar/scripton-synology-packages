@@ -13,6 +13,7 @@ from .tomltable import NAME_RE, ManifestError, Table
 
 _PROGRAM = re.compile(r"[a-zA-Z0-9_+.-]+(?:/[a-zA-Z0-9_+.-]+)+")
 _HEALTH = re.compile(r"/[a-zA-Z0-9_-]+(?:/[a-zA-Z0-9_-]+)*/?")
+_SPK_VERSION = re.compile(r"[0-9]+(?:\.[0-9]+)*-[1-9][0-9]*")
 
 
 @dataclass(frozen=True)
@@ -20,9 +21,11 @@ class Scenarios:
     suite: Literal["archive", "stack"]
     programs: tuple[str, ...]
     health_path: str | None
+    health_status: int | None
     fresh: bool
     reuse: bool
     upgrade: bool
+    previous_versions: dict[str, str]
     backup: bool
     restore: bool
     integration: tuple[str, ...]
@@ -43,6 +46,29 @@ def _check_programs(pkg: Package, programs: tuple[str, ...], ctx: str) -> None:
             or any(path.full_match(pattern) for pattern in upstream.exclude_payload)
         ):
             raise ManifestError(f"{ctx}: invalid or unbundled executable '{program}'")
+
+
+def _previous_versions(pkg: Package, upgrade: Table, enabled: bool) -> dict[str, str]:
+    if not upgrade.has("from"):
+        return {}
+    sources = upgrade.get_table("from")
+    if not enabled or not sources.raw():
+        raise ManifestError(f"{sources.ctx}: expected enabled upgrade and at least one channel")
+    versions = {}
+    for name in sources.raw():
+        if name not in pkg.channels:
+            raise ManifestError(f"{sources.ctx}: unknown channel '{name}'")
+        channel = pkg.channels[name]
+        source = sources.get_str(name, _SPK_VERSION)
+        version, revision = source.split("-")
+        current = channel.package_version or channel.version
+        if version != current or int(revision) != channel.revision - 1:
+            raise ManifestError(
+                f"{sources.ctx}.{name}: expected the preceding revision of {channel.spk_version}"
+            )
+        versions[name] = source
+    sources.finish()
+    return versions
 
 
 def load_scenarios(pkg: Package) -> Scenarios:
@@ -73,6 +99,7 @@ def load_scenarios(pkg: Package) -> Scenarios:
     install.finish()
     upgrade = table.get_table("upgrade")
     previous = upgrade.get_bool("previous_revision")
+    previous_versions = _previous_versions(pkg, upgrade, previous)
     upgrade.finish()
     recovery = table.get_table("recovery")
     backup = recovery.get_bool("backup")
@@ -82,9 +109,14 @@ def load_scenarios(pkg: Package) -> Scenarios:
         raise ManifestError(f"{path}: require fresh install and a backup for restore")
 
     health_path = None
+    health_status = None
     if table.has("health"):
         health = table.get_table("health")
         health_path = health.get_str("path", _HEALTH)
+        if health.has("status"):
+            health_status = health.get_int("status")
+            if not 100 <= health_status <= 599:
+                raise ManifestError(f"{health.ctx}.status: expected an HTTP status code")
         health.finish()
     if any(("http" in ch.ports) != (health_path is not None) for ch in pkg.channels.values()):
         raise ManifestError(f"{path}: health path required exactly for HTTP services")
@@ -93,9 +125,11 @@ def load_scenarios(pkg: Package) -> Scenarios:
         suite=suite,
         programs=programs,
         health_path=health_path,
+        health_status=health_status,
         fresh=fresh,
         reuse=reuse,
         upgrade=previous,
+        previous_versions=previous_versions,
         backup=backup,
         restore=restore,
         integration=integration,

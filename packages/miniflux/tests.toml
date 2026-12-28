@@ -10,9 +10,13 @@ reuse = true
 [upgrade]
 previous_revision = true
 
+[upgrade.from]
+stable = "2.3.5-1"
+
 [recovery]
 backup = true
 restore = true
 
 [health]
 path = "/healthcheck"
+status = 200

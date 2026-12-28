@@ -16,3 +16,4 @@ restore = true
 
 [health]
 path = "/v2/"
+status = 401
