@@ -1,5 +1,6 @@
 """Exercise a built SPK in an isolated Linux namespace using disposable clusters."""
 
+import errno
 import json
 import os
 import pwd
@@ -461,6 +462,65 @@ def restore_drill(version, record, dump):
             pg("pg_ctl", "-D", data, "-m", "fast", "-w", "stop")
 
 
+def storage_faults():
+    import pg_migration as pg
+
+    with tempfile.TemporaryDirectory(dir="/faults") as folder:
+        directory = Path(folder)
+        state = directory / "status.json"
+        pg.atomic_json(state, {"step": 0})
+        for step, expected in enumerate((errno.ENOSPC, errno.EACCES), 1):
+            before = state.read_bytes()
+            if expected == errno.EACCES:
+                directory.chmod(0o500)
+            try:
+                pg.atomic_json(state, {"payload": "x" * (2**21 if expected == errno.ENOSPC else 1)})
+            except OSError as exc:
+                require(exc.errno == expected, f"unexpected storage error {exc.errno}")
+            else:
+                raise AssertionError(f"missing storage failure {expected}")
+            finally:
+                directory.chmod(0o700)
+            require(list(directory.iterdir()) == [state], "temporary state leaked")
+            require(state.read_bytes() == before, "failed write changed state")
+            pg.atomic_json(state, {"step": step})
+            require(json.loads(state.read_bytes()) == {"step": step}, "retry failed")
+    print("State preserved and retry succeeded after ENOSPC and EACCES", flush=True)
+
+
+def settings_fault(work, version):
+    import pg_settings as settings
+
+    instance = settings.Instance(work, "primary", ADMIN)
+    query = "SELECT current_setting('log_min_duration_statement', false);"
+    before = sql(version, query)
+    form = dict(
+        instance.current,
+        digest=instance.digest(),
+        mode="reload",
+        config="log_min_duration_statement = 4321",
+    )
+    reload_config = instance.reload
+    observed = []
+
+    def fail_after_reload():
+        reload_config()
+        observed.append(sql(version, query))
+        if len(observed) == 1:
+            raise RuntimeError("injected post-reload failure")
+
+    with patch.object(instance, "reload", fail_after_reload):
+        try:
+            instance.apply(form, "ci")
+        except settings.Error as exc:
+            require(str(exc.__cause__) == "injected post-reload failure", "unexpected failure")
+        else:
+            raise AssertionError("failed reload accepted")
+    require(len(observed) == 2 and observed[0] != before and observed[1] == before, "live rollback")
+    require(settings.snapshot(instance.data) == instance.files, "settings rollback")
+    print("Restored live setting and files after post-reload failure", flush=True)
+
+
 def minor_and_backup(share, older, newer):
     create(older)
     seed(older)
@@ -468,10 +528,30 @@ def minor_and_backup(share, older, newer):
     require(sql(newer, "SELECT 1;", port=PORT + 1) == "1", "sibling unavailable")
     run(CONTROL, "stop", "primary")
     run(CONTROL, "stop", "sibling")
+    import pg_settings as settings
+
+    primary = share / "instances/primary"
+    data = primary / older.split(".")[0] / "data"
+    (data / "conf.d/80-local.conf").write_text("# retained local configuration\n")
+    before = settings.snapshot(data)
     run(ROOT / "scripts/preupgrade")
     run(ROOT / "scripts/postinst", extra={"SYNOPKG_PKG_STATUS": "UPGRADE"})
+    run(ROOT / "scripts/postupgrade")
+    require(settings.snapshot(data) == before, "upgrade changed configuration")
     run(CONTROL, "start", "primary")
-    require(json.loads(run(CONTROL, "info", "primary"))["runtime_version"] == older, "pin changed")
+    verify(older)
+    broken = share / "instances/sibling" / newer.split(".")[0] / "data/conf.d/99-fault.conf"
+    broken.write_text("invalid_ci_setting = 1\n")
+    try:
+        run(CONTROL, "start", "sibling", fail="instance sibling did not start")
+        verify(older)
+    finally:
+        broken.unlink()
+    run(CONTROL, "start", "sibling")
+    require(sql(newer, "SELECT 1;", port=PORT + 1) == "1", "sibling recovery")
+    run(CONTROL, "stop", "sibling")
+    print("Upgrade preserved configuration and data, sibling failure isolated", flush=True)
+    settings_fault(primary, older)
     run(CONTROL, "set-policy", "primary", extra={"PG_RUNTIME_TRACK": "major"})
     require(json.loads(run(CONTROL, "info", "primary"))["runtime_planned"] == newer, "tracking")
     run(
@@ -579,6 +659,7 @@ def marker_transition():
 def main():
     catalog = install()
     sys.path.insert(0, str(LIB))
+    storage_faults()
     marker_transition()
     latest = {item["major"]: item["version"] for item in catalog if item["latest"]}
     for source, target in ROUTES:

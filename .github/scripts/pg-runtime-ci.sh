@@ -36,6 +36,7 @@ podman run --rm --init --userns=keep-id --user "$uid:$gid" --network none --pid 
     --cap-drop ALL --security-opt no-new-privileges --read-only --pids-limit 128 \
     --tmpfs "/var/packages:rw,exec,nosuid,nodev,mode=1777,size=2g" \
     --tmpfs "/volume1:rw,exec,nosuid,nodev,mode=1777,size=2g" \
+    --tmpfs /faults:rw,noexec,nosuid,nodev,mode=1777,size=1m \
     --tmpfs /tmp:rw,exec,nosuid,nodev,mode=1777,size=512m \
     --volume "$scratch/passwd:/etc/passwd:ro" --volume "$scratch/python3:/usr/bin/python3:ro" \
     --volume "${packages[0]}:/package.spk:ro" \
