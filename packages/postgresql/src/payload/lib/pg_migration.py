@@ -14,6 +14,9 @@ import tempfile
 import time
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import pg_preflight  # noqa: E402
+
 ROOT = Path("/var/packages/@PKG_ID@")
 TARGET = ROOT / "target"
 PG = str(TARGET / "bin" / "pg")
@@ -251,6 +254,8 @@ def socket_options(directory, port, data):
 
 
 def query(version, sock, port, secret, statement, database="postgres"):
+    if "=" in database or database.startswith(("postgresql://", "postgres://")):
+        raise MigrationError("연결 문자열로 해석될 수 있는 DB 이름은 자동 이전할 수 없습니다.")
     result = command(
         version,
         "psql",
@@ -272,7 +277,9 @@ def query(version, sock, port, secret, statement, database="postgres"):
             database,
         ],
         secret=secret,
-        input_data=(statement + "\n").encode("utf-8"),
+        input_data=(
+            "BEGIN READ ONLY; SET LOCAL search_path=pg_catalog;\n" + statement + "\nCOMMIT;\n"
+        ).encode("utf-8"),
         timeout=30,
     )
     try:
@@ -355,9 +362,12 @@ def validate_source_paths(source):
                     raise MigrationError("외부 설정 포함은 자동 이전할 수 없습니다.")
 
 
-def check_free_space(source, job):
+def space_requirements(source, destination):
+    def fail(error):
+        raise error
+
     size = 0
-    for root, directories, files in os.walk(str(source), followlinks=False):
+    for root, directories, files in os.walk(str(source), followlinks=False, onerror=fail):
         for entry in directories:
             if (Path(root) / entry).is_symlink():
                 raise MigrationError("데이터 폴더의 심볼릭 링크는 자동 이전할 수 없습니다.")
@@ -366,7 +376,13 @@ def check_free_space(source, job):
             if path.is_symlink():
                 raise MigrationError("데이터 폴더의 심볼릭 링크는 자동 이전할 수 없습니다.")
             size += path.stat().st_size
-    if shutil.disk_usage(job).free < 3 * size + 256 * 1024 * 1024:
+    required = 3 * size + 256 * 1024 * 1024
+    free = shutil.disk_usage(destination).free
+    return dict(used=size, required=required, free=free, shortfall=max(0, required - free))
+
+
+def check_free_space(source, job):
+    if space_requirements(source, job)["shortfall"]:
         raise MigrationError("백업과 복원을 위한 여유 공간이 부족합니다.")
 
 
@@ -444,7 +460,7 @@ SELECT json_build_object(
 """
 
 
-def database_inventory(version, sock, port, secret):
+def database_inventory(version, sock, port, secret, source_runtime):
     result = query(version, sock, port, secret, INVENTORY)
     extensions = {}
     for database, _owner in result["databases"]:
@@ -458,6 +474,9 @@ def database_inventory(version, sock, port, secret):
             database=database,
         )
     result["extensions"] = extensions
+    result["objects"] = pg_preflight.object_inventory(
+        query, version, sock, port, secret, result["databases"], int(source_runtime.split(".")[0])
+    )
     return result
 
 
@@ -505,7 +524,11 @@ def worker(request, share, work, directory, state):
                 raise MigrationError("원본 런타임과 데이터 버전이 일치하지 않습니다.")
             if not int(source_major) < int(target_runtime.split(".")[0]):
                 raise MigrationError("상위 메이저 버전만 마이그레이션할 수 있습니다.")
+            if os.path.lexists(data_path(work, target_runtime)):
+                raise MigrationError("대상 데이터 디렉터리가 이미 있습니다.")
             old_bin, new_bin = runtime(source_runtime), runtime(target_runtime)
+            if request["method"] == "copy" and not os.access(new_bin / "pg_upgrade", os.X_OK):
+                raise MigrationError("대상 런타임에 pg_upgrade 실행 파일이 없습니다.")
             version_output = (
                 command(source_runtime, "postgres", ["-D", source, "-C", "port"], timeout=30)
                 .decode("ascii")
@@ -515,6 +538,11 @@ def worker(request, share, work, directory, state):
                 raise MigrationError("인스턴스의 실제 포트가 변경됐습니다.")
             validate_source_paths(source)
             check_free_space(source, job)
+            target_port = command(
+                target_runtime, "postgres", ["-D", source, "-C", "port"], timeout=15
+            )
+            if target_port.strip() != str(port).encode("ascii"):
+                raise MigrationError("대상 서버의 설정 또는 포트를 확인하세요.")
             was_running = pg_status(source_runtime, source)
             state["was_running"] = was_running
             runtime_file = work / ".runtime"
@@ -531,18 +559,12 @@ def worker(request, share, work, directory, state):
                 if active.returncode or active.stdout.decode("ascii").strip() != source_runtime:
                     raise MigrationError("실행 중인 PostgreSQL 런타임이 변경됐습니다.")
                 stage("authenticate-source")
-                identity = query(
-                    target_runtime,
-                    "127.0.0.1",
-                    port,
-                    secret,
-                    "SELECT json_build_object('data',current_setting('data_directory'),"
-                    "'version',current_setting('server_version_num'));",
+                live = pg_preflight.inspect_live(
+                    sys.modules[__name__], target_runtime, "127.0.0.1", port, secret, source
                 )
-                if os.path.realpath(identity["data"]) != os.path.realpath(str(source)) or int(
-                    identity["version"]
-                ) // 10000 != int(source_major):
-                    raise MigrationError("실행 중인 서버가 선택한 인스턴스와 다릅니다.")
+                problems = pg_preflight.blockers(live)
+                if problems:
+                    raise MigrationError("이관 제한 항목을 먼저 확인하세요. " + " · ".join(problems))
             stage("stopping-source")
             stop(source_runtime, source)
             source_controlled = True
@@ -553,6 +575,12 @@ def worker(request, share, work, directory, state):
                 job / "source.log",
                 socket_options(source_sock, port, source),
             )
+            live = pg_preflight.inspect_live(
+                sys.modules[__name__], target_runtime, source_sock, port, secret, source
+            )
+            problems = pg_preflight.blockers(live)
+            if problems:
+                raise MigrationError("이관 제한 항목을 먼저 확인하세요. " + " · ".join(problems))
             info = query(
                 target_runtime,
                 source_sock,
@@ -561,22 +589,16 @@ def worker(request, share, work, directory, state):
                 """
 SELECT json_build_object('encoding',pg_encoding_to_char(encoding),
  'collate',datcollate,'ctype',datctype,'provider',datlocprovider,
- 'locale',to_json(pg_database)->>'datlocale',
- 'tablespaces',(SELECT count(*) FROM pg_tablespace WHERE spcname NOT IN ('pg_default','pg_global')),
- 'disabled_databases',(SELECT count(*) FROM pg_database
-    WHERE NOT datallowconn AND datname <> 'template0'),
- 'replication_slots',(SELECT count(*) FROM pg_replication_slots))
+ 'locale',to_json(pg_database)->>'datlocale')
 FROM pg_database WHERE datname='template0';
 """,
             )
-            if any(
-                info.get(key) for key in ("tablespaces", "disabled_databases", "replication_slots")
-            ):
-                raise MigrationError(
-                    "테이블스페이스, 비활성 DB 또는 복제 슬롯이 있어 중단했습니다."
-                )
             options = init_options(source_runtime, source, info, target_runtime)
-            expected_inventory = database_inventory(target_runtime, source_sock, port, secret)
+            expected_inventory = database_inventory(target_runtime, source_sock, port, secret, source_runtime)
+            for installed in expected_inventory["extensions"].values():
+                for name, version in installed:
+                    if pg_preflight.extension_files(new_bin, name, version) == "block":
+                        raise MigrationError("대상 런타임에 설치된 확장의 제어 파일이 없습니다.")
             raw = job / "backup.sql"
             command(
                 target_runtime,
@@ -600,8 +622,12 @@ FROM pg_database WHERE datname='template0';
             os.chmod(str(raw), 0o600)
             with raw.open("rb") as stream:
                 os.fsync(stream.fileno())
+            state["backup_sha256"] = {"backup.sql": pg_preflight.checksum(raw)}
             dump = job / "restore.sql"
             filter_dump(raw, dump)
+            state["backup_sha256"]["restore.sql"] = pg_preflight.checksum(dump)
+            sync_directory(job)
+            pg_preflight.verify_backup(sys.modules[__name__], job, state)
             stage("initialize-target")
             sys.path.insert(0, str(TARGET / "lib"))
             from private_dir import create as create_private_directory
@@ -688,9 +714,10 @@ FROM pg_database WHERE datname='template0';
             )
             if int(target_info["version"]) // 10000 != int(target_runtime.split(".")[0]):
                 raise MigrationError("복원된 서버 버전을 확인할 수 없습니다.")
-            restored_inventory = database_inventory(target_runtime, target_sock, port, secret)
+            restored_inventory = database_inventory(target_runtime, target_sock, port, secret, source_runtime)
             if restored_inventory != expected_inventory:
-                raise MigrationError("복원된 DB·역할·확장 목록이 원본과 다릅니다.")
+                raise MigrationError("복원된 DB·역할·확장·객체 또는 권한이 원본과 다릅니다.")
+            state["verified_catalog"] = pg_preflight.fingerprint(restored_inventory)
             stop(target_runtime, target)
             state["state"] = "ready"
             state["message"] = (
@@ -967,6 +994,8 @@ def cutover(request, share, work):
             return {"job": state}
         if state.get("phase") != "ready":
             raise MigrationError("검증이 완료된 작업만 전환할 수 있습니다.")
+        if "backup_sha256" in state:
+            pg_preflight.verify_backup(sys.modules[__name__], job, state)
         if (not source.is_dir() or not target.is_dir() or saved.exists()
                 or published.exists()):
             raise MigrationError("전환 대상 데이터 경로를 확인할 수 없습니다.")
@@ -1079,6 +1108,20 @@ def start(request, share, work):
     policy = request.get("target_policy", "pin")
     if policy not in ("pin", "major"):
         raise MigrationError("대상 런타임 정책을 확인하세요.")
+    if request.get("action") == "preflight":
+        lock = os.open(str(share / ".postgresql-instances.lock"), os.O_RDONLY | os.O_NOFOLLOW)
+        try:
+            fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            current, selected = instance_info(request.get("instance"), work)
+            if selected != source or current != info:
+                raise MigrationError("인스턴스 상태가 변경되어 다시 확인해야 합니다.")
+            return pg_preflight.inspect(
+                sys.modules[__name__], share, work, info, source, target, secret, method
+            )
+        except BlockingIOError as error:
+            raise MigrationError("다른 인스턴스 작업이 진행 중입니다.") from error
+        finally:
+            os.close(lock)
     directory = migration_root(work, create=True)
     identifier = secrets.token_hex(12)
     job = directory / identifier
@@ -1245,7 +1288,7 @@ def main(request):
         raise MigrationError("요청 형식이 올바르지 않습니다.")
     share, work = resolve_work(request)
     action = request.get("action")
-    if action == "start":
+    if action in ("start", "preflight"):
         return start(request, share, work)
     if action == "status":
         return status(work)

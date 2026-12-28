@@ -401,6 +401,8 @@ PYWAIT
         fail "instance state is busy; retry shortly"
         exit 1
     fi
+elif [ "${command_name}" = package-status ]; then
+    flock -s 9 || { fail "cannot read package state"; exit 1; }
 elif [ "${PG_MANAGER_REQUEST:-}" = 1 ]; then
     flock -x -w 2 9 || { fail "instance operation is busy"; exit 1; }
 else

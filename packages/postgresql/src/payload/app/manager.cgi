@@ -220,9 +220,9 @@ def migration(form, name):
         raise UserError("패키지 전용 공유 폴더를 확인하세요.")
     action = form["action"][len("migration-"):]
     payload = {"action": action, "instance": name, "share": shares[0]}
-    if action == "start":
+    if action in ("start", "preflight"):
         info = instance_info(name)
-        if form.get("ack") != "yes":
+        if action == "start" and form.get("ack") != "yes":
             raise UserError("서비스 중단과 백업 경로를 확인하세요.")
         payload.update(source_version=info["runtime_version"], port=info["port"],
                        target_version=form["version"], method=form["method"],
@@ -250,18 +250,24 @@ def execute(form, user):
             return pg_settings.handle(form, user)
         except pg_settings.Error as error:
             raise UserError(str(error)) from error
-    if action in ("backup-start", "backup-status"):
+    if action in ("backup-start", "backup-status", "backup-list", "backup-verify",
+                  "backup-verification", "schedule-get", "schedule-set"):
         shares = [os.path.realpath(entry.path) for entry in os.scandir(ROOT + "/shares") if entry.is_dir()]
         if len(shares) != 1:
             raise UserError("패키지 전용 공유 폴더를 확인하세요.")
-        run = subprocess.run([sys.executable, "-I", ROOT + "/target/lib/pg_backup.py",
-                              action.split("-")[1], shares[0], name], capture_output=True, text=True,
+        group, operation = action.split("-")
+        module = "pg_schedule.py" if group == "schedule" else "pg_backup.py"
+        args = [sys.executable, "-I", ROOT + "/target/lib/" + module, operation, shares[0], name]
+        if operation == "verify":
+            args.append(form["archive"])
+        fields = {key: form.get(key, "") for key in ("frequency", "hour", "keep", "days", "id")}
+        run = subprocess.run(args, input=json.dumps(fields), capture_output=True, text=True,
                              timeout=20, check=True, env={"PATH": "/usr/bin:/bin", "HOME": ROOT + "/var"})
         answer = json.loads(run.stdout)
         if "error" in answer:
             raise UserError(answer["error"])
         return answer["result"]
-    if action in ("migration-start", "migration-status", "migration-cutover", "migration-recover"):
+    if action in ("migration-preflight", "migration-start", "migration-status", "migration-cutover", "migration-recover"):
         return migration(form, name)
     if action == "apply-minor":
         instance_info(name)

@@ -165,6 +165,52 @@ function monitor(parent,name) {
     pause.onchange=()=>pause.checked ? clearTimeout(timer) : poll();
     manual.onclick=poll;
 }
+// PostgreSQL Global Development Group versioning schedule. Do not infer dates for new majors.
+function catalog(instances) {
+    const dates={15:"2027-11-11",16:"2028-11-09",17:"2029-11-08",18:"2030-11-14",19:"2031-11-19"};
+    const box=document.querySelector("#runtime-summary");
+    const partial=instances.some(i=>i.unavailable || i.migration_active);
+    const rows=runtimes.map(r=>{
+        const date=dates[r.major], remaining=(Date.parse(date)-Date.now())/86400000;
+        const users=instances.flatMap(i=>{
+            const roles=[];
+            if (i.runtime_version===r.version && i.running) roles.push("실행");
+            if (i.runtime_selected===r.version) roles.push(i.runtime_track==="pin"?"고정":"선택");
+            if (i.runtime_planned===r.version) roles.push("다음 시작");
+            if (i.last_started===r.version && !i.running) roles.push("마지막 기동");
+            return roles.length ? [i.name+" ("+roles.join(" · ")+")"] : [];
+        });
+        const state=remaining<=0?"지원 종료":remaining<=365?"1년 이내 종료":"지원 중";
+        return {"버전":r.version,"배포 상태":r.latest?"동봉 최신":"이전 마이너",
+            "사용 인스턴스":users.length ? users : partial?"일부 확인 불가":"현재 선택 없음",
+            "지원 종료":date?date+" · "+state:"확인 필요"};
+    });
+    box.replaceChildren(el("p","현재 설치된 패키지 기준입니다. 사용 목록에 없는 버전도 보관 중인 원본이나 백업의 복원에 필요할 수 있습니다."),
+        table(rows));
+    const link=el("a","공식 버전별 지원 일정");
+    link.href="https://www.postgresql.org/support/versioning/";
+    link.target="_blank"; link.rel="noopener noreferrer"; box.append(link);
+}
+function humanSize(bytes) {
+    return (bytes/1048576).toLocaleString(undefined,{maximumFractionDigits:1})+" MiB";
+}
+function preflightReport(result) {
+    const area=el("div",undefined,"border rounded p-3 mt-2");
+    area.append(el("h4",result.source_version+" → "+result.target_version+" · 사전 진단"));
+    if (result.disk) {
+        const disk=result.disk;
+        area.append(el("p","원본 "+humanSize(disk.used)+" · 예상 필요 "+humanSize(disk.required)+
+            " · 여유 "+humanSize(disk.free)+" · 부족 "+humanSize(disk.shortfall)));
+    }
+    const labels={ok:"확인",warn:"주의",block:"차단"};
+    for (const c of result.checks) area.append(el("p",labels[c.level]+" · "+c.label+" — "+c.message,
+        c.level==="block"?"text-danger":c.level==="warn"?"text-warning":"mb-1"));
+    if (result.clients.length) area.append(el("h5","현재 연결"),table(result.clients));
+    if (result.extensions.length) area.append(el("h5","확장 모듈"),table(result.extensions.map(e=>({
+        "DB":e.database,"확장":e.name,"버전":e.version,"대상 확인":labels[e.level]}))));
+    area.append(el("p","조회 시점의 결과입니다. 실제 이관 시 다시 검사하며 복사 방식의 최종 호환성 검사는 중지 후 실행합니다."));
+    return area;
+}
 function migrationPanel(card, item) {
     const d=el("details",undefined,"mt-3");
     d.id="migration-"+item.name;
@@ -180,11 +226,14 @@ function migrationPanel(card, item) {
     const consent=el("label", " 앱의 쓰기를 중지하고 서비스 중단을 확인했습니다.","col-12");
     consent.prepend(confirm);
     const hint=el("p","작업 백업과 이전 데이터는 인스턴스 폴더의 manager/migration 아래에 보관됩니다.");
+    const diagnose=el("button","중단 없이 사전 진단","btn btn-outline-primary");
+    const report=el("div"); report.setAttribute("aria-live","polite");
+    let blocked=false;
     const run=el("button","업데이트 준비 시작","btn btn-primary");
     const commit=el("button","검증한 대상으로 전환","btn btn-primary");
     const recover=el("button","전환 전 원본 복구","btn btn-outline-secondary");
     const controls=el("div",undefined,"d-flex gap-2 flex-wrap");
-    for (const button of [run,commit,recover]) {button.type="button"; controls.append(button);}
+    for (const button of [diagnose,run,commit,recover]) {button.type="button"; controls.append(button);}
     let job=null, timer, locked=false, active=Boolean(item.migration_active);
     const installed=item.runtime_version || "";
     for (const r of runtimes) {
@@ -205,9 +254,16 @@ function migrationPanel(card, item) {
             method.input.add(new Option("pg_upgrade 호환성 검사 및 복사","copy"));
         }
     }
-    target.input.onchange=modes; modes();
+    function resetReport() {
+        report.replaceChildren(); blocked=false; confirm.checked=false; buttons();
+    }
+    target.input.onchange=()=>{modes();resetReport();};
+    method.input.onchange=resetReport; modes();
     function buttons() {
-        run.disabled=locked || active || !target.input.value;
+        diagnose.hidden=active || !target.input.value || method.input.value==="minor";
+        diagnose.disabled=locked;
+        target.input.disabled=method.input.disabled=locked || active;
+        run.disabled=locked || active || !target.input.value || blocked;
         const exposed=job && ["target-starting","completed"].includes(job.phase);
         const actions=active && Array.isArray(job?.actions) ? job.actions : [];
         commit.textContent=exposed ? "대상 확인 및 전환 완료" : "검증한 대상으로 전환";
@@ -257,11 +313,24 @@ function migrationPanel(card, item) {
         } catch(err) {message(err.message,true);}
         finally {locked=false;buttons();}
     }
+    diagnose.onclick=async ()=>{
+        if (locked || active) return;
+        if (!password.value) {message("현재 postgres 비밀번호를 입력하세요.",true); return;}
+        locked=true; buttons(); confirm.checked=false;
+        report.textContent="서비스를 유지한 채 대상 환경을 확인합니다…";
+        try {
+            const result=await request({action:"migration-preflight",instance:item.name,version:target.input.value,
+                method:method.input.value,admin_password:password.value,track:item.runtime_track==="pin"?"pin":"major"});
+            blocked=result.checks.some(c=>c.level==="block");
+            report.replaceChildren(preflightReport(result));
+        } catch(err) {blocked=true; report.textContent=err.message;}
+        finally {password.value=""; locked=false; buttons();}
+    };
     run.onclick=()=>submit("start"); commit.onclick=()=>submit("cutover"); recover.onclick=()=>submit("recover");
     d.ontoggle=()=>d.open ? poll() : clearTimeout(timer);
     f.onsubmit=e=>e.preventDefault();
     f.append(target.label,method.label,passwordLabel,consent,controls);
-    d.append(hint,status,f); buttons();
+    d.append(hint,status,f,report); buttons();
 }
 function backupPanel(article, item) {
     const panel=el("details",undefined,"mt-3");
@@ -292,7 +361,90 @@ function backupPanel(article, item) {
     }
     button.disabled=true;
     button.onclick=()=>update(true);
-    panel.ontoggle=()=>panel.open ? update(false) : clearTimeout(timer);
+    const history=backupHistory(panel,item);
+    panel.ontoggle=()=>{if (panel.open) {update(false); history();} else clearTimeout(timer);};
+}
+function backupHistory(panel,item) {
+    const drawer=el("details",undefined,"mt-3"), log=el("p"), list=el("div"), info=el("p");
+    const refreshList=settingsButton("목록 갱신",reload);
+    const result=el("p"); result.setAttribute("role","status");
+    const form=el("form",undefined,"row g-2 align-items-end");
+    const cycle=selectField("예약 주기");
+    for (const [key,label] of [["off","사용 안 함"],["daily","매일"],["weekly","매주 월요일"],["monthly","매월 1일"]])
+        cycle.input.add(new Option(label,key));
+    form.append(cycle.label);
+    const inputs={frequency:cycle.input};
+    for (const [key,label,min,max] of [["hour","NAS 현지 시각 (0~23시)",0,23],["keep","최소 보존 개수",1,365],["days","최소 보존 일수",1,3650]]) {
+        const l=el("label",label,"col-md-4 form-label"), input=el("input",undefined,"form-control");
+        Object.assign(input,{type:"number",min,max,required:true}); l.append(input);form.append(l);inputs[key]=input;
+    }
+    const save=el("button","정책 저장","btn btn-primary"); save.disabled=true;
+    const row=el("div",undefined,"col-12"); row.append(save); form.append(row);
+    drawer.append(el("summary","예약 및 보존 정책"),el("p","패키지가 실행 중이고 대상 DB가 중지된 경우에만 예약 시각에 물리 백업을 요청합니다. 실행 중인 DB는 중지하지 않습니다. 두 보존 기준을 모두 넘긴 예약 백업만 정리 후보로 표시하며 파일은 삭제하지 않습니다."),form,info);
+    panel.append(drawer,el("h4","백업 목록과 복원 검증","mt-3"),el("p","격리된 임시 경로에서 체크섬과 복원 파일을 오프라인으로 검사합니다. 실제 서버 기동 및 앱 접속 확인은 별도로 필요합니다."),refreshList,log,result,list);
+    const call=(action,extra={})=>request({instance:item.name,action,...extra});
+    let policy, timer, busy=false, loaded=false;
+    form.onsubmit=async event=>{
+        event.preventDefault();
+        if (!policy || busy || save.disabled) return;
+        save.disabled=true;
+        try {
+            const fields=Object.fromEntries(Object.entries(inputs).map(([k,v])=>[k,v.value]));
+            policy=await call("schedule-set",{id:policy.id,...fields});
+            message("백업 정책을 저장했습니다."); await reload();
+        } catch(err) {message(err.message,true);}
+        finally {save.disabled=false;}
+    };
+    function render(items,checking) {
+        list.replaceChildren();
+        let count=0;
+        for (const a of items.slice().sort((a,b)=>(b.created||0)-(a.created||0))) {
+            const entry=el("details",undefined,"border rounded p-2 my-2");
+            list.append(entry);
+            if(a.state!=="complete") {
+                entry.append(el("summary",a.archive+" · 확인 필요","text-danger"),el("p",a.message)); continue;
+            }
+            const scheduled=a.kind==="scheduled";
+            const old=scheduled && ++count>policy.keep && Date.now()/1000-a.created>policy.days*86400;
+            entry.append(el("summary",new Date(a.created*1000).toLocaleString()+" · PostgreSQL "+a.version+
+                " · "+humanSize(a.size)+(scheduled?" · 예약":" · 수동")+(old?" · 정리 후보":"")),
+                el("p",a.archive),el("code","SHA-256 "+a.sha256,"text-break"));
+            const v=a.verification;
+            entry.append(el("p",v ? (v.state==="complete"?"오프라인 검증 완료":"검증 미완료")+" · "+v.message : "복원 미검증"));
+            const verify=settingsButton("임시 복원 검증",async ()=>{
+                if (busy || checking) return;
+                verify.disabled=true;
+                try {
+                    busy=true;
+                    await call("backup-verify",{archive:a.archive});
+                    busy=false; await reload();
+                } catch(err) {result.textContent=err.message;}
+                finally {busy=false; verify.disabled=false;}
+            });
+            verify.disabled=checking; entry.append(verify);
+        }
+    }
+    async function reload() {
+        if (busy || !panel.isConnected || !panel.open) return;
+        busy=true; clearTimeout(timer); refreshList.disabled=true;
+        try {
+            const current=await call("schedule-get");
+            if (!loaded || policy?.id!==current.id) {
+                for(const [k,v] of Object.entries(inputs)) v.value=current[k];
+                loaded=true;
+            }
+            policy=current;
+            info.textContent=policy.last ? policy.last+" · "+policy.note : "예약 실행 기록 없음";
+            const check=await call("backup-verification"), running=check.state==="running";
+            result.textContent=check.state==="none"?"":[check.archive,check.message || check.stage || "검증 중"].filter(Boolean).join(" · ");
+            const data=await call("backup-list");
+            log.textContent="총 "+data.archives.length+"개";
+            render(data.archives,running);
+            if (running) timer=setTimeout(reload,4000);
+        } catch(err) {result.textContent=err.message; list.replaceChildren();}
+        finally {busy=false; refreshList.disabled=false; save.disabled=!policy;}
+    }
+    return reload;
 }
 function settingsButton(title, handler, css="btn btn-sm btn-outline-secondary") {
     const button=el("button",title,css);
@@ -864,6 +1016,7 @@ function settingsPanel(parent,item) {
 async function refresh() {
     const savedSections=ManagerCards.capture(document);
     const data=await request(); csrf=data.token; runtimes=data.runtimes;
+    catalog(data.instances);
     const container=document.querySelector("#instances"); container.replaceChildren();
     for (const item of data.instances) {
         const template=document.querySelector("#instance-card-template");

@@ -12,6 +12,8 @@ import struct
 import subprocess
 import sys
 import tempfile
+import time
+import syslog
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -195,8 +197,28 @@ def provision(request, package):
 
 
 def serve(listener):
+    # Do not block the credential socket on database I/O or archiving.
+    listener.settimeout(30)
+    next_tick = 0
+    child = None
     while True:
-        connection, _ = listener.accept()
+        if time.monotonic() >= next_tick:
+            next_tick = time.monotonic() + 60
+            if child is None or child.poll() is not None:
+                if child is not None and child.returncode:
+                    syslog.syslog(syslog.LOG_WARNING, "PostgreSQL backup scheduler scan failed")
+                try:
+                    child = subprocess.Popen(
+                        [sys.executable, "-I", str(Path(__file__).with_name("pg_schedule.py")), "tick"],
+                        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                        close_fds=True, env={"PATH": "/usr/bin:/bin", "HOME": "/"},
+                    )
+                except OSError:
+                    syslog.syslog(syslog.LOG_WARNING, "PostgreSQL backup scheduler unavailable")
+        try:
+            connection, _ = listener.accept()
+        except socket.timeout:
+            continue
         with connection:
             connection.settimeout(4)
             try:

@@ -37,3 +37,9 @@ jobs:
           while IFS= read -r pkg; do
             uv run --frozen spkbuild build "$pkg"
           done <<<"$pkgs"
+      - name: Exercise packaged PostgreSQL runtimes on Linux
+        timeout-minutes: 30
+        run: |
+          set -euo pipefail
+          uv run --frozen ruff check --target-version py312 .github/scripts/pg-runtime-ci.py
+          bash .github/scripts/pg-runtime-ci.sh

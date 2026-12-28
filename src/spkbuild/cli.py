@@ -224,6 +224,8 @@ def cmd_update(args: argparse.Namespace) -> int:
                     f"{where}: waiting: {update.current} is replaced only in part "
                     f"({', '.join(update.pending)}); bundled packages are not checked"
                 )
+            if update.runtime_candidate:
+                print(f"{where}: runtime candidate {update.runtime_candidate} (review only)")
             if update.major:
                 print(f"{where}: new major {update.major} available (not applied)")
         found.extend(updates)

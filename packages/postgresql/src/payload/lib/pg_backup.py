@@ -13,8 +13,11 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import pg_backup_verify
 import pg_migration as pg
 import private_dir
+
+ARCHIVE = re.compile(r"[0-9]{8}-[0-9]{6}-[0-9a-f]{10}[.]tar[.]gz")
 
 
 def directory(path, create=False):
@@ -36,22 +39,53 @@ def identity(work):
 
 
 def published(folder, basename):
-    if not re.fullmatch(r"[0-9]{8}-[0-9]{6}-[0-9a-f]{10}[.]tar[.]gz", basename):
+    if not ARCHIVE.fullmatch(basename):
         raise ValueError("백업 파일 이름을 확인하세요.")
     archive = folder / basename
     manifest = folder / (basename + ".json")
     if (archive.is_symlink() or manifest.is_symlink()
             or not archive.is_file() or not manifest.is_file()):
         return None
+    if manifest.stat().st_size > 16384:
+        raise ValueError("백업 완료 기록의 크기가 올바르지 않습니다.")
     record = json.loads(manifest.read_text())
-    stat = archive.stat()
+    info = archive.stat()
     if (record["id"] != folder.name or record["instance"] != folder.parent.name
-            or record["archive"] != basename or record["size"] != stat.st_size
-            or record["mtime_ns"] != stat.st_mtime_ns
+            or record["archive"] != basename or record["size"] != info.st_size
+            or record["mtime_ns"] != info.st_mtime_ns
+            or not pg.VERSIONS.fullmatch(record["version"])
+            or record.get("kind", "manual") not in ("manual", "scheduled")
             or type(record["created"]) is not int or not 0 < record["created"] <= 253402300799
             or not re.fullmatch("[0-9a-f]{64}", record["sha256"])):
         raise ValueError("백업 파일과 매니페스트가 일치하지 않습니다.")
-    return dict(record, state="complete", path=str(archive))
+    return dict(record, state="complete", path=str(archive), kind=record.get("kind", "manual"))
+
+
+def list_archives(folder):
+    names = set()
+    for entry in folder.iterdir():
+        name = entry.name[:-5] if entry.name.endswith(".json") else entry.name
+        if ARCHIVE.fullmatch(name):
+            names.add(name)
+    archives = []
+    for name in sorted(names, reverse=True):
+        try:
+            record = published(folder, name)
+            if record is None:
+                raise ValueError("백업 파일 또는 완료 기록이 없습니다.")
+            item = {key: record[key] for key in (
+                "archive", "created", "size", "version", "sha256", "kind", "state"
+            )}
+            result = pg_backup_verify.history(folder, record)
+            if result:
+                item["verification"] = result
+        except (OSError, ValueError, KeyError, TypeError):
+            item = {
+                "archive": name, "state": "invalid",
+                "message": "백업 파일과 완료 기록을 확인하세요.",
+            }
+        archives.append(item)
+    return {"archives": archives}
 
 
 def last_completed(folder):
@@ -106,7 +140,7 @@ def backup_source(work):
     return version, data
 
 
-def write_archive(work, folder, basename):
+def write_archive(work, folder, basename, kind="manual"):
     partial = folder / (basename + ".partial")
     archive = folder / basename
     try:
@@ -125,11 +159,12 @@ def write_archive(work, folder, basename):
         with partial.open("rb") as stream:
             for chunk in iter(lambda: stream.read(1024 * 1024), b""):
                 digest.update(chunk)
-        stat = partial.stat()
+        info = partial.stat()
         record = {
             "id": identity(work), "instance": work.name, "archive": basename,
             "version": version, "arch": os.uname().machine, "created": int(time.time()),
-            "sha256": digest.hexdigest(), "size": stat.st_size, "mtime_ns": stat.st_mtime_ns,
+            "sha256": digest.hexdigest(), "size": info.st_size, "mtime_ns": info.st_mtime_ns,
+            "kind": kind,
         }
         if record["id"] != folder.name or os.path.lexists(archive):
             raise ValueError("백업 대상이 변경되었습니다.")
@@ -145,7 +180,11 @@ def write_archive(work, folder, basename):
     pg.atomic_json(folder / "latest.json", state)
 
 
-def handle(action, share, instance):
+def handle(action, share, instance, archive=None):
+    if action not in ("status", "start", "scheduled", "list", "verify", "verification"):
+        raise ValueError("지원하지 않는 백업 작업입니다.")
+    if (action == "verify") != (archive is not None):
+        raise ValueError("백업 파일을 선택하세요.")
     request = {"share": share, "instance": instance}
     share, work = pg.resolve_work(request)
     base = share / "backups"
@@ -161,12 +200,27 @@ def handle(action, share, instance):
         _, work = pg.resolve_work(request)
         if identity(work) != identifier:
             raise ValueError("인스턴스가 변경되었습니다. 목록을 새로 고치세요.")
-        if action == "status":
+        if action in ("status", "list", "verify", "verification"):
             folder = base
             for part in (base, base / instance, base / instance / identifier):
-                if not part.exists():
+                if not os.path.lexists(part):
+                    if action == "list":
+                        return {"archives": []}
+                    if action == "verification":
+                        return {"state": "none"}
+                    if action == "verify":
+                        raise ValueError("백업 파일을 찾을 수 없습니다.")
                     return None
                 folder = directory(part)
+            if action == "list":
+                return list_archives(folder)
+            if action == "verification":
+                return pg_backup_verify.status(folder)
+            if action == "verify":
+                record = published(folder, archive)
+                if record is None:
+                    raise ValueError("완료된 백업을 선택하세요.")
+                return pg_backup_verify.launch(folder, record, lock)
             result = job_status(folder)
             if result and result["state"] == "complete":
                 return result
@@ -187,10 +241,11 @@ def handle(action, share, instance):
             except BlockingIOError:
                 return {"state": "running"}
             basename = time.strftime("%Y%m%d-%H%M%S-") + secrets.token_hex(5) + ".tar.gz"
-            state = {"state": "running", "archive": basename}
+            kind = "scheduled" if action == "scheduled" else "manual"
+            state = {"state": "running", "archive": basename, "kind": kind}
             pg.atomic_json(folder / "latest.json", state)
             subprocess.Popen(
-                [sys.executable, "-I", __file__, "worker", str(work), str(folder), basename],
+                [sys.executable, "-I", __file__, "worker", str(work), str(folder), basename, kind],
                 pass_fds=(lock, job.fileno()), stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
             )
@@ -202,7 +257,9 @@ def handle(action, share, instance):
 if __name__ == "__main__":
     os.umask(0o077)
     if sys.argv[1] == "worker":
-        write_archive(Path(sys.argv[2]), Path(sys.argv[3]), sys.argv[4])
+        write_archive(Path(sys.argv[2]), Path(sys.argv[3]), sys.argv[4], *sys.argv[5:])
+    elif sys.argv[1] == "verify-worker":
+        pg_backup_verify.run(Path(sys.argv[2]), sys.argv[3], published)
     else:
         try:
             print(json.dumps({"result": handle(*sys.argv[1:])}))

@@ -55,6 +55,7 @@ class ChannelUpdate:
     # (apt). Nothing is applied for it; the run waits for the remaining packages.
     pending: tuple[str, ...] = ()
     runtime_patches: tuple[str, ...] = ()
+    runtime_candidate: str | None = None
 
 
 def _version_key(version: str) -> tuple[int, ...]:
@@ -183,13 +184,26 @@ def plan_apt(pkg: Package) -> list[ChannelUpdate]:
     if not isinstance(up, AptUpstream):
         raise UpstreamError(f"{pkg.name}: not an apt upstream")
     index_up = up
+    probe = None
     if up.runtime_versions:
         names = set(up.versioned_packages)
         for version in up.runtime_versions:
             names.update(up.runtime(version).versioned_packages)
+        # Only inspect the next major in the signed indexes. Never add it to a
+        # lock, the default runtime, or an existing cluster without approval.
+        if pkg.name == "postgresql":
+            next_major = max(map(_major, up.runtime_versions)) + 1
+            version = f"{next_major}.0"
+            probe = replace(up, runtime_versions=(version,)).runtime(version)
+            names.update(probe.versioned_packages)
         index_up = replace(up, versioned_packages=tuple(sorted(names)))
     with tempfile.TemporaryDirectory(prefix="spkbuild-apt-") as tmp:
         candidates = {arch: load_candidates(index_up, arch, Path(tmp)) for arch in pkg.arches}
+    candidate = None
+    if probe:
+        candidate = next(
+            (v for v in apt_versions(probe, candidates) if _major(v) == next_major), None
+        )
     planned = {u.channel: u for u in plan(pkg, apt_versions(up, candidates))}
     lock = read_lock(pkg)
     updates: list[ChannelUpdate] = []
@@ -242,6 +256,9 @@ def plan_apt(pkg: Package) -> list[ChannelUpdate]:
             if drift or pending:
                 base = update or ChannelUpdate(pkg.name, ch.name, ch.id, ch.version, None, None)
                 update = replace(base, drift=tuple(drift), pending=tuple(pending))
+        if candidate:
+            base = update or ChannelUpdate(pkg.name, ch.name, ch.id, ch.version, None, None)
+            update = replace(base, runtime_candidate=candidate)
         if update is not None:
             updates.append(update)
     return updates
