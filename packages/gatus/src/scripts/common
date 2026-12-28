@@ -1,0 +1,41 @@
+#!/bin/sh
+# shellcheck disable=SC2034 # Used by the lifecycle scripts that source this file.
+PATH="/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+export PATH
+umask 077
+
+root="/var/packages/@PKG_ID@"
+binary="$root/target/usr/bin/gatus"
+pid_file="$root/var/gatus.pid"
+console="$root/var/gatus-console.log"
+
+fail() {
+    printf 'error: %s\n' "$*" >&2
+    if [ -n "${SYNOPKG_TEMP_LOGFILE:-}" ]; then
+        printf '%s\n' "$*" >>"$SYNOPKG_TEMP_LOGFILE"
+    fi
+    return 1
+}
+
+require_share() {
+    set -- "$root/shares/"*
+    if [ "$#" -ne 1 ] || [ ! -d "$1" ] || [ ! -r "$1" ] || [ ! -w "$1" ]; then
+        fail "expected one writable Gatus shared folder under $root/shares"
+        return 1
+    fi
+    share=$1
+    data="$share/gatus"
+    config="$data/config.yaml"
+    if [ -L "$data" ] || [ -L "$config" ] || [ -L "$data/history.db" ]; then
+        fail "Gatus data, configuration and history must not be symbolic links"
+        return 1
+    fi
+}
+
+require_config() {
+    if [ ! -d "$data" ] || [ ! -f "$config" ] || [ ! -s "$config" ] ||
+        [ ! -r "$config" ] || [ ! -f "$data/.initialized" ]; then
+        fail "incomplete Gatus data in $data; check the original share and backup"
+        return 1
+    fi
+}

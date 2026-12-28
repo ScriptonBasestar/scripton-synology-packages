@@ -1,0 +1,3 @@
+#!/bin/sh
+# Configuration and history stay in the operator's dedicated share.
+exit 0
