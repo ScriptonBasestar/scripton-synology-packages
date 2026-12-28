@@ -65,12 +65,12 @@ def _major(version: str) -> int:
     return _version_key(version)[0]
 
 
-def _get_json(url: str) -> tuple[object, str | None]:
+def _get_json(url: str, *, timeout: int = _TIMEOUT_SECONDS) -> tuple[object, str | None]:
     request = urllib.request.Request(
         url, headers={"User-Agent": _USER_AGENT, "Accept": "application/json"}
     )
     try:
-        with urllib.request.urlopen(request, timeout=_TIMEOUT_SECONDS) as resp:
+        with urllib.request.urlopen(request, timeout=timeout) as resp:
             body = json.load(resp)
             link = resp.headers.get("Link")
     except (OSError, ValueError) as exc:

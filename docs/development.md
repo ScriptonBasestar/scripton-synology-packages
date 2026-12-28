@@ -21,6 +21,19 @@ make lock PKG=forgejo                   # 버전 변경 후: 업스트림 다운
 make lock PKG=postgresql REFRESH=1      # apt 방식: 동봉 패키지를 최신으로 다시 선택
 ```
 
+## 계획 중인 패키지 조회
+
+`make candidates`는 [패키지 인덱스](../package-index.yaml)에서 계획 중인 제품의 배포처와 구현을 막는 조건을 읽습니다.
+`PKG=memos`처럼 이름을 지정하면 한 제품만 표시합니다. `make validate`도 배포처 형식을 오프라인으로 검사합니다.
+
+`make candidates REFRESH=1`은 최신 정식 릴리스의 첨부 파일명에서 Linux 아키텍처와
+서명 파일 후보를 찾습니다. 변경 잠금(immutable) 표시와 서명 파일의 존재만으로는
+바이너리의 출처를 검증할 수 없습니다. Audiobookshelf는 GPG로 apt 색인의 서명을
+확인하고 아키텍처별 버전을 표시합니다. 바이너리를 받거나 인덱스와 lock 파일을 수정하지 않습니다.
+
+JSON 출력은 `uv run --frozen spkbuild candidates --refresh --json`으로 확인합니다.
+일부 조회가 실패하면 해당 항목에 `error`를 기록하고 나머지 결과를 모두 출력한 뒤 종료 코드 1을 반환합니다.
+
 ## 구현 자료
 
 - [빌드 구조와 검증](architecture.md) · [패키지 매니페스트와 소스 트리](package-manifest.md)
