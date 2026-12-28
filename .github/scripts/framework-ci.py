@@ -1,5 +1,6 @@
 """Exercise package contracts on a Linux CI runner without installing any SPK."""
 
+import os
 import shutil
 import subprocess
 import tempfile
@@ -74,6 +75,14 @@ curl() {
                 result.returncode == expected,
                 f"Gatus {action}: expected {expected}, got {result.returncode}: {result.stderr}",
             )
+
+        # Leave a real child unreaped until both checks have seen its zombie PID.
+        with subprocess.Popen(["/usr/bin/true"]) as exited:
+            os.waitid(os.P_PID, exited.pid, os.WEXITED | os.WNOWAIT)
+            pid_file.write_text(f"{exited.pid}\n")
+            service("status", 3)
+            service("stop")
+            require(not pid_file.exists(), "exited process retained its PID file")
 
         # The same account owns this unrelated process, but its executable differs.
         with subprocess.Popen(["/usr/bin/sleep", "30"]) as unrelated:

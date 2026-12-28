@@ -46,8 +46,8 @@ packages = ["ntfy"]
 id = "scripton-ntfy"
 displayname = "ntfy"
 version = "2.39.0"
-revision = 2
+revision = 3
 track = "latest"
-changelog = "공통 기동 잠금과 프로세스 소유자·실행 파일·설정 경로 검사를 적용했습니다."
+changelog = "Recognize exited processes during shutdown while retaining live process identity checks."
 ports = { http = 8650 }
 vars = {}

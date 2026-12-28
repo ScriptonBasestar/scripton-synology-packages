@@ -33,8 +33,8 @@ aarch64 = "beszel_linux_arm64.tar.gz"
 id = "scripton-beszel"
 displayname = "Beszel Hub"
 version = "0.21.2"
-revision = 1
+revision = 2
 track = "latest"
-changelog = "Monitor systems through Beszel Hub with local-only HTTP and offline administrator setup."
+changelog = "Recognize exited processes during shutdown while retaining live process identity checks."
 ports = { http = 8656 }
 vars = {}

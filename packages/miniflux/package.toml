@@ -45,9 +45,9 @@ packages = ["miniflux"]
 id = "scripton-miniflux"
 displayname = "Miniflux"
 version = "2.3.5"
-revision = 3
+revision = 4
 track = "latest"
-changelog = "Generate the bilingual installation form with manual and automatic PostgreSQL setup."
+changelog = "Recognize exited processes during shutdown while retaining live process identity checks."
 ports = { http = 8660 }
 vars = {}
 

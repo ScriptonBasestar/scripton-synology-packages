@@ -79,8 +79,8 @@ packages = ["libzstd1"]
 id = "scripton-victoriametrics"
 displayname = "VictoriaMetrics"
 version = "1.145.0"
-revision = 2
+revision = 3
 track = "latest"
-changelog = "Use shared service management and retain local health and authentication checks."
+changelog = "Recognize exited processes during shutdown while retaining live process identity checks."
 ports = { http = 8657 }
 vars = {}

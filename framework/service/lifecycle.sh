@@ -12,6 +12,18 @@ check_process() {
     [ "$owner" = "$service_uid" ] || return 3
     actual=$(readlink "/proc/$pid/exe") || {
         [ -d "/proc/$pid" ] || return 3
+        # During exit Linux drops the executable before the parent reaps the PID.
+        # A live process with an unreadable executable must still fail closed.
+        sleep 1
+        # A dead thread-group leader can still have live worker threads.
+        if awk '
+            /^State:/ { state = $2 }
+            /^Threads:/ { threads = $2 }
+            END { exit !((state == "Z" || state == "X") && threads == 1) }
+        ' "/proc/$pid/status" 2>/dev/null; then
+            return 3
+        fi
+        [ -d "/proc/$pid" ] || return 3
         fail "cannot identify process $pid"
         return 1
     }

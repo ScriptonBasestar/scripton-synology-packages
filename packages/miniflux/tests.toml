@@ -11,7 +11,7 @@ reuse = true
 previous_revision = true
 
 [upgrade.from]
-stable = "2.3.5-2"
+stable = "2.3.5-3"
 
 [recovery]
 backup = true
