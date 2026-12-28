@@ -16,3 +16,6 @@ restore = true
 
 [health]
 path = "/health"
+
+[upgrade.from]
+stable = "1.145.0-1"
