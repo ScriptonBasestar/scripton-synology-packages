@@ -107,6 +107,21 @@ def release_notes(pkg: Package, ch: Channel, dist: Path) -> str:
         "",
         ch.changelog,
         "",
+        "### 채널과 업데이트 확인",
+        "",
+        f"- 앱 채널 `{ch.name}` · 릴리스 태그 `{ch.release_tag}`",
+        "- 시험판 여부는 릴리스의 Pre-release 표시를 확인하세요. "
+        "채널 이름이나 Latest 표시만으로 선택하지 마세요.",
+        f"- 이전 파일은 Releases에서 `{ch.id}-v`로 시작하는 태그를 찾고 "
+        "설치된 패키지 ID와 아키텍처를 대조하세요.",
+        "- 이전 파일을 내려받을 수 있어도 데이터 호환성이 보장되지는 않습니다. "
+        "업데이트 전에 지원 경로와 복원 가능한 백업을 확인하세요.",
+    ]
+    if pkg.install_dep_packages:
+        dependencies = ", ".join(f"`{name}`" for name in pkg.install_dep_packages)
+        lines.append(f"- DSM 필수 패키지 ID {dependencies}")
+    lines += [
+        "",
         "### 어떤 파일을 받나요",
         "",
         "NAS에 SSH로 접속해 `uname -m` 결과와 같은 아키텍처를 고릅니다.",
