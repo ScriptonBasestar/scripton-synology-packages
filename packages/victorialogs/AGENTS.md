@@ -45,6 +45,12 @@ use CGO on both targets, `x86_64-linux-gnu-gcc` or `aarch64-linux-gnu-gcc`,
 Pin `DATEINFO_TAG` and `BUILDINFO_TAG` from the [root Makefile](https://github.com/VictoriaMetrics/VictoriaLogs/blob/v1.57.0/Makefile)
 instead of deriving them from wall time and local Git state. No build was run.
 
+Use `uv run --frozen spkbuild source-lock victorialogs --inspect` to recheck
+[source.toml](source.toml). Keep this file inspection-only until the primary
+key's release authority and both archived builder inputs have independent
+evidence. Never promote a profile key on the basis of a successful inspection.
+The source lock does not authorize an SPK build or replace the release lock.
+
 ## Setup and lifecycle
 
 - For fresh installs require an empty dedicated share, create `victorialogs/data`
