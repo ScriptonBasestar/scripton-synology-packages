@@ -1,0 +1,39 @@
+[[steps]]
+title = { en = "VictoriaLogs storage", ko = "VictoriaLogs 저장 설정" }
+
+[[steps.items]]
+type = "combobox"
+key = "wizard_install_mode"
+label = { en = "Installation mode", ko = "설치 방식" }
+required = true
+default = "fresh"
+choices = [
+  { value = "fresh", label = { en = "New installation", ko = "새 설치" } },
+  { value = "reuse", label = { en = "Reuse existing data", ko = "기존 데이터 사용" } },
+]
+
+[[steps.items]]
+type = "textfield"
+key = "wizard_share_name"
+label = { en = "Shared folder", ko = "공유 폴더" }
+description = { en = "Choose an empty dedicated share for a new installation. For reuse, select the original share.", ko = "새 설치에는 빈 전용 공유 폴더를 선택하세요. 기존 데이터를 사용할 때는 원래 폴더를 지정하세요." }
+required = true
+default = "@PKG_ID@"
+pattern = "/^[\\w _-]+$/"
+error = { en = "Enter a top-level shared folder name.", ko = "최상위 공유 폴더 이름을 입력하세요." }
+
+[[steps.items]]
+type = "combobox"
+key = "wizard_retention"
+label = { en = "Retention for a new installation", ko = "새 설치의 로그 보관 기간" }
+required = true
+default = "7d"
+choices = [
+  { value = "7d", label = { en = "7 days", ko = "7일" } },
+  { value = "14d", label = { en = "14 days", ko = "14일" } },
+  { value = "30d", label = { en = "30 days", ko = "30일" } },
+]
+
+[[steps.items]]
+type = "notice"
+description = { en = "Older logs expire automatically. Reuse keeps the stored retention setting. The dashboard and API are accessible to local clients on 127.0.0.1:8658. Restrict share access to the package account and trusted administrators.", ko = "보관 기간이 지난 로그는 자동으로 삭제됩니다. 기존 데이터를 사용하면 저장된 보관 기간을 유지합니다. NAS 내부에서 127.0.0.1:8658의 대시보드와 API에 접근할 수 있습니다. 공유 폴더는 패키지 계정과 신뢰하는 관리자만 사용하도록 제한하세요." }
