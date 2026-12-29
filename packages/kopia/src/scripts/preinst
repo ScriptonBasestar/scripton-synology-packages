@@ -1,4 +1,4 @@
 #!/bin/sh
-for tool in flock readlink id env; do
+for tool in flock readlink id env mktemp cp cmp mv; do
     command -v "$tool" >/dev/null || { echo "Kopia requires $tool on DSM" >&2; exit 1; }
 done

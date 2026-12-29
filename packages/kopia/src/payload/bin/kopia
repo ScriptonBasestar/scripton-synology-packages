@@ -3,7 +3,7 @@
 . "/var/packages/@PKG_ID@/target/bin/kopia-state"
 
 usage() {
-    echo "usage: $0 {repository create|repository connect|repository status|snapshot create PATH|snapshot list|snapshot verify|snapshot restore ID NAME}" >&2
+    echo "usage: $0 {repository create|repository connect|repository reconnect|repository status|snapshot create PATH|snapshot list|snapshot verify|snapshot restore ID NAME}" >&2
     exit 2
 }
 
@@ -14,6 +14,34 @@ lock_runtime && select_share && require_state || exit 1
 cd "$state" || { fail "cannot enter $state"; exit 1; }
 
 case "${1:-}:${2:-}:$#" in
+    repository:reconnect:2)
+        [ -s "$config" ] || { fail "no saved connection. Use repository connect."; exit 1; }
+        # A private sibling directory keeps the replacement on the same filesystem.
+        stage=$(mktemp -d "$state/.reconnect.XXXXXX") || { fail "cannot stage the new connection"; exit 1; }
+        candidate="$stage/repository.config"
+        try_connection() {
+            env -i PATH="$PATH" HOME="$state" XDG_CONFIG_HOME="$state" XDG_CACHE_HOME="$state/cache" \
+                "$binary" --config-file "$candidate" --no-persist-credentials "$@"
+        }
+        echo "Checking the existing repository at $repository. The password may be requested twice."
+        if ! try_connection repository connect filesystem --path "$repository" --cache-directory "$state/cache" --no-check-for-updates ||
+           [ ! -s "$candidate" ] || [ -L "$candidate" ] || ! try_connection repository status; then
+            fail "reconnection failed. Original connection unchanged. Inspect $stage."
+            exit 1
+        fi
+        printf 'Use this repository? Type YES to replace the connection: '
+        if ! IFS= read -r answer || [ "$answer" != YES ]; then
+            fail "cancelled. Original connection unchanged. Staged settings remain in $stage."
+            exit 1
+        fi
+        if ! cp -p "$config" "$stage/previous.config" || ! cmp -s "$config" "$stage/previous.config"; then
+            fail "cannot preserve the previous configuration. Original connection unchanged."
+            exit 1
+        fi
+        mv "$candidate" "$config" || { fail "cannot activate the new connection. Check $stage."; exit 1; }
+        echo "Reconnected. Previous settings: $stage/previous.config"
+        exit 0
+        ;;
     repository:create:2 | repository:connect:2)
         if [ -e "$config" ]; then
             fail "already configured. Use repository status to inspect the current connection."
