@@ -7,7 +7,7 @@ Package source layout (packages/<name>/src):
   payload/   -> package.tgz            (templates; executable bit preserved)
   icons/     -> PACKAGE_ICON*.PNG and package.tgz app/images/ (binary)
 
-Generated: INFO, package.tgz app/config (DSM shortcut, only with admin_port) and
+Generated: INFO, package.tgz app/config (DSM shortcut or management screen) and
 app/<id>.sc (firewall, only when conf/resource declares port-config).
 Every template must be UTF-8; @KEY@ placeholders must all resolve or the build fails.
 """
@@ -37,6 +37,7 @@ from .elf import ElfError, load_problems
 from .manifest import AptUpstream, Channel, Package
 from .policy import pkg_deps
 from .service import expand_script
+from .service_ui import GUIDES, profile
 from .wizard import render_install_helpers, render_wizards
 
 # A file to put into package.tgz: path, content (inline, on disk or a link), mode.
@@ -128,6 +129,34 @@ def _files(directory: Path) -> list[Path]:
     return sorted(p for p in directory.rglob("*") if p.is_file())
 
 
+def _include_service_ui(pkg: Package, ch: Channel, rendered: dict[str, tuple[bytes, int]]) -> None:
+    guide = GUIDES.get(pkg.name)
+    if guide is None:
+        return
+    source = pkg.root.parent.parent / "shared" / "service-ui"
+    values = {
+        "PKG_ID": ch.id,
+        "DISPLAYNAME": ch.displayname,
+        "SPK_VERSION": ch.spk_version,
+        "PROFILE": ascii(profile(pkg, ch)),
+        "FIRST_USE": html.escape(guide.first_use),
+        "RECOVERY": html.escape(guide.recovery),
+        "GRADE": html.escape(pkg.grade_label),
+        "UNVERIFIED": html.escape(", ".join(pkg.unverified_arches) or "없음"),
+    }
+    for name in ("config", "manager-body.html", "manager.js", "manager.cgi"):
+        key = f"payload/app/{name}"
+        path = source / name
+        if key in rendered:
+            raise AssembleError(f"{pkg.name}: shared service manager conflicts with {key}")
+        text = render(path.read_text(encoding="utf-8"), values, str(path))
+        if name == "config":
+            json.loads(text)
+        if name == "manager.cgi":
+            compile(text, str(path), "exec")
+        rendered[key] = (text.encode(), 0o755 if name == "manager.cgi" else 0o644)
+
+
 def _include_manager_ui(pkg: Package, ch: Channel, rendered: dict[str, tuple[bytes, int]]) -> None:
     prefix = "payload/app/"
     fragment = rendered.pop(prefix + "manager-body.html", None)
@@ -152,6 +181,7 @@ def _include_manager_ui(pkg: Package, ch: Channel, rendered: dict[str, tuple[byt
         if prefix + "manager.css" in rendered
         else ""
     )
+    guide = f"packages/{pkg.name}/README.md" if pkg.name in GUIDES else f"docs/{pkg.name}.md"
     values = {
         "MANAGER_BODY": fragment[0].decode(),
         "EMPTY_CARD": empty_card,
@@ -159,7 +189,7 @@ def _include_manager_ui(pkg: Package, ch: Channel, rendered: dict[str, tuple[byt
         "SPK_VERSION": version,
         "PKG_ID": html.escape(ch.id, quote=True),
         "PRODUCT_STYLE": product_style,
-        "GUIDE_URL": f"https://github.com/ScriptonBasestar/scripton-synology-packages/blob/master/docs/{pkg.name}.md",
+        "GUIDE_URL": f"https://github.com/ScriptonBasestar/scripton-synology-packages/blob/master/{guide}",
     }
     shell = shared / "manager.html"
     rendered[prefix + "manager.html"] = (
@@ -284,6 +314,7 @@ def render_templates(pkg: Package, ch: Channel, arch: str) -> dict[str, tuple[by
                     'export LD_LIBRARY_PATH="@APT_LIBRARY_PATH@"'
                 )
 
+    _include_service_ui(pkg, ch, rendered)
     _include_manager_ui(pkg, ch, rendered)
     port_config = _port_config(rendered)
     if ch.mode == "cli" and port_config is not None:
@@ -376,7 +407,7 @@ def info_file(
         ("ctl_stop", "yes" if ch.mode == "service" else "no"),
         ("thirdparty", "yes"),
     ]
-    custom_ui = (pkg.src_dir / "payload" / _DSM_UI_DIR / "config").is_file()
+    custom_ui = pkg.name in GUIDES or (pkg.src_dir / "payload" / _DSM_UI_DIR / "config").is_file()
     if ch.admin_port is not None or custom_ui:
         fields += [
             ("dsmuidir", _DSM_UI_DIR),

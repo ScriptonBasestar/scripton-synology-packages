@@ -329,6 +329,46 @@ def check_zip():
         require(not (root / "LICENSE").exists(), "unexpected ZIP output")
 
 
+def check_service_view(package, channel, files):
+    if package.name not in {
+        "rustfs", "grafana", "beszel", "gatus", "miniflux", "ntfy", "zot", "victoriametrics"
+    }:
+        return
+    prefix = "payload/app/"
+    app_id = "com.scripton.packages." + channel.id
+    config = json.loads(files[prefix + "config"][0])[".url"][app_id]
+    require(config["allUsers"] is False, "manager must be admin-only")
+    require("manager.html" in config["url"], "missing service view")
+    source, mode = files[prefix + "manager.cgi"]
+    require(mode == 0o755, "service view handler must be executable")
+    scope = {"__name__": "fixture"}
+    exec(compile(source, "manager.cgi", "exec"), scope)
+    require(scope["handle"]() == {"ok": False}, "anonymous service view")
+    subprocess.run(["node", "--check"], input=files[prefix + "manager.js"][0], check=True)
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        scope["ROOT"] = root
+        scope["process_status"] = lambda: "unknown"
+        require(scope["snapshot"]()["error"] == "storage", "missing share")
+        directory = root / "shares/ci" / scope["PROFILE"]["directory"]
+        directory.mkdir(parents=True)
+        if package.name == "rustfs":
+            require(scope["snapshot"]()["error"] == "ports", "missing ports")
+            (directory / "ports").write_text("9900 9901\n")
+        scope["response"] = lambda *_: require(False, "probe on stopped or unknown process")
+        require(scope["snapshot"]()["process"] == "unknown", "lost unknown state")
+        scope["process_status"] = lambda: "stopped"
+        require(scope["snapshot"]()["process"] == "stopped", "lost stopped state")
+        scope["process_status"] = lambda: "running"
+        scope["response"] = lambda *_: 401 if package.name == "zot" else 200
+        result = scope["snapshot"]()
+        require(result["storage"] and result["endpoints"], "missing active status")
+        if package.name == "rustfs":
+            require([e["port"] for e in result["endpoints"]] == [9900, 9901], "stale ports")
+        if package.name == "zot":
+            require(result["endpoints"][0]["expected"] == 401, "registry authentication")
+
+
 def check_grades(package, attested):
     require(
         package.verification_grade == "B" and package.dsm_support == "community", "RustFS grades"
@@ -453,6 +493,7 @@ def main():
             files = render_templates(package, channel, package.arches[0])
             check_install_forms(files)
             check_removal(package, channel, files)
+            check_service_view(package, channel, files)
             script = files["scripts/start-stop-status"][0]
             if (package.src_dir / "scripts/start-stop-status").read_text().find("# spkbuild:") >= 0:
                 require(b"# spkbuild:" not in script, "unexpanded lifecycle")

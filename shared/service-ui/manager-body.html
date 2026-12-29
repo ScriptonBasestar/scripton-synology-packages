@@ -1,0 +1,35 @@
+<div class="d-flex justify-content-between align-items-center gap-3 mb-3">
+  <p id="notice" class="mb-0" role="status" aria-live="polite">DSM 관리자 권한을 확인하고 있습니다.</p>
+  <button id="refresh" type="button" class="btn btn-primary" disabled>다시 확인</button>
+</div>
+<div id="overview" hidden>
+  <section class="card mb-3">
+    <div class="card-header"><h2 class="card-title">서비스 상태</h2></div>
+    <div class="card-body">
+      <dl class="row mb-0">
+        <dt class="col-sm-3">프로세스</dt><dd class="col-sm-9" id="process"></dd>
+        <dt class="col-sm-3">응답</dt><dd class="col-sm-9"><ul id="endpoints" class="list-unstyled mb-0"></ul></dd>
+        <dt class="col-sm-3">데이터 위치</dt><dd class="col-sm-9 text-break" id="storage"></dd>
+        <dt class="col-sm-3">확인 시각</dt><dd class="col-sm-9" id="checked"></dd>
+      </dl>
+      <p class="mb-0" id="diagnosis"></p>
+    </div>
+  </section>
+  <div class="row g-3 mb-3">
+    <section class="col-lg-6">
+      <div class="card h-100"><div class="card-body">
+        <h2 class="card-title">접속과 첫 사용</h2>
+        <p>위 주소는 NAS 내부 전용입니다. 다른 기기에서는 신뢰하는 관리용 터널로 NAS의 해당 포트에 연결하세요.</p>
+        <p class="mb-0">@FIRST_USE@</p>
+      </div></div>
+    </section>
+    <section class="col-lg-6">
+      <div class="card h-100"><div class="card-body">
+        <h2 class="card-title">백업과 복구</h2>
+        <p>패키지 센터에서 서비스를 중지한 뒤 데이터 폴더 전체를 숨김 파일과 함께 별도 장비에 백업하세요. 백업의 접근 권한도 제한하세요.</p>
+        <p class="mb-0">@RECOVERY@</p>
+      </div></div>
+    </section>
+  </div>
+  <p class="text-secondary">@GRADE@ · DSM 실기 미검증 아키텍처: @UNVERIFIED@</p>
+</div>
