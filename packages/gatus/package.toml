@@ -46,8 +46,8 @@ packages = ["gatus"]
 id = "scripton-gatus"
 displayname = "Gatus"
 version = "5.38.0"
-revision = 4
+revision = 5
 track = "latest"
-changelog = "제거 시 보존되는 공유 폴더와 재설치 방법을 안내합니다."
+changelog = "설치 시 공유 폴더를 선택하고 설치 직전에 다시 확인합니다. 관리자 화면에서 서비스 응답과 복구 방법을 확인할 수 있습니다."
 ports = { http = 8651 }
 vars = {}

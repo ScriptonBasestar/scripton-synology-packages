@@ -6,6 +6,7 @@ NAS에 패키지를 설치하려면 [설치 가이드](../README.md)를 참고�
 요구 사항: [uv](https://docs.astral.sh/uv/), `gpg`(lock 시 서명 검증), `shellcheck`(lint).
 
 ```sh
+make update-products                    # 제품·포트 변경 후 README 표 갱신
 make product-table                      # 빌드 가능한 채널별 사용 안내와 기본 포트 출력
 make lint                               # ruff + shellcheck
 make validate                           # 매니페스트·템플릿·lock 정합성 검사 (네트워크 없음)

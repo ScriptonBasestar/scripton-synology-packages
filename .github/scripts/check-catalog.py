@@ -70,8 +70,8 @@ def check():
 
 def product_table(indexed):
     lines = [
-        "| 제품과 사용 안내 | 용도 | 패키지 ID | 기본 포트 | 검증 |",
-        "| --- | --- | --- | --- | --- |",
+        "| 제품과 사용 안내 | 용도 | 패키지 ID | 기본 포트 | 빌드 아키텍처 | 검증 |",
+        "| --- | --- | --- | --- | --- | --- |",
     ]
     for row in indexed.values():
         if row["status"] != "implemented":
@@ -83,15 +83,34 @@ def product_table(indexed):
             title = f"[{channel.displayname}]({folder.as_posix()}/README.md)"
             lines.append(
                 f"| {title} | {row['purpose']} | `{channel.id}` | {ports or 'CLI'} "
-                f"| {package.verification_grade} |"
+                f"| {', '.join(package.arches)} | {package.verification_grade} |"
             )
     return "\n".join(lines)
+
+
+def sync_table(indexed, write):
+    path = Path("README.md")
+    start, end = "<!-- products:start -->", "<!-- products:end -->"
+    original = path.read_text(encoding="utf-8")
+    if (
+        original.count(start) != 1
+        or original.count(end) != 1
+        or original.index(start) >= original.index(end)
+    ):
+        sys.exit("README.md: expected one ordered pair of product markers")
+    prefix, _, rest = original.partition(start)
+    updated = prefix + start + "\n" + product_table(indexed) + "\n" + end + rest.partition(end)[2]
+    if updated != original:
+        if not write:
+            sys.exit("README.md: product table is stale. Run make update-products")
+        path.write_text(updated, encoding="utf-8")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--names", action="store_true")
     parser.add_argument("--table", action="store_true")
+    parser.add_argument("--update-products", action="store_true")
     args = parser.parse_args()
     names = check()
     if args.table:
@@ -99,4 +118,5 @@ if __name__ == "__main__":
     elif args.names:
         print(*sorted(names), sep="\n")
     else:
+        sync_table(names, args.update_products)
         print(f"ok: {len(names)} catalog entries")

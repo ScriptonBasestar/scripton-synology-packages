@@ -23,7 +23,10 @@ sync: ## Install the tool environment (uv)
 list: ## List packages, channels and ports
 	$(SPKBUILD) list
 
-.PHONY: product-table
+.PHONY: product-table update-products
+update-products: ## Refresh the generated README product table
+	$(UV) run --frozen python .github/scripts/check-catalog.py --update-products
+
 product-table: ## Print Markdown links and default ports for all buildable channels
 	@$(UV) run --frozen --quiet python .github/scripts/check-catalog.py --table
 

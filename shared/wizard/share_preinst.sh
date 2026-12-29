@@ -1,4 +1,8 @@
 #!/bin/sh
+if ! /usr/bin/python3 -I -B -c 'import json, pathlib, re, sys; sys.exit(sys.version_info < (3, 8))'; then
+    echo "DSM Python 3.8 or later is required for package setup." >&2
+    exit 1
+fi
 # Recheck the selected share before DSM provisions the data-share resource.
 if [ "${SYNOPKG_PKG_STATUS:-}" = INSTALL ]; then
     case "${wizard_share_choice:-}" in

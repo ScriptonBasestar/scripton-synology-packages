@@ -1,17 +1,37 @@
 # scripton-synology-packages
 
-Synology DSM 7.2 이상에서 Forgejo, PostgreSQL, Valkey를 설치하고 관리하는 SPK 패키지입니다.
+Synology DSM 7.2 이상에서 사용하는 SPK 패키지 모음입니다. 제품 이름을 누르면 설치와 사용 안내가 열립니다.
 
 ## 제공 패키지
 
-| 패키지 ID | 표시 이름 | 업스트림 버전 | 채널 | 포트 | 아키텍처 |
+<!-- products:start -->
+| 제품과 사용 안내 | 용도 | 패키지 ID | 기본 포트 | 빌드 아키텍처 | 검증 |
 | --- | --- | --- | --- | --- | --- |
-| `scripton-forgejo-lts` | Scripton Forgejo LTS | 15.0.14 | LTS | HTTP 8630, SSH 8631 | x86_64, aarch64 |
-| `scripton-forgejo-stable` | Scripton Forgejo Stable | 17.0.4 | stable | HTTP 8635, SSH 8636 | x86_64, aarch64 |
-| `scripton-postgresql` | PostgreSQL | 15~19 (기본 19) | stable | 기본 5433 (NAS 내부 접속만) | x86_64, aarch64 |
-| `scripton-valkey` | Scripton Valkey | 8.1.1 | stable | 127.0.0.1:6379 | x86_64, aarch64 |
+| [Scripton Forgejo LTS](packages/forgejo/README.md) | Git 저장소 호스팅 | `scripton-forgejo-lts` | HTTP 8630, SSH 8631 | x86_64, aarch64 | A |
+| [Scripton Forgejo Stable](packages/forgejo/README.md) | Git 저장소 호스팅 | `scripton-forgejo-stable` | HTTP 8635, SSH 8636 | x86_64, aarch64 | A |
+| [Scripton PostgreSQL](packages/postgresql/README.md) | 관계형 데이터베이스 | `scripton-postgresql` | POSTGRES 5433 | x86_64, aarch64 | A |
+| [ntfy](packages/ntfy/README.md) | 푸시 알림 | `scripton-ntfy` | HTTP 8650 | x86_64, aarch64 | A |
+| [Gatus](packages/gatus/README.md) | 서비스 상태 점검과 상태 페이지 | `scripton-gatus` | HTTP 8651 | x86_64, aarch64 | A |
+| [Miniflux](packages/miniflux/README.md) | RSS 구독 및 읽기 | `scripton-miniflux` | HTTP 8660 | x86_64, aarch64 | A |
+| [Zot](packages/zot/README.md) | OCI 컨테이너 이미지 저장소 | `scripton-zot` | HTTP 8654 | x86_64, aarch64 | A |
+| [Scripton Valkey](packages/valkey/README.md) | 인메모리 데이터 저장 및 캐시 | `scripton-valkey` | VALKEY 6379 | x86_64, aarch64 | A |
+| [Kopia](packages/kopia/README.md) | 암호화 증분 백업 | `scripton-kopia` | CLI | x86_64, aarch64 | A |
+| [VictoriaMetrics](packages/victoriametrics/README.md) | 시계열 지표 저장 및 조회 | `scripton-victoriametrics` | HTTP 8657 | x86_64, aarch64 | A |
+| [Grafana OSS](packages/grafana/README.md) | 모니터링 대시보드 | `scripton-grafana` | HTTP 8659 | x86_64, aarch64 | A |
+| [Beszel Hub](packages/beszel/README.md) | 서버 자원 모니터링 | `scripton-beszel` | HTTP 8656 | x86_64, aarch64 | A |
+| [FFmpeg](packages/ffmpeg/README.md) | 공용 미디어 변환 및 분석 도구 | `scripton-ffmpeg` | CLI | x86_64, aarch64 | A |
+| [RustFS](packages/rustfs/README.md) | S3 호환 오브젝트 스토리지 | `scripton-rustfs` | HTTP 9000, CONSOLE 9001 | x86_64, aarch64 | B |
+<!-- products:end -->
 
-표는 이 소스 트리의 신규 설치 기본값입니다. 배포된 버전과 지원 아키텍처는
+포트는 신규 설치 기본값입니다. Forgejo 외의 표에 있는 서비스는 기본적으로 NAS 내부에서 접속합니다.
+`127.0.0.1`은 NAS 자신을 가리킵니다. PC에서 연결할 때는 각 제품의 접근 설정을 확인하세요.
+CLI 제품에는 서비스 포트가 없습니다.
+
+검증 **A**는 업스트림 서명 또는 릴리스 증명을 확인한 제품입니다.
+**B**는 사전 승인한 SHA-256과 일치하지만 배포자 서명은 확인되지 않은 제품입니다.
+등급은 공식 DSM 지원이나 NAS 설치 성공 여부를 나타내지 않습니다.
+
+이 표는 현재 소스에서 빌드 가능한 채널입니다. 배포된 버전과 지원 아키텍처는
 [릴리스](https://github.com/ScriptonBasestar/scripton-synology-packages/releases)에서 확인하세요.
 DSM 최소 빌드는 `7.2-64570`입니다. 기존 설치의 포트와 공유 폴더는 먼저 확인하세요.
 

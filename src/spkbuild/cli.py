@@ -21,6 +21,7 @@ from .assemble import (
 from .catalog import write_catalog
 from .manifest import AptUpstream, ManifestError, Package, discover_packages, find_package
 from .notes import release_notes
+from .service_ui import GUIDES
 from .updates import (
     apply_revision,
     apply_runtime_patches,
@@ -156,6 +157,7 @@ def cmd_list(args: argparse.Namespace) -> int:
                 "dsm_support": pkg.dsm_support,
                 "dsm_support_url": pkg.dsm_support_url,
                 "arches": list(pkg.arches),
+                "service_manager": pkg.name in GUIDES,
                 "policy": policy.describe(pkg),
                 "scenarios": asdict(scenarios.load_scenarios(pkg)),
             }

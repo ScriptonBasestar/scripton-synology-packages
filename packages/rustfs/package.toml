@@ -39,8 +39,8 @@ aarch64 = "5677ac0ffcfbdf25a43242194afbe9d0f5f36a3f9d834deb75f3571b60cde1c5"
 id = "scripton-rustfs"
 displayname = "RustFS"
 version = "1.1.0"
-revision = 2
+revision = 3
 track = "latest"
-changelog = "최초 기동 전에 포트와 저장소를 확인하고 초기화 중단과 기존 저장소 오류를 구분해 안내합니다."
+changelog = "설치 시 공유 폴더를 선택하고 설치 직전에 다시 확인합니다. 관리자 화면에서 서비스 응답과 복구 방법을 확인할 수 있습니다. 최초 기동 전에 포트와 저장소를 확인합니다."
 ports = { http = 9000, console = 9001 }
 vars = {}
