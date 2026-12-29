@@ -35,10 +35,9 @@
 
 ## 단일 서비스의 조회 화면
 
-RustFS, Grafana, Beszel, Gatus, Miniflux, ntfy, VictoriaMetrics, Zot는 DSM 관리자 계정으로
+RustFS, Grafana, Beszel, Gatus, Miniflux, ntfy, VictoriaMetrics는 DSM 관리자 계정으로
 패키지의 Manager를 연다. **다시 확인**으로 프로세스와 HTTP 응답을 함께 갱신한다.
 프로세스를 확인할 수 없으면 중지로 간주하지 않으며 HTTP 검사도 생략한다.
-Zot의 401은 인증 요구를 확인한 결과다. 로그인과 이미지 읽기는 별도로 확인한다.
 RustFS는 공유 폴더에 보존한 포트를 읽는다. 읽지 못하면 기본값으로 대체하지 않는다.
 
 표시된 127.0.0.1은 NAS 내부 주소다. PC에서 사용하려면 해당 서비스의 접근 정책에 따라

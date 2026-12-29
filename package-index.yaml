@@ -75,16 +75,6 @@
       "upstream": "https://github.com/axllent/mailpit"
     },
     {
-      "name": "Zot",
-      "priority": 5,
-      "status": "implemented",
-      "path": "packages/zot",
-      "category": "development",
-      "purpose": "OCI 컨테이너 이미지 저장소",
-      "dsm_support": "community",
-      "verification_grade": "A"
-    },
-    {
       "name": "Valkey",
       "priority": 6,
       "status": "implemented",

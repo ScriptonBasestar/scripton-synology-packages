@@ -31,7 +31,7 @@
 
 ### 공통 설치 화면
 
-Beszel, Gatus, Grafana, Kopia, Miniflux, ntfy, RustFS, VictoriaMetrics, Zot는 `install.toml`의
+Beszel, Gatus, Grafana, Kopia, Miniflux, ntfy, RustFS, VictoriaMetrics는 `install.toml`의
 `dynamic = true`로 [공통 설치 단계](../shared/wizard/install_uifile.sh)를 사용한다.
 DSM 빌드 72806 이상이면 [사용자 지정 화면](../shared/wizard/install_form.js)에서 기본 폴더,
 기존 폴더와 새 폴더를 선택한다. 목록 조회 실패 시 재시도하거나 기본 폴더로 돌아간다.

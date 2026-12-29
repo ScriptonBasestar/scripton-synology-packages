@@ -17,14 +17,12 @@ PASSWORDS = {
     "ntfy": {"admin_password": (12, 72)},
     "grafana": {"admin_password": (12, 64)},
     "victoriametrics": {"metrics_password": (12, 72)},
-    "zot": {"registry_hash": (60, 60)},
     "miniflux": {"admin_password": (12, 72), "db_password": (None, None)},
 }
 FIELDS = {
     "rustfs": {"api_port", "console_port"},
     "beszel": {"admin_email"},
     "ntfy": {"admin_username"},
-    "zot": {"registry_username"},
     "miniflux": {"admin_username", "db_mode", "pg_instance", "db_name", "db_port"},
 }
 MACHINES = {"x86_64": 62, "aarch64": 183}
@@ -74,7 +72,6 @@ def check_wizards(name, channel, files):
         "miniflux",
         "ntfy",
         "victoriametrics",
-        "zot",
     }:
         require(
             files[removal + ".sh"] == files[removal + "_krn.sh"],
@@ -216,16 +213,6 @@ def check_config(name, channel, files, payload, arch, cases):
         }.items():
             values = re.findall(rf"^ +{key}: +(.+)$", config, re.M)
             require(values == [value], f"invalid initial Gatus {key}")
-    elif name == "zot":
-        config = json.loads(files["share/config.json"])
-        http = config["http"]
-        require(
-            http["address"] == "127.0.0.1"
-            and http["port"] == port
-            and http["auth"]["htpasswd"]["path"] == "htpasswd"
-            and config["storage"]["rootDirectory"] == "registry",
-            "invalid Zot authentication, storage or listener",
-        )
     elif name == "grafana":
         config = configparser.ConfigParser(interpolation=None)
         config.read_string(files["share/grafana.ini"].decode())

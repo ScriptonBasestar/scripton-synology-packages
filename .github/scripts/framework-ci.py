@@ -331,7 +331,7 @@ def check_zip():
 
 def check_service_view(package, channel, files):
     if package.name not in {
-        "rustfs", "grafana", "beszel", "gatus", "miniflux", "ntfy", "zot", "victoriametrics"
+        "rustfs", "grafana", "beszel", "gatus", "miniflux", "ntfy", "victoriametrics"
     }:
         return
     prefix = "payload/app/"
@@ -360,13 +360,11 @@ def check_service_view(package, channel, files):
         scope["process_status"] = lambda: "stopped"
         require(scope["snapshot"]()["process"] == "stopped", "lost stopped state")
         scope["process_status"] = lambda: "running"
-        scope["response"] = lambda *_: 401 if package.name == "zot" else 200
+        scope["response"] = lambda *_: 200
         result = scope["snapshot"]()
         require(result["storage"] and result["endpoints"], "missing active status")
         if package.name == "rustfs":
             require([e["port"] for e in result["endpoints"]] == [9900, 9901], "stale ports")
-        if package.name == "zot":
-            require(result["endpoints"][0]["expected"] == 401, "registry authentication")
 
 
 def check_grades(package, attested):

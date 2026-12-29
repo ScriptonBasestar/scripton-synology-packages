@@ -1,3 +1,0 @@
-#!/bin/sh
-# Configuration, credentials and images stay in the operator's dedicated share.
-exit 0

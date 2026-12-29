@@ -13,7 +13,6 @@ Synology DSM 7.2 이상에서 사용하는 SPK 패키지 모음입니다. 제품
 | [ntfy](packages/ntfy/README.md) | 푸시 알림 | `scripton-ntfy` | HTTP 8650 | x86_64, aarch64 | A |
 | [Gatus](packages/gatus/README.md) | 서비스 상태 점검과 상태 페이지 | `scripton-gatus` | HTTP 8651 | x86_64, aarch64 | A |
 | [Miniflux](packages/miniflux/README.md) | RSS 구독 및 읽기 | `scripton-miniflux` | HTTP 8660 | x86_64, aarch64 | A |
-| [Zot](packages/zot/README.md) | OCI 컨테이너 이미지 저장소 | `scripton-zot` | HTTP 8654 | x86_64, aarch64 | A |
 | [Scripton Valkey](packages/valkey/README.md) | 인메모리 데이터 저장 및 캐시 | `scripton-valkey` | VALKEY 6379 | x86_64, aarch64 | A |
 | [Kopia](packages/kopia/README.md) | 암호화 증분 백업 | `scripton-kopia` | CLI | x86_64, aarch64 | A |
 | [VictoriaMetrics](packages/victoriametrics/README.md) | 시계열 지표 저장 및 조회 | `scripton-victoriametrics` | HTTP 8657 | x86_64, aarch64 | A |
