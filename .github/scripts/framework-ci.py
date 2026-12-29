@@ -230,6 +230,21 @@ def check_rustfs_setup():
         original = {f: f.read_bytes() for f in data.iterdir() if f.is_file()}
         install("fresh", 1, **keys)
         install("reuse", 1)
+        # Exercise the real preflight against a synthetic Linux listener table.
+        (root / "var").mkdir()
+        binary = root / "target/usr/bin/rustfs"
+        binary.parent.mkdir(parents=True)
+        binary.symlink_to("/bin/false")
+        table = root / "tcp"
+        table.write_text("sl local_address remote_address st\n0: 0100007F:2328 00000000:0000 0A\n")
+        starter = scripts / "start-stop-status"
+        starter.write_text(script.read_text().replace("/proc/net/tcp", str(table)) + "\nstart\n")
+        attempt = subprocess.run(["/bin/sh", starter], capture_output=True, timeout=5)
+        require(attempt.returncode != 0 and b"port 9000 is in use" in attempt.stderr,
+                "RustFS missed the port conflict")
+        require((data / "first").is_dir() and not (data / "initializing").exists(),
+                "RustFS preflight consumed initialization")
+        (data / "initializing").mkdir()
         (data / "first").rmdir()
         install("reuse", 1)
         meta = data / "objects/.rustfs.sys"

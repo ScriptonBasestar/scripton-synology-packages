@@ -39,8 +39,8 @@ aarch64 = "5677ac0ffcfbdf25a43242194afbe9d0f5f36a3f9d834deb75f3571b60cde1c5"
 id = "scripton-rustfs"
 displayname = "RustFS"
 version = "1.1.0"
-revision = 1
+revision = 2
 track = "latest"
-changelog = "단일 노드 S3 API와 콘솔을 NAS 내부에서 제공합니다. 자체 패키징, B등급, 실기 미검증입니다."
+changelog = "최초 기동 전에 포트와 저장소를 확인하고 초기화 중단과 기존 저장소 오류를 구분해 안내합니다."
 ports = { http = 9000, console = 9001 }
 vars = {}

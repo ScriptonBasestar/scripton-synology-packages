@@ -6,14 +6,47 @@ healthy() {
     code=$(curl -q -s --noproxy '*' --max-time 2 -o /dev/null -w '%{http_code}' "$1") && [ "$code" = 200 ]
 }
 
+# Check listening sockets without connecting to another service. The actual
+# bind still decides availability if a listener appears after this snapshot.
+check_ports() {
+    set -- /proc/net/tcp
+    if [ -e /proc/net/tcp6 ]; then set -- "$@" /proc/net/tcp6; fi
+    occupied=$(awk -v api="$(printf '%04X' "$api")" -v ui="$(printf '%04X' "$ui")" '
+        FNR == 1 { next }
+        # Linux shows IPv4 addresses in host byte order on both supported
+        # architectures. Include wildcard and IPv4-mapped loopback listeners.
+        $4 == "0A" && $2 ~ /^(00000000|0100007F|00000000000000000000000000000000|0000000000000000FFFF00000100007F):/ {
+            split($2, local_address, ":")
+            if (local_address[2] == api) print "S3 API"
+            if (local_address[2] == ui) print "console"
+        }
+    ' "$@") || { fail "cannot inspect listening ports before starting RustFS"; return 1; }
+    case "$occupied" in
+        *"S3 API"*) fail "RustFS S3 API port $api is in use; free it before starting" ;;
+        *console*) fail "RustFS console port $ui is in use; free it before starting" ;;
+    esac
+}
+
 # spkbuild: service RustFS 60
 start() {
     # spkbuild: prepare
     require_share || return 1
     # spkbuild: launch
     if [ -d "$data/first" ]; then
-        if ! load_settings || ! empty_folder "$volume" || [ ! -w "$volume" ] || ! rmdir "$data/first"; then
-            fail "unsafe first start; inspect the empty volume and settings"
+        if [ -e "$data/initializing" ]; then
+            fail "conflicting RustFS initialization markers at $data; preserve the share and inspect $console"
+            return 1
+        fi
+        if ! load_settings; then
+            fail "invalid RustFS settings at $data; check access, secret and ports before first start"
+            return 1
+        fi
+        if [ ! -w "$data" ] || ! empty_folder "$data/first"; then
+            fail "cannot consume RustFS first-start marker at $data/first; check the directory and permissions"
+            return 1
+        fi
+        if [ ! -d "$volume" ] || ! empty_folder "$volume" || [ ! -w "$volume" ]; then
+            fail "RustFS first start needs an empty writable volume at $volume; check the share and permissions"
             return 1
         fi
     else
@@ -21,14 +54,30 @@ start() {
     fi
     unset access secret
     cd "$data" || { fail "cannot enter RustFS directory"; return 1; }
+    [ -x "$binary" ] || { fail "cannot execute RustFS at $binary; check package files"; return 1; }
+    printf '%s' '' >>"$console" || { fail "cannot write RustFS console log at $console"; return 1; }
+    check_ports || return 1
+    if [ -d "$data/first" ]; then
+        # Record interrupted initialization even if the process exits before
+        # the readiness loop. Never recreate the first-start permission.
+        if ! mkdir "$data/initializing" || ! rmdir "$data/first"; then
+            fail "cannot record RustFS first start at $data; preserve the share and check permissions"
+            return 1
+        fi
+    fi
     nohup env -i PATH="$PATH" HOME="$data" RUSTFS_ACCESS_KEY_FILE="$data/access" RUSTFS_SECRET_KEY_FILE="$data/secret" \
         RUSTFS_ADDRESS="127.0.0.1:$api" RUSTFS_CONSOLE_ADDRESS="127.0.0.1:$ui" RUSTFS_CONSOLE_ENABLE=true \
         "$binary" server "$volume" </dev/null >>"$console" 2>&1 9>&- &
         # spkbuild: readiness
         if healthy "http://127.0.0.1:$api/health/ready" && healthy "http://127.0.0.1:$ui/rustfs/console/health" &&
             [ -s "$format" ] && check_process; then
+            if [ -d "$data/initializing" ] && ! rmdir "$data/initializing"; then
+                fail "cannot finish RustFS initialization at $data; check package permissions"
+                stop
+                return 1
+            fi
             return 0
         fi
     # spkbuild: timeout
-    fail "RustFS storage or console did not become ready; see $console"
+    fail "RustFS S3 API on $api or console on $ui did not become ready; preserve $data and inspect $console"
 }

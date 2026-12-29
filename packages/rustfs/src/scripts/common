@@ -29,9 +29,13 @@ require_share() {
     data="$share/rustfs"
     volume="$data/objects"
     format="$volume/.rustfs.sys/format.json"
-    for path in "$data" "$volume" "$volume/.rustfs.sys" "$format" "$data/access" "$data/secret" "$data/ports" "$data/first"; do
+    for path in "$data" "$volume" "$volume/.rustfs.sys" "$format" "$data/access" "$data/secret" "$data/ports" "$data/first" "$data/initializing"; do
         if [ -L "$path" ]; then fail "unexpected symbolic link at $path"; return 1; fi
     done
+    if [ -e "$data/initializing" ] && [ ! -d "$data/initializing" ]; then
+        fail "invalid RustFS initialization marker at $data/initializing"
+        return 1
+    fi
 }
 
 valid_port() {
@@ -55,10 +59,23 @@ load_settings() {
 }
 
 require_state() {
-    if [ -d "$volume" ] && [ -r "$volume" ] && [ -w "$volume" ] && [ -x "$volume" ] &&
-    [ -f "$format" ] && [ -s "$format" ] && [ -r "$format" ] &&
-    [ ! -e "$data/first" ] && load_settings; then return 0; fi
-    fail "incomplete RustFS storage or settings; restore the original share before starting"
+    if [ -e "$data/first" ]; then
+        fail "RustFS first start is pending at $data; check the original installation before reuse"
+        return 1
+    fi
+    if [ ! -d "$volume" ] || [ ! -r "$volume" ] || [ ! -w "$volume" ] || [ ! -x "$volume" ]; then
+        fail "cannot access RustFS storage at $volume; check the original share and package permissions"
+        return 1
+    fi
+    if [ ! -f "$format" ] || [ ! -s "$format" ] || [ ! -r "$format" ]; then
+        if [ -d "$data/initializing" ]; then
+            fail "RustFS first start was interrupted before $format became usable; preserve the share and inspect $console"
+        else
+            fail "missing or unreadable RustFS metadata at $format; check the original share or restore a complete backup"
+        fi
+        return 1
+    fi
+    load_settings || fail "missing or invalid RustFS settings at $data; check access, secret and ports without replacing them"
 }
 
 empty_folder() {
