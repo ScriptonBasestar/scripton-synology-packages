@@ -1,3 +1,4 @@
+dynamic = true
 reinstall = { en = "To reinstall, choose reuse and select the original shared folder.", ko = "재설치할 때 기존 데이터 사용을 선택하고 원래 공유 폴더를 지정하세요." }
 
 [[steps]]
@@ -37,6 +38,7 @@ description = { en = "For a new installation, enter the username and bcrypt hash
 [[steps.items]]
 type = "textfield"
 key = "wizard_registry_username"
+when = { wizard_install_mode = "fresh" }
 label = { en = "Username", ko = "사용자 이름" }
 required = false
 pattern = "/^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$/"
@@ -46,8 +48,11 @@ max_length = 64
 [[steps.items]]
 type = "password"
 key = "wizard_registry_hash"
+when = { wizard_install_mode = "fresh" }
 label = { en = "bcrypt hash only", ko = "bcrypt 해시" }
 required = false
+pattern = '/^\$2[aby]\$1[012]\$[a-zA-Z0-9.\/]{53}$/'
+error = { en = "Paste the 60-character bcrypt hash only. Use cost 10, 11 or 12.", ko = "비용이 10, 11 또는 12인 bcrypt 해시 60자만 붙여 넣으세요." }
 min_length = 60
 max_length = 60
 

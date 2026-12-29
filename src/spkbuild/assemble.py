@@ -37,7 +37,7 @@ from .elf import ElfError, load_problems
 from .manifest import AptUpstream, Channel, Package
 from .policy import pkg_deps
 from .service import expand_script
-from .wizard import render_wizards
+from .wizard import render_install_helpers, render_wizards
 
 # A file to put into package.tgz: path, content (inline, on disk or a link), mode.
 PayloadItem = tuple[str, bytes | Path | Symlink, int]
@@ -207,18 +207,24 @@ def render_templates(pkg: Package, ch: Channel, arch: str) -> dict[str, tuple[by
                     ).encode()
                     for suffix in ("", "_krn"):
                         rendered[f"{spk_name}/uninstall_uifile{suffix}.sh"] = (script, 0o755)
-                for filename, template in forms.items():
-                    if any(
-                        (directory / name).exists()
-                        for name in (filename, "install_uifile.sh", "install_uifile_krn.sh")
-                    ):
-                        raise AssembleError(f"{path}: duplicate wizard source for {filename}")
+                outputs = render_install_helpers(directory, forms)
+                if "install_form.js" in outputs:
+                    source = pkg.root.parent.parent / "shared/wizard/share_preinst.sh"
+                    preinst, mode = rendered["scripts/preinst"]
+                    check = source.read_bytes().split(b"\n", 1)[1]
+                    rendered["scripts/preinst"] = (preinst.rstrip(b"\n") + b"\n" + check, mode)
+                names = {*outputs, *forms, "install_uifile.sh", "install_uifile_krn.sh"}
+                for name in names:
+                    if (directory / name).exists():
+                        raise AssembleError(f"{path}: duplicate wizard source for {name}")
+                for filename, (template, mode) in outputs.items():
                     generated = render(template, values, str(path)).encode()
-                    try:
-                        json.loads(generated)
-                    except json.JSONDecodeError as exc:
-                        raise AssembleError(f"{path}: invalid generated JSON: {exc}") from exc
-                    rendered[f"{spk_name}/{filename}"] = (generated, 0o644)
+                    if not filename.endswith((".js", ".sh")):
+                        try:
+                            json.loads(generated)
+                        except json.JSONDecodeError as exc:
+                            raise AssembleError(f"{path}: invalid generated JSON: {exc}") from exc
+                    rendered[f"{spk_name}/{filename}"] = (generated, mode)
                 continue
             data = _read_template(path, values, src)
             if src_name == "conf" or (src_name == "wizard" and not rel.endswith((".sh", ".js"))):

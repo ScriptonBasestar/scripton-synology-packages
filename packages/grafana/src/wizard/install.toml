@@ -1,3 +1,4 @@
+dynamic = true
 reinstall = { en = "To reinstall, choose reuse and select the original shared folder.", ko = "재설치할 때 기존 데이터 사용을 선택하고 원래 공유 폴더를 지정하세요." }
 
 [[steps]]
@@ -37,6 +38,7 @@ description = { en = "Set the initial password for the admin account on a fresh 
 [[steps.items]]
 type = "password"
 key = "wizard_admin_password"
+when = { wizard_install_mode = "fresh" }
 label = { en = "Administrator password", ko = "관리자 비밀번호" }
 required = false
 printable_ascii = true

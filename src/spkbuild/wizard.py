@@ -50,6 +50,8 @@ class WizardField:
     error: Text | None
     min_length: int | None
     max_length: int | None
+    when: dict[str, str]
+    different_from: str | None
 
     def render(self, language: str) -> dict:
         item = {"type": self.kind}
@@ -113,6 +115,16 @@ def _field(item: Table, kind: str) -> WizardField:
             raise ManifestError(f"{item.ctx}: lengths must be positive")
         if minimum is not None and maximum is not None and minimum > maximum:
             raise ManifestError(f"{item.ctx}: min_length exceeds max_length")
+    conditions = item.get_table("when") if item.has("when") else None
+    when = {}
+    if conditions:
+        for controller in conditions.raw():
+            if not _KEY.fullmatch(controller):
+                raise ManifestError(f"{conditions.ctx}: invalid controller {controller}")
+            when[controller] = conditions.get_str(controller)
+        if not when:
+            raise ManifestError(f"{conditions.ctx}: expected at least one condition")
+    different = item.get_str("different_from", _KEY) if item.has("different_from") else None
     return WizardField(
         key,
         kind,
@@ -125,6 +137,8 @@ def _field(item: Table, kind: str) -> WizardField:
         error,
         minimum,
         maximum,
+        when,
+        different,
     )
 
 
@@ -134,8 +148,10 @@ def load_wizard(path: Path) -> tuple[list[tuple[Text, list[WizardField | Text]]]
         form = Table(tomllib.loads(path.read_text(encoding="utf-8")), str(path))
     except (OSError, UnicodeError, tomllib.TOMLDecodeError) as exc:
         raise ManifestError(f"{path}: {exc}") from exc
+    dynamic = form.get_bool("dynamic") if form.has("dynamic") else False
     steps = []
     keys = set()
+    fields = {}
     for index, raw in enumerate(form.get_list("steps")):
         step = Table(raw, f"{form.ctx}.steps[{index}]")
         title = _text(step, "title")
@@ -149,6 +165,16 @@ def load_wizard(path: Path) -> tuple[list[tuple[Text, list[WizardField | Text]]]
                 field = _field(item, kind)
                 if field.key in keys:
                     raise ManifestError(f"{item.ctx}: duplicate field {field.key}")
+                if not dynamic and (field.when or field.different_from):
+                    raise ManifestError(f"{item.ctx}: conditional fields require dynamic = true")
+                for controller, value in field.when.items():
+                    if controller not in fields or value not in dict(fields[controller].choices):
+                        raise ManifestError(
+                            f"{item.ctx}: unknown preceding option {controller}={value}"
+                        )
+                if field.different_from and field.different_from not in fields:
+                    raise ManifestError(f"{item.ctx}: expected a preceding field for comparison")
+                fields[field.key] = field
                 keys.add(field.key)
                 items.append(field)
             item.finish()
@@ -162,6 +188,8 @@ def load_wizard(path: Path) -> tuple[list[tuple[Text, list[WizardField | Text]]]
     form.finish()
     if not keys:
         raise ManifestError(f"{path}: expected at least one input field")
+    if dynamic and "wizard_share_name" not in fields:
+        raise ManifestError(f"{path}: dynamic forms require wizard_share_name")
     return steps, reinstall
 
 
@@ -184,3 +212,28 @@ def render_wizards(directory: Path) -> tuple[dict[str, str], Text | None]:
         ]
         outputs[filename] = json.dumps(pages, ensure_ascii=False, indent=2) + "\n"
     return outputs, reinstall
+
+
+def render_install_helpers(directory: Path, forms: dict[str, str]) -> dict[str, tuple[str, int]]:
+    """Package the localized options and the DSM-version-specific installation entry point."""
+    path = directory / "install.toml"
+    if not tomllib.loads(path.read_text(encoding="utf-8")).get("dynamic"):
+        return {name: (template, 0o644) for name, template in forms.items()}
+    steps, _ = load_wizard(path)
+    rules = {
+        field.key: {"when": field.when, "differentFrom": field.different_from}
+        for _, items in steps
+        for field in items
+        if isinstance(field, WizardField) and (field.when or field.different_from)
+    }
+    shared = directory.parents[3] / "shared/wizard"
+    entry = (shared / "install_uifile.sh").read_text(encoding="utf-8")
+    script = (shared / "install_form.js").read_text(encoding="utf-8")
+    result = {
+        name.replace("install_uifile", "install_options"): (template, 0o644)
+        for name, template in forms.items()
+    }
+    result["install_form.js"] = (script.replace("__FIELD_RULES__", json.dumps(rules)), 0o644)
+    for name in forms:
+        result[name + ".sh"] = (entry, 0o755)
+    return result

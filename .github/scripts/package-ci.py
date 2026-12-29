@@ -12,7 +12,7 @@ from pathlib import Path, PurePosixPath
 from spkbuild import assemble, deb, elf, manifest, scenarios
 
 PASSWORDS = {
-    "rustfs": {"access_key": (None, 20), "secret_key": (None, 64)},
+    "rustfs": {"access_key": (3, 20), "secret_key": (20, 64)},
     "beszel": {"admin_password": (12, 72)},
     "ntfy": {"admin_password": (12, 72)},
     "grafana": {"admin_password": (12, 64)},
@@ -59,13 +59,18 @@ def wizard(data):
 
 
 def check_wizards(name, channel, files):
-    path = "WIZARD_UIFILES/install_uifile"
+    path = "WIZARD_UIFILES/install_options"
+    entry = "WIZARD_UIFILES/install_uifile"
+    require(files[entry + ".sh"] == files[entry + "_krn.sh"], "inconsistent entry scripts")
+    require(entry not in files and entry + "_krn" not in files, "ambiguous installation wizard")
+    require(b"__FIELD_RULES__" not in files["WIZARD_UIFILES/install_form.js"], "unbound rules")
     removal = "WIZARD_UIFILES/uninstall_uifile"
     if name in {
         "beszel",
         "gatus",
         "grafana",
         "kopia",
+        "rustfs",
         "miniflux",
         "ntfy",
         "victoriametrics",

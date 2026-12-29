@@ -1,3 +1,4 @@
+dynamic = true
 reinstall = { en = "To reinstall, choose reuse and select the original shared folder.", ko = "재설치할 때 기존 데이터 사용을 선택하고 원래 공유 폴더를 지정하세요." }
 
 [[steps]]
@@ -38,6 +39,7 @@ description = { en = "Enter an administrator name and password for a new install
 [[steps.items]]
 type = "textfield"
 key = "wizard_admin_username"
+when = { wizard_install_mode = "fresh" }
 label = { en = "Administrator name", ko = "관리자 이름" }
 required = false
 pattern = '/^(?!everyone$)[a-zA-Z0-9_][a-zA-Z0-9_-]*$/'
@@ -46,6 +48,7 @@ error = { en = "Use letters, digits, underscores and hyphens. Do not start with 
 [[steps.items]]
 type = "password"
 key = "wizard_admin_password"
+when = { wizard_install_mode = "fresh" }
 label = { en = "Password", ko = "비밀번호" }
 required = false
 printable_ascii = true

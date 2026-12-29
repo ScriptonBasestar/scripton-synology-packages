@@ -7,6 +7,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import tomllib
 import warnings
@@ -111,6 +112,42 @@ curl() {
             service("stop")
         service("status", 3)
         require(not pid_file.exists(), "stopped service retained its PID file")
+
+
+def check_install_forms(files):
+    prefix = "WIZARD_UIFILES/"
+    if prefix + "install_form.js" not in files:
+        return
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        for name, (content, mode) in files.items():
+            if name.startswith(prefix):
+                path = root / name.removeprefix(prefix)
+                path.write_bytes(content)
+                path.chmod(mode)
+        for lang, suffix in (("enu", ""), ("krn", "_krn")):
+            entry = root / f"install_uifile{suffix}.sh"
+            options = json.loads((root / f"install_options{suffix}").read_bytes())
+            for build in ("64570", "72806"):
+                output = root / "result"
+                env = dict(SYNOPKG_TEMP_LOGFILE=str(output), SYNOPKG_DSM_LANGUAGE=lang,
+                           SYNOPKG_DSM_VERSION_BUILD=build)
+                subprocess.run([entry], env=env, check=True)
+                pages = json.loads(output.read_bytes())
+                if build == "64570":
+                    require(len(pages) == len(options), "missing legacy page")
+                    require(pages[0]["step_title"] == options[0]["step_title"], "wrong language")
+                    require("list_share" in json.dumps(pages), "no share selector")
+                else:
+                    script = pages[0]["custom_render_fn"]
+                    require("__INSTALL_OPTIONS__" not in script and "__FIELD_RULES__" not in script,
+                            "unbound installation form")
+                    preinst = root / "preinst"
+                    preinst.write_bytes(files["scripts/preinst"][0])
+                    subprocess.run(
+                        [sys.executable, ".github/scripts/wizard-ci.py", preinst],
+                        input=script, text=True, check=True,
+                    )
 
 
 def check_removal(package, channel, files):
@@ -414,6 +451,7 @@ def main():
     for package in packages:
         for channel in package.channels.values():
             files = render_templates(package, channel, package.arches[0])
+            check_install_forms(files)
             check_removal(package, channel, files)
             script = files["scripts/start-stop-status"][0]
             if (package.src_dir / "scripts/start-stop-status").read_text().find("# spkbuild:") >= 0:

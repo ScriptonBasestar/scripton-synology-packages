@@ -1,3 +1,4 @@
+dynamic = true
 reinstall = { en = "To reinstall, choose reuse and select the original shared folder.", ko = "재설치할 때 기존 데이터 사용을 선택하고 원래 공유 폴더를 지정하세요." }
 
 [[steps]]
@@ -38,6 +39,7 @@ description = { en = "Set the metrics password on a fresh installation. Leave it
 [[steps.items]]
 type = "password"
 key = "wizard_metrics_password"
+when = { wizard_install_mode = "fresh" }
 label = { en = "Password", ko = "비밀번호" }
 required = false
 printable_ascii = true

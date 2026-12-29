@@ -1,3 +1,4 @@
+dynamic = true
 reinstall = { en = "To reinstall, choose reuse and select the original shared folder.", ko = "재설치할 때 기존 데이터 사용을 선택하고 원래 공유 폴더를 지정하세요." }
 
 [[steps]]
@@ -39,12 +40,16 @@ description = { en = "Fresh installs use the same email and password for the Bes
 [[steps.items]]
 type = "textfield"
 key = "wizard_admin_email"
+pattern = '/^(?!_@[bB]\.[bB]$)[^@\s]+@[^@\s]+\.[^@\s]+$/'
+error = { en = "Enter a valid email address other than the reserved address _@b.b.", ko = "올바른 이메일 주소를 입력하세요. _@b.b는 예약된 주소입니다." }
+when = { wizard_install_mode = "fresh" }
 label = { en = "Administrator email", ko = "관리자 이메일" }
 required = false
 
 [[steps.items]]
 type = "password"
 key = "wizard_admin_password"
+when = { wizard_install_mode = "fresh" }
 label = { en = "Password", ko = "비밀번호" }
 required = false
 printable_ascii = true
