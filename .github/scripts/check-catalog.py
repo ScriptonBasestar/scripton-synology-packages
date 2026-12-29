@@ -65,14 +65,38 @@ def check():
                 ):
                     sys.exit(f"{name}: required integration unavailable: {peer}")
                 peers.add(peer)
-    return sorted(indexed)
+    return indexed
+
+
+def product_table(indexed):
+    lines = [
+        "| 제품과 사용 안내 | 용도 | 패키지 ID | 기본 포트 | 검증 |",
+        "| --- | --- | --- | --- | --- |",
+    ]
+    for row in indexed.values():
+        if row["status"] != "implemented":
+            continue
+        folder = Path(row["path"])
+        package = load_package(folder)
+        for channel in package.channels.values():
+            ports = ", ".join(f"{key.upper()} {value}" for key, value in channel.ports.items())
+            title = f"[{channel.displayname}]({folder.as_posix()}/README.md)"
+            lines.append(
+                f"| {title} | {row['purpose']} | `{channel.id}` | {ports or 'CLI'} "
+                f"| {package.verification_grade} |"
+            )
+    return "\n".join(lines)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--names", action="store_true")
+    parser.add_argument("--table", action="store_true")
+    args = parser.parse_args()
     names = check()
-    if parser.parse_args().names:
-        print(*names, sep="\n")
+    if args.table:
+        print(product_table(names))
+    elif args.names:
+        print(*sorted(names), sep="\n")
     else:
         print(f"ok: {len(names)} catalog entries")

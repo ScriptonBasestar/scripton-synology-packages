@@ -110,6 +110,8 @@ def release_notes(pkg: Package, ch: Channel, dist: Path, *, split_provenance: bo
         "",
         ch.changelog,
         "",
+        f"[설치와 첫 사용 안내](https://github.com/ScriptonBasestar/scripton-synology-packages/blob/{ch.release_tag}/packages/{pkg.name}/README.md)",
+        "",
         "### 채널과 업데이트 확인",
         "",
         f"- 앱 채널 `{ch.name}` · 릴리스 태그 `{ch.release_tag}`",

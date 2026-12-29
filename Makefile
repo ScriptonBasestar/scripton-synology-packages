@@ -23,6 +23,10 @@ sync: ## Install the tool environment (uv)
 list: ## List packages, channels and ports
 	$(SPKBUILD) list
 
+.PHONY: product-table
+product-table: ## Print Markdown links and default ports for all buildable channels
+	@$(UV) run --frozen --quiet python .github/scripts/check-catalog.py --table
+
 candidates: ## List planned products (PKG=name, REFRESH=1 for upstream metadata)
 	$(SPKBUILD) candidates $(if $(filter 1,$(REFRESH)),--refresh) -- $(if $(PKG),"$$PKG")
 
