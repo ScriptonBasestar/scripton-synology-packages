@@ -18,7 +18,7 @@ unset wizard_access_key wizard_secret_key
 api=${wizard_api_port:-}
 ui=${wizard_console_port:-}
 valid_settings || { fail "provide distinct non-default alphanumeric keys and distinct ports from 1024 to 65535"; exit 1; }
-empty_folder "$share" || { fail "fresh installation requires an empty dedicated share"; exit 1; }
+empty_folder "$share" share-root || { fail "fresh installation requires an empty dedicated share"; exit 1; }
 set -C
 if mkdir "$data" && mkdir "$volume" &&
 printf '%s' "$access" >"$data/access" &&

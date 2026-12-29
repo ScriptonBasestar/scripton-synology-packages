@@ -81,6 +81,11 @@ require_state() {
 empty_folder() {
     [ -r "$1" ] && [ -x "$1" ] || return 1
     for entry in "$1"/* "$1"/.[!.]* "$1"/..?*; do
+        # DSM can create metadata before postinst. Never follow or remove it.
+        if [ "${2:-}" = share-root ] && [ "$entry" = "$1/@eaDir" ] &&
+           [ ! -L "$entry" ] && [ -d "$entry" ]; then
+            continue
+        fi
         if [ -e "$entry" ] || [ -L "$entry" ]; then return 1; fi
     done
 }

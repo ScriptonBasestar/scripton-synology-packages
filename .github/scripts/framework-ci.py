@@ -262,7 +262,22 @@ def check_rustfs_setup():
 
         install("fresh", 1)
         install("fresh", 1, **keys, wizard_api_port="9001")
+        metadata = share / "@eaDir"
+        metadata.symlink_to(root, target_is_directory=True)
+        install("fresh", 1, **keys)
+        metadata.unlink()
+        metadata.touch()
+        install("fresh", 1, **keys)
+        metadata.unlink()
+        metadata.mkdir()
+        marker = metadata / "fixture"
+        marker.write_bytes(b"keep")
+        for extra in ("object", ".hidden", "@other"):
+            (share / extra).touch()
+            install("fresh", 1, **keys)
+            (share / extra).unlink()
         install("fresh", 0, **keys)
+        require(marker.read_bytes() == b"keep", "DSM metadata changed")
         data = share / "rustfs"
         original = {f: f.read_bytes() for f in data.iterdir() if f.is_file()}
         install("fresh", 1, **keys)
@@ -276,6 +291,15 @@ def check_rustfs_setup():
         table.write_text("sl local_address remote_address st\n0: 0100007F:2328 00000000:0000 0A\n")
         starter = scripts / "start-stop-status"
         starter.write_text(script.read_text().replace("/proc/net/tcp", str(table)) + "\nstart\n")
+        for folder, error in (
+            ("first", b"first-start marker"),
+            ("objects", b"empty writable volume"),
+        ):
+            nested = data / folder / "@eaDir"
+            nested.mkdir()
+            blocked = subprocess.run(["/bin/sh", starter], capture_output=True, timeout=5)
+            require(blocked.returncode != 0 and error in blocked.stderr, "nested metadata accepted")
+            nested.rmdir()
         attempt = subprocess.run(["/bin/sh", starter], capture_output=True, timeout=5)
         require(attempt.returncode != 0 and b"port 9000 is in use" in attempt.stderr,
                 "RustFS missed the port conflict")
