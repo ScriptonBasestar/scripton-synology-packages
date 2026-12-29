@@ -152,6 +152,9 @@ def cmd_list(args: argparse.Namespace) -> int:
                 "spk_version": ch.spk_version,
                 "tag": ch.release_tag,
                 "displayname": ch.displayname,
+                "verification_grade": pkg.verification_grade,
+                "dsm_support": pkg.dsm_support,
+                "dsm_support_url": pkg.dsm_support_url,
                 "arches": list(pkg.arches),
                 "policy": policy.describe(pkg),
                 "scenarios": asdict(scenarios.load_scenarios(pkg)),
@@ -163,11 +166,22 @@ def cmd_list(args: argparse.Namespace) -> int:
         return 0
     # Human-readable table; the headers match the `make build` variables.
     # Scripts use --json.
-    table = [("PKG", "CHANNEL", "ID", "VERSION", "ARCH", "PORTS")]
+    table = [("PKG", "CHANNEL", "ID", "VERSION", "ARCH", "VERIFY", "DSM_SUPPORT", "PORTS")]
     for pkg in packages:
         for ch in pkg.channels.values():
             ports = ", ".join(f"{name}={port}" for name, port in ch.ports.items())
-            table.append((pkg.name, ch.name, ch.id, ch.spk_version, " ".join(pkg.arches), ports))
+            table.append(
+                (
+                    pkg.name,
+                    ch.name,
+                    ch.id,
+                    ch.spk_version,
+                    " ".join(pkg.arches),
+                    pkg.verification_grade,
+                    pkg.dsm_support,
+                    ports,
+                )
+            )
     widths = [max(len(row[i]) for row in table) for i in range(len(table[0]) - 1)]
     for row in table:
         cells = [cell.ljust(width) for cell, width in zip(row, widths, strict=False)]
@@ -256,6 +270,10 @@ def cmd_update(args: argparse.Namespace) -> int:
             updates = plan(pkg, release_versions(pkg))
         for update in updates:
             where = f"{update.package}/{update.channel}"
+            if update.review_candidate:
+                print(
+                    f"{where}: {update.review_candidate} requires B digest approval (not applied)"
+                )
             if update.patch:
                 print(f"{where}: {update.current} -> {update.patch}")
                 if args.apply:

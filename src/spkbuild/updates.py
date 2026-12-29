@@ -55,6 +55,7 @@ class ChannelUpdate:
     pending: tuple[str, ...] = ()
     runtime_patches: tuple[str, ...] = ()
     runtime_candidate: str | None = None
+    review_candidate: str | None = None
 
 
 def _version_key(version: str) -> tuple[int, ...]:
@@ -132,7 +133,18 @@ def plan(pkg: Package, versions: list[str]) -> list[ChannelUpdate]:
         if ch.track == "latest":
             major = next((v for v in newer if _major(v) > _major(ch.version)), None)
         if patch or major:
-            updates.append(ChannelUpdate(pkg.name, ch.name, ch.id, ch.version, patch, major))
+            review = patch if pkg.verification_grade == "B" else None
+            updates.append(
+                ChannelUpdate(
+                    pkg.name,
+                    ch.name,
+                    ch.id,
+                    ch.version,
+                    None if review else patch,
+                    major,
+                    review_candidate=review,
+                )
+            )
     return updates
 
 
@@ -308,6 +320,8 @@ def _edit_channel(
 
 def apply_version(pkg: Package, channel: str, version: str) -> Package:
     """Advance the upstream version without resetting an independent SPK release line."""
+    if pkg.verification_grade == "B":
+        raise ManifestError(f"{pkg.name}: new B version requires new approvals")
     ch = pkg.channels[channel]
     changelog = ch.changelog.replace(ch.version, version)
     if changelog == ch.changelog:

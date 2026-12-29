@@ -11,14 +11,18 @@
           "postgresql",
           "valkey"
         ]
-      }
+      },
+      "dsm_support": "community",
+      "verification_grade": "A"
     },
     {
       "name": "PostgreSQL",
       "status": "implemented",
       "category": "infrastructure",
       "purpose": "관계형 데이터베이스",
-      "path": "packages/postgresql"
+      "path": "packages/postgresql",
+      "dsm_support": "community",
+      "verification_grade": "A"
     },
     {
       "name": "ntfy",
@@ -26,7 +30,9 @@
       "status": "implemented",
       "path": "packages/ntfy",
       "category": "monitoring",
-      "purpose": "푸시 알림"
+      "purpose": "푸시 알림",
+      "dsm_support": "community",
+      "verification_grade": "A"
     },
     {
       "name": "Gatus",
@@ -39,7 +45,9 @@
         ]
       },
       "category": "monitoring",
-      "purpose": "서비스 상태 점검과 상태 페이지"
+      "purpose": "서비스 상태 점검과 상태 페이지",
+      "dsm_support": "community",
+      "verification_grade": "A"
     },
     {
       "name": "Miniflux",
@@ -52,7 +60,9 @@
         ]
       },
       "category": "personal-cloud",
-      "purpose": "RSS 구독 및 읽기"
+      "purpose": "RSS 구독 및 읽기",
+      "dsm_support": "community",
+      "verification_grade": "A"
     },
     {
       "name": "Mailpit",
@@ -70,7 +80,9 @@
       "status": "implemented",
       "path": "packages/zot",
       "category": "development",
-      "purpose": "OCI 컨테이너 이미지 저장소"
+      "purpose": "OCI 컨테이너 이미지 저장소",
+      "dsm_support": "community",
+      "verification_grade": "A"
     },
     {
       "name": "Valkey",
@@ -79,7 +91,9 @@
       "category": "infrastructure",
       "purpose": "인메모리 데이터 저장 및 캐시",
       "path": "packages/valkey",
-      "implementation_commit": "e7db9a4"
+      "implementation_commit": "e7db9a4",
+      "dsm_support": "community",
+      "verification_grade": "A"
     },
     {
       "name": "Vaultwarden",
@@ -97,14 +111,18 @@
       "status": "implemented",
       "path": "packages/kopia",
       "category": "backup",
-      "purpose": "암호화 증분 백업"
+      "purpose": "암호화 증분 백업",
+      "dsm_support": "community",
+      "verification_grade": "A"
     },
     {
       "name": "VictoriaMetrics",
       "status": "implemented",
       "path": "packages/victoriametrics",
       "category": "monitoring",
-      "purpose": "시계열 지표 저장 및 조회"
+      "purpose": "시계열 지표 저장 및 조회",
+      "dsm_support": "community",
+      "verification_grade": "A"
     },
     {
       "name": "Grafana",
@@ -116,7 +134,9 @@
         ]
       },
       "category": "monitoring",
-      "purpose": "모니터링 대시보드"
+      "purpose": "모니터링 대시보드",
+      "dsm_support": "community",
+      "verification_grade": "A"
     },
     {
       "name": "VictoriaLogs",
@@ -132,7 +152,9 @@
       "path": "packages/beszel",
       "status": "implemented",
       "category": "monitoring",
-      "purpose": "서버 자원 모니터링"
+      "purpose": "서버 자원 모니터링",
+      "dsm_support": "community",
+      "verification_grade": "A"
     },
     {
       "name": "Memos",
@@ -193,7 +215,9 @@
       "status": "implemented",
       "category": "media",
       "purpose": "공용 미디어 변환 및 분석 도구",
-      "path": "packages/ffmpeg"
+      "path": "packages/ffmpeg",
+      "dsm_support": "community",
+      "verification_grade": "A"
     },
     {
       "name": "Audiobookshelf",
@@ -212,11 +236,12 @@
     {
       "name": "RustFS",
       "path": "packages/rustfs",
-      "status": "planned",
+      "status": "implemented",
       "category": "infrastructure",
       "purpose": "S3 호환 오브젝트 스토리지",
-      "blocker": "1.1.0 Linux x86_64·aarch64 musl ZIP의 배포자 서명 또는 GitHub 릴리스 증명 미확인",
-      "upstream": "https://github.com/rustfs/rustfs"
+      "upstream": "https://github.com/rustfs/rustfs",
+      "dsm_support": "community",
+      "verification_grade": "B"
     }
   ]
 }

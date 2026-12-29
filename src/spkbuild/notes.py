@@ -18,9 +18,9 @@ def _release_artifacts(pkg: Package, ch: Channel, lock: dict[str, tuple]) -> lis
         "### 업스트림",
         "",
         f"- 소스 코드 ({pkg.license}): {pkg.upstream.source(ch.version)}",
-        "- 서명 검증을 거쳐 고정된 업스트림 바이너리:",
+        f"- {pkg.grade_label}",
         "",
-        "| 아키텍처 | 파일 | SHA-256 | 서명 키 또는 릴리스 |",
+        "| 아키텍처 | 파일 | SHA-256 | 검증 근거 |",
         "| --- | --- | --- | --- |",
     ]
     for arch in pkg.arches:
@@ -105,6 +105,9 @@ def release_notes(pkg: Package, ch: Channel, dist: Path, *, split_provenance: bo
     lines = [
         f"## {ch.displayname} {ch.spk_version} (`{ch.id}`)",
         "",
+        pkg.grade_label
+        + (f" · [공식 지원 근거]({pkg.dsm_support_url})" if pkg.dsm_support_url else ""),
+        "",
         ch.changelog,
         "",
         "### 채널과 업데이트 확인",
@@ -160,7 +163,7 @@ def release_notes(pkg: Package, ch: Channel, dist: Path, *, split_provenance: bo
         lines += [
             "### 업스트림",
             "",
-            f"소스 링크, 라이선스 안내와 서명 검증 내역은 첨부 파일 `{path.name}`에서 확인하세요.",
+            f"소스·라이선스·검증 근거는 첨부 파일 `{path.name}`에서 확인하세요.",
             "",
             f"`SHA-256 {digest}`",
         ]

@@ -142,6 +142,7 @@ def write_catalog(
                     icons.setdefault(out / "icons" / f"{ch.id}-{size}.png", _member(spk, member))
                 link = release_asset_url(repo, ch, name)
                 entry = catalog_entry(info, spk, link, f"{site_url}/icons/{ch.id}")
+                entry["desc"] = f"[{pkg.grade_label}] {entry['desc']}"
                 by_arch.setdefault(arch, []).append(entry)
                 compatibility.append(
                     {
@@ -151,6 +152,9 @@ def write_catalog(
                         "arch": arch,
                         "os_min_ver": info["os_min_ver"],
                         "link": link,
+                        "verification_grade": pkg.verification_grade,
+                        "dsm_support": pkg.dsm_support,
+                        "dsm_support_url": pkg.dsm_support_url,
                         "unverified": arch in pkg.unverified_arches,
                         "policy": describe(pkg),
                     }

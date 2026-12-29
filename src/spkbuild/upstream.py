@@ -3,7 +3,7 @@
 Trust model:
 - ``lock`` verifies each artifact against pinned keys or GitHub release identity and
   records its SHA-256 in ``upstream.lock.json``. Release files require GPG and a checksum
-  or an explicit GitHub release attestation. An
+  or an explicit GitHub release attestation, except for separately approved B digests. An
   apt upstream signs repository metadata (checked in ``apt``).
 - ``build`` only accepts an artifact whose SHA-256 matches the lock entry, so
   builds are reproducible and every download location stays untrusted.
@@ -56,7 +56,7 @@ class LockEntry:
     asset: str
     url: str
     sha256: str
-    # Primary-verified signer fingerprint(s), comma separated.
+    # Signer identity for A, explicit unsigned marker for B.
     signed_by: str
     apt: AptOrigin | None = None
 
@@ -170,11 +170,18 @@ def _release_problems(
     entry = entries[0]
     if entry.asset != up.asset_name(arch, version):
         return ["lock asset differs from manifest"]
-    if up.github_release:
+    if up.approved_sha256:
+        if (
+            version != up.approved_version
+            or entry.sha256 != up.approved_sha256.get(arch)
+            or entry.signed_by != _review_identity(up, version)
+        ):
+            return ["B approval differs from locked digest, version or identity"]
+    elif up.github_release:
         if entry.signed_by != _release_identity(up, version):
             return ["GitHub release identity differs from manifest"]
-    elif entry.signed_by.startswith("github:"):
-        return ["expected a GPG signature, found a GitHub attestation"]
+    elif not re.fullmatch("[0-9A-F]{40}", entry.signed_by):
+        return ["expected a GPG signer fingerprint"]
     if entry.url != up.asset_url(arch, version):
         return ["lock url differs from manifest"]
     return []
@@ -330,6 +337,38 @@ def _release_identity(up: ReleaseUpstream, version: str) -> str:
     return f"github:{up.github_release}@{up.tag_format.format(version=version)}"
 
 
+def _review_identity(up: ReleaseUpstream, version: str) -> str:
+    return "unsigned:B:" + _release_identity(up, version)
+
+
+def _verify_reviewed(
+    up: ReleaseUpstream, version: str, arch: str, digest: str, metadata: Path
+) -> str:
+    asset = up.asset_name(arch, version)
+    if (
+        version != up.approved_version
+        or not up.approved_sha256
+        or up.approved_sha256.get(arch) != digest
+    ):
+        raise UpstreamError(f"{asset}: B digest is not approved for {version}/{arch}")
+    tag = up.tag_format.format(version=version)
+    download(f"{up.releases_api}/tags/{tag}", metadata)
+    try:
+        release = json.loads(metadata.read_bytes())
+        matches = [item for item in release["assets"] if item["name"] == asset]
+        if (
+            release["tag_name"] != tag
+            or release["draft"] is not False
+            or len(matches) != 1
+            or matches[0]["browser_download_url"] != up.asset_url(arch, version)
+            or matches[0]["digest"] != "sha256:" + digest
+        ):
+            raise UpstreamError(f"{asset}: GitHub metadata disagrees with B approval")
+    except (KeyError, TypeError, ValueError) as exc:
+        raise UpstreamError(f"{asset}: invalid GitHub release metadata") from exc
+    return _review_identity(up, version)
+
+
 def _verify_github(up: ReleaseUpstream, version: str, artifact: Path) -> str:
     tag = up.tag_format.format(version=version)
     try:
@@ -386,7 +425,9 @@ def lock_release_package(pkg: Package, cache_dir: Path, refresh: bool = False) -
             artifact = tmp / asset
             download(url, artifact)
             digest = sha256_file(artifact)
-            if up.github_release:
+            if up.approved_sha256:
+                signed_by = _verify_reviewed(up, version, arch, digest, tmp / "release.json")
+            elif up.github_release:
                 signed_by = _verify_github(up, version, artifact)
             else:
                 if not key_imported:

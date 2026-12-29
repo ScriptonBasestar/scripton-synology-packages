@@ -6,6 +6,8 @@ import re
 import sys
 from pathlib import Path
 
+from spkbuild.manifest import load_package
+
 
 def unique(pairs):
     result = {}
@@ -28,6 +30,15 @@ def check():
         built = (folder / "package.toml").is_file()
         if row["status"] != ("implemented" if built else "planned"):
             sys.exit(f"{name}: status differs from manifest availability")
+        if built:
+            package = load_package(folder)
+            if (row.get("verification_grade"), row.get("dsm_support")) != (
+                package.verification_grade,
+                package.dsm_support,
+            ):
+                sys.exit(f"{name}: verification grade or DSM support differs from manifest")
+        elif "verification_grade" in row or "dsm_support" in row:
+            sys.exit(f"{name}: planned packages have no verified grades")
         if not built and not row.get("blocker", "").strip():
             sys.exit(f"{name}: planned package needs a blocker")
         if folder.exists() or "path" in row:

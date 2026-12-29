@@ -1,7 +1,9 @@
-# RustFS · 준비 중
+# RustFS · 자체 DSM 패키징 · 검증 B
 
-공식 배포물의 서명을 확인하지 못해 설치용 SPK는 제공하지 않습니다.
-아래 내용은 단일 노드·단일 저장 경로를 사용하는 개발용 설계입니다.
+1.1.0은 [공식 릴리스](https://github.com/rustfs/rustfs/releases/tag/1.1.0)의 Linux musl ZIP을 사용합니다.
+두 아키텍처에서 승인한 SHA-256과 GitHub 게시값, 실제 다운로드 값이 일치했습니다.
+배포자 서명과 공식 DSM 지원은 확인되지 않았습니다. 두 아키텍처 모두 DSM 실기 미검증입니다.
+단일 노드와 단일 데이터 경로를 사용합니다.
 [공식 설치 안내](https://docs.rustfs.com/en/installation/linux/quick-start)에 따르면
 이 구성에는 RustFS 자체 데이터 중복성이 없습니다.
 

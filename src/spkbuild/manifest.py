@@ -34,7 +34,7 @@ _INFO_UNSAFE_RE = re.compile(r'["\n\r\\]')
 
 @dataclass(frozen=True)
 class ReleaseUpstream:
-    """One signed binary per arch, published as a versioned release."""
+    """One verified binary per arch, published as a versioned release."""
 
     url: str
     compression: str
@@ -49,6 +49,10 @@ class ReleaseUpstream:
     releases_api: str
     tag_format: str
     source_url: str
+
+    approved_sha256: dict[str, str] | None = None
+    approved_version: str | None = None
+    zip_limit_mib: int = 512
 
     def asset_name(self, arch: str, version: str) -> str:
         return self.assets[arch].format(version=version)
@@ -109,6 +113,29 @@ class Package:
     lifecycle: policy.Lifecycle | None
     upstream: Upstream
     channels: dict[str, Channel]
+    dsm_support_url: str | None = None
+
+    @property
+    def verification_grade(self) -> str:
+        return (
+            "B"
+            if isinstance(self.upstream, ReleaseUpstream) and self.upstream.approved_sha256
+            else "A"
+        )
+
+    @property
+    def dsm_support(self) -> str:
+        return "official" if self.dsm_support_url else "community"
+
+    @property
+    def grade_label(self) -> str:
+        support = "공식 DSM 지원" if self.dsm_support_url else "자체 DSM 패키징"
+        verification = (
+            "A · 서명 또는 릴리스 증명"
+            if self.verification_grade == "A"
+            else "B · 승인 해시 일치, 배포자 서명 미확인"
+        )
+        return f"{support} / {verification}"
 
     @property
     def install_dep_packages(self) -> tuple[str, ...]:
@@ -151,9 +178,11 @@ def _parse_release_upstream(t: Table, arches: tuple[str, ...]) -> ReleaseUpstrea
         if field not in url:
             raise ManifestError(f"{t.ctx}.url: must contain {field}")
     repo = None
-    if t.has("github_release"):
+    reviewed = t.has("reviewed_github")
+    if reviewed or t.has("github_release"):
         repo = t.get_str(
-            "github_release", re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9][A-Za-z0-9_.-]*$")
+            "reviewed_github" if reviewed else "github_release",
+            re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9][A-Za-z0-9_.-]*$"),
         )
         tag = t.get_str("tag_format")
         if (
@@ -166,6 +195,20 @@ def _parse_release_upstream(t: Table, arches: tuple[str, ...]) -> ReleaseUpstrea
     member = None
     if compression in ("tar.gz", "zip"):
         member = t.get_str("archive_member", re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._+-]*$"))
+    limit = 512
+    if compression == "zip" and t.has("zip_limit_mib"):
+        limit = t.get_int("zip_limit_mib")
+        if not 1 <= limit <= 1024:
+            raise ManifestError(f"{t.ctx}: zip_limit_mib must be in 1..1024")
+    approved = None
+    version = None
+    if reviewed:
+        version = t.get_str("approved_version", re.compile(r"[0-9]+(?:\.[0-9]+){1,3}"))
+        pins = t.get_table("approved_sha256")
+        approved = {arch: pins.get_str(arch, re.compile("[0-9a-f]{64}")) for arch in arches}
+        pins.finish()
+        if t.raw().get("releases_api") != f"https://api.github.com/repos/{repo}/releases":
+            raise ManifestError(f"{t.ctx}: reviewed digest requires matching GitHub releases API")
     assets_t = t.get_table("assets")
     assets: dict[str, str] = {}
     for arch in arches:
@@ -188,6 +231,9 @@ def _parse_release_upstream(t: Table, arches: tuple[str, ...]) -> ReleaseUpstrea
         url=url,
         compression=compression,
         github_release=repo,
+        approved_sha256=approved,
+        approved_version=version,
+        zip_limit_mib=limit,
         archive_member=member,
         signature_suffix="" if repo else t.get_str("signature_suffix"),
         checksum_suffix="" if repo else t.get_str("checksum_suffix"),
@@ -318,6 +364,11 @@ def load_package(root: Path) -> Package:
             _info_safe(p.get_str(key), f"{p.ctx}.{key}") if p.has(key) else fields[fallback]
         )
     os_min_ver = p.get_str("os_min_ver", _DSM_VERSION_RE)
+    support = (
+        p.get_str("dsm_support_url", re.compile(r"https://[^\s<>]+"))
+        if p.has("dsm_support_url")
+        else None
+    )
     p.finish()
 
     upstream = _parse_upstream(top.get_table("upstream"), arches)
@@ -330,6 +381,12 @@ def load_package(root: Path) -> Package:
     channels_t.finish()
     if not channels:
         raise ManifestError(f"{manifest_path}: at least one channel is required")
+    if (
+        isinstance(upstream, ReleaseUpstream)
+        and upstream.approved_sha256
+        and {ch.version for ch in channels.values()} != {upstream.approved_version}
+    ):
+        raise ManifestError(f"{manifest_path}: every B release needs matching version approval")
     dependencies = policy.dependencies(top, deps)
     lifecycle = policy.lifecycle(top, {key: ch.spk_version for key, ch in channels.items()})
     top.finish()
@@ -340,6 +397,7 @@ def load_package(root: Path) -> Package:
         os_min_ver=os_min_ver,
         arches=arches,
         unverified_arches=unverified,
+        dsm_support_url=support,
         dependencies=dependencies,
         lifecycle=lifecycle,
         upstream=upstream,

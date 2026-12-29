@@ -1,0 +1,18 @@
+schema = 1
+suite = "archive"
+programs = ["usr/bin/rustfs"]
+integration = []
+
+[install]
+fresh = true
+reuse = true
+
+[upgrade]
+previous_revision = false
+
+[recovery]
+backup = true
+restore = true
+
+[health]
+path = "/health/ready"

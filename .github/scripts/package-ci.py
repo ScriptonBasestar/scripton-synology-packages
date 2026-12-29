@@ -12,6 +12,7 @@ from pathlib import Path, PurePosixPath
 from spkbuild import assemble, deb, elf, manifest, scenarios
 
 PASSWORDS = {
+    "rustfs": {"access_key": (None, 20), "secret_key": (None, 64)},
     "beszel": {"admin_password": (12, 72)},
     "ntfy": {"admin_password": (12, 72)},
     "grafana": {"admin_password": (12, 64)},
@@ -20,6 +21,7 @@ PASSWORDS = {
     "miniflux": {"admin_password": (12, 72), "db_password": (None, None)},
 }
 FIELDS = {
+    "rustfs": {"api_port", "console_port"},
     "beszel": {"admin_email"},
     "ntfy": {"admin_username"},
     "zot": {"registry_username"},
@@ -113,6 +115,11 @@ def check_wizards(name, channel, files):
             and (validator.get("minLength"), validator.get("maxLength")) == limits,
             f"invalid credential field {key}",
         )
+    if name == "rustfs":
+        for key, port in (("api_port", "http"), ("console_port", "console")):
+            require(
+                fields[key][:2] == ("textfield", str(channel.ports[port])), "RustFS port default"
+            )
     if name == "beszel":
         email = fields["admin_email"]
         require(
@@ -144,6 +151,16 @@ def check_config(name, channel, files, payload, arch, cases):
     port = str(channel.ports["http"])
     endpoint = f"http://127.0.0.1:{port}{cases.health_path}"
     service = files["scripts/start-stop-status"].decode()
+    if name == "rustfs":
+        endpoint = f"http://127.0.0.1:$api{cases.health_path}"
+        require(
+            'RUSTFS_ADDRESS="127.0.0.1:$api"' in service
+            and 'RUSTFS_CONSOLE_ADDRESS="127.0.0.1:$ui"' in service
+            and 'RUSTFS_ACCESS_KEY_FILE="$data/access"' in service
+            and 'RUSTFS_SECRET_KEY_FILE="$data/secret"' in service
+            and "http://127.0.0.1:$ui/rustfs/console/health" in service,
+            "invalid RustFS bind addresses, credentials or console health probe",
+        )
     require(
         any(f"{quote}{endpoint}{quote}" in service for quote in ("'", '"')),
         "service does not probe its declared health endpoint",

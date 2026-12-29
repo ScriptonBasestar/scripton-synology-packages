@@ -1,6 +1,6 @@
 # Agent guide: scripton-synology-packages
 
-Builds Synology DSM 7 `.spk` packages by repackaging signed upstream binaries: single static
+Builds Synology DSM 7 `.spk` packages by repackaging verified upstream binaries: single static
 binaries (`kind = "release"`) or `.deb` sets from signed apt repositories (`kind = "apt"`).
 Human docs are Korean (`README.md`, `docs/`); agent-facing text is English.
 
@@ -21,7 +21,7 @@ Human docs are Korean (`README.md`, `docs/`); agent-facing text is English.
 
 - `make lint` — ruff (Python) + `shellcheck -s sh` (package scripts); CI pins ShellCheck 0.11.0 via `.github/scripts/install-shellcheck.sh`, keep local on the same version
 - `make validate` — offline static validation of manifests, templates, JSON, ids/ports, lock files
-- `make lock PKG=<name> [REFRESH=1] [ALLOW_DOWNGRADE=1]` — network: download, GPG-verify against the pinned primary fingerprints, write `upstream.lock.json`. apt locks keep existing pins unless the manifest selection changed or `REFRESH=1`
+- `make lock PKG=<name> [REFRESH=1] [ALLOW_DOWNGRADE=1]` — network: download, verify under the declared A or B policy, write `upstream.lock.json`. apt locks keep existing pins unless the manifest selection changed or `REFRESH=1`
 - `make build PKG=<name> [CHANNEL=] [ARCH=]` — uses only locked SHA-256s (downloads what is not cached); output in `dist/`
 - `uv run --frozen spkbuild update [--apply]` — network: find newer upstream releases and changed apt packages; `--apply` bumps same-major versions, or `revision` for changed bundled packages
 - `.github/workflows/`: `ci.yml` (PR), `release.yml` (push to master → one release per unreleased channel, then redeploys the Package Center source to GitHub Pages via `spkbuild catalog`), `upstream-update.yml` (daily bot PR/issue); scripts in `.github/scripts/` (bash, linted by `make lint`). Details: `docs/release.md`.
@@ -34,7 +34,10 @@ Human docs are Korean (`README.md`, `docs/`); agent-facing text is English.
 - After the operator confirms the wizard is complete, use authorized read-only checks to verify the installed version, service status, ports and application health. Report failures with the wizard step and a manual recovery action.
 
 - Python runs only through `uv` (`uv run --frozen ...`); the tool uses the stdlib only, so keep it dependency-free.
-- Never edit `upstream.lock.json` by hand; regenerate it with `make lock`. Never weaken signature verification.
+- Never edit `upstream.lock.json` by hand; regenerate it with `make lock`. Never weaken A signature verification or retry under B after a failure.
+  B requires explicit per-version and per-architecture SHA-256 approval before locking,
+  matching GitHub release metadata and bytes, and no automatic updates. DSM support is independent.
+  Only declare official support with upstream evidence covering this exact DSM package.
 - The manifest is `schema = 1`; the lock file is schema 2.
 - apt packages list every `.deb` explicitly (no `Depends:` chasing); the build's ELF gate reports missing libraries. Use `ALLOW_DOWNGRADE=1` only for a deliberate downgrade, never to silence a stale-repository error.
 - Package scripts are POSIX `sh` (DSM busybox/ash), run as the package user, and must fail visibly with a clear message.

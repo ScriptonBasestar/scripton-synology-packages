@@ -15,7 +15,7 @@ from contextlib import redirect_stdout
 from dataclasses import replace
 from pathlib import Path
 
-from spkbuild import assemble, cli, impact, policy, service, wizard
+from spkbuild import assemble, cli, impact, policy, service, updates, upstream, wizard
 from spkbuild.assemble import render_templates, spk_filename
 from spkbuild.manifest import ManifestError, discover_packages
 
@@ -191,7 +191,6 @@ def check_release_notes(package):
 
 
 def check_rustfs_setup():
-    # Planned packages do not enter discover_packages until upstream verification.
     src = Path("packages/rustfs/src").resolve()
     forms, _ = wizard.render_wizards(src / "wizard")
     require(set(forms) == {"install_uifile", "install_uifile_krn"}, "RustFS translations")
@@ -278,6 +277,36 @@ def check_zip():
         require(not (root / "LICENSE").exists(), "unexpected ZIP output")
 
 
+def check_grades(package, attested):
+    require(
+        package.verification_grade == "B" and package.dsm_support == "community", "RustFS grades"
+    )
+    require(
+        attested.verification_grade == "A" and attested.dsm_support == "community",
+        "independent grades",
+    )
+    official = replace(package, dsm_support_url="https://example.org/dsm")
+    require(
+        official.verification_grade == "B" and official.dsm_support == "official",
+        "support changed verification",
+    )
+    lock = upstream.read_lock(package)
+    version, arch = upstream.required_artifacts(package)[0]
+    (entry,) = lock[version][arch]
+    for changed in (
+        replace(entry, sha256="0" * 64),
+        replace(entry, signed_by=entry.signed_by.removeprefix("unsigned:B:")),
+    ):
+        require(
+            upstream.entry_problems(package, version, arch, (changed,)),
+            "accepted mismatched B lock",
+        )
+    newer = version + ".1"
+    (proposal,) = updates.plan(package, [newer])
+    require(proposal.review_candidate == newer and not proposal.patch, "automatic B update")
+    rejected(lambda: updates.apply_version(package, "stable", newer), "approvals")
+
+
 def main():
     check_rustfs_setup()
     check_zip()
@@ -285,6 +314,7 @@ def main():
     by_name = {pkg.name: pkg for pkg in packages}
     forgejo = by_name["forgejo"]
     postgres = by_name["postgresql"]
+    check_grades(by_name["rustfs"], by_name["beszel"])
     check_release_notes(postgres)
     require(policy.pkg_deps(forgejo.dependencies) == b"[Git]\n", "optional service forced")
     require(not policy.pkg_deps(by_name["miniflux"].dependencies), "manual DB blocked")

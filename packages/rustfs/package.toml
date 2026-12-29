@@ -1,0 +1,46 @@
+schema = 1
+
+[package]
+name = "rustfs"
+description = "Community DSM package for local S3 object storage. Grade B: reviewed SHA-256, no verified publisher signature."
+description_krn = "NAS 내부 S3 오브젝트 스토리지. 자체 DSM 패키징 · 검증 B등급(승인 해시 일치, 배포자 서명 미확인)."
+maintainer = "ScriptonBasestar"
+maintainer_url = "https://github.com/ScriptonBasestar"
+support_url = "https://github.com/ScriptonBasestar/scripton-synology-packages"
+helpurl = "https://docs.rustfs.com/"
+license = "Apache-2.0"
+os_min_ver = "7.2-64570"
+arches = ["x86_64", "aarch64"]
+unverified_arches = ["x86_64", "aarch64"]
+install_dep_packages = []
+
+[upstream]
+kind = "release"
+reviewed_github = "rustfs/rustfs"
+approved_version = "1.1.0"
+url = "https://github.com/rustfs/rustfs/releases/download/{version}/{asset}"
+compression = "zip"
+archive_member = "rustfs"
+zip_limit_mib = 768
+install_as = "usr/bin/rustfs"
+releases_api = "https://api.github.com/repos/rustfs/rustfs/releases"
+tag_format = "{version}"
+source_url = "https://github.com/rustfs/rustfs/tree/{version}"
+
+[upstream.assets]
+x86_64 = "rustfs-linux-x86_64-musl-v{version}.zip"
+aarch64 = "rustfs-linux-aarch64-musl-v{version}.zip"
+
+[upstream.approved_sha256]
+x86_64 = "13774255d281bd54e0b8d44c63dc9e6923b64fe347eedfd23a2177733a108018"
+aarch64 = "5677ac0ffcfbdf25a43242194afbe9d0f5f36a3f9d834deb75f3571b60cde1c5"
+
+[channels.stable]
+id = "scripton-rustfs"
+displayname = "RustFS"
+version = "1.1.0"
+revision = 1
+track = "latest"
+changelog = "단일 노드 S3 API와 콘솔을 NAS 내부에서 제공합니다. 자체 패키징, B등급, 실기 미검증입니다."
+ports = { http = 9000, console = 9001 }
+vars = {}

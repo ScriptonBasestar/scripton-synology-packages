@@ -446,10 +446,7 @@ class _DeterministicTar:
         self._tar.addfile(info)
 
 
-_ZIP_BINARY_LIMIT = 512 * 1024 * 1024
-
-
-def _zip_binary(artifact: Path, dest: Path, member: str | None) -> None:
+def _zip_binary(artifact: Path, dest: Path, member: str | None, limit_mib: int) -> None:
     # Never extract archive paths. Only a single top-level executable is consumed.
     if not member or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._+-]*", member):
         raise AssembleError(f"{artifact.name}: invalid ZIP member name")
@@ -476,7 +473,7 @@ def _zip_binary(artifact: Path, dest: Path, member: str | None) -> None:
                 or item.external_attr & 0x10
                 or item.flag_bits & 1
                 or item.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED)
-                or not 0 < item.file_size <= _ZIP_BINARY_LIMIT
+                or not 0 < item.file_size <= limit_mib * 1024 * 1024
             ):
                 raise AssembleError(f"{artifact.name}: invalid ZIP executable {member}")
             with archive.open(item) as src, dest.open("xb") as out:
@@ -487,7 +484,9 @@ def _zip_binary(artifact: Path, dest: Path, member: str | None) -> None:
         raise AssembleError(f"{artifact.name}: invalid ZIP: {exc}") from exc
 
 
-def _decompress(artifact: Path, compression: str, dest: Path, member: str | None) -> None:
+def _decompress(
+    artifact: Path, compression: str, dest: Path, member: str | None, limit_mib: int = 512
+) -> None:
     if compression == "xz":
         with lzma.open(artifact, "rb") as src, dest.open("wb") as out:
             shutil.copyfileobj(src, out, 1 << 20)
@@ -505,7 +504,7 @@ def _decompress(artifact: Path, compression: str, dest: Path, member: str | None
         except (tarfile.TarError, OSError, EOFError) as exc:
             raise AssembleError(f"{artifact.name}: invalid tar.gz: {exc}") from exc
     elif compression == "zip":
-        _zip_binary(artifact, dest, member)
+        _zip_binary(artifact, dest, member, limit_mib)
     elif compression == "none":
         shutil.copyfile(artifact, dest)
     else:
@@ -544,7 +543,7 @@ def _upstream_payload(
         return _apt_payload(pkg, up, arch, artifacts)
     (artifact,) = artifacts
     binary = work / "upstream-binary"
-    _decompress(artifact, up.compression, binary, up.archive_member)
+    _decompress(artifact, up.compression, binary, up.archive_member, up.zip_limit_mib)
     return [(up.install_as, binary, 0o755)]
 
 

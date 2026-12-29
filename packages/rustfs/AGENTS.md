@@ -1,12 +1,10 @@
 # RustFS
 
-Planned only. Do not add a manifest or lock until both target archives have
-verifiable provenance. The [1.1.0 release](https://github.com/rustfs/rustfs/releases/tag/1.1.0)
-has versioned Linux musl ZIPs, no detached GPG signatures in the asset list,
-and immutable=false in release metadata. A digest or a signed source tag alone
-does not verify the executable. Check for release attestations or signed apt
-metadata before choosing a distribution. Inspect the verified archive layout,
-static linking, console assets, and license notices before selecting archive_member.
+Community DSM packaging, verification B. The approved 1.1.0 Linux musl ZIPs
+contain one static executable named rustfs. Recheck the release metadata,
+versioned URLs, architecture-specific digests and independent approval for
+each change. Never use latest or copy a new digest from an update job.
+Keep unverified_arches until operator evidence is available.
 
 The [server CLI](https://github.com/rustfs/rustfs/blob/1.1.0/rustfs/src/config/cli.rs)
 provides key file options. Keep their contents out of arguments and logs.

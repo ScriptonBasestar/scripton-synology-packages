@@ -1,0 +1,23 @@
+{
+  "schema": 2,
+  "artifacts": {
+    "1.1.0": {
+      "aarch64": [
+        {
+          "asset": "rustfs-linux-aarch64-musl-v1.1.0.zip",
+          "url": "https://github.com/rustfs/rustfs/releases/download/1.1.0/rustfs-linux-aarch64-musl-v1.1.0.zip",
+          "sha256": "5677ac0ffcfbdf25a43242194afbe9d0f5f36a3f9d834deb75f3571b60cde1c5",
+          "signed_by": "unsigned:B:github:rustfs/rustfs@1.1.0"
+        }
+      ],
+      "x86_64": [
+        {
+          "asset": "rustfs-linux-x86_64-musl-v1.1.0.zip",
+          "url": "https://github.com/rustfs/rustfs/releases/download/1.1.0/rustfs-linux-x86_64-musl-v1.1.0.zip",
+          "sha256": "13774255d281bd54e0b8d44c63dc9e6923b64fe347eedfd23a2177733a108018",
+          "signed_by": "unsigned:B:github:rustfs/rustfs@1.1.0"
+        }
+      ]
+    }
+  }
+}
