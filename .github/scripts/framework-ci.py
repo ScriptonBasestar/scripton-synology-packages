@@ -243,7 +243,6 @@ def check_rustfs_setup():
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         share = root / "shares/ci"
-        share.mkdir(parents=True)
         scripts = root / "scripts"
         scripts.mkdir()
         common = (src / "scripts/common").read_text()
@@ -259,7 +258,21 @@ def check_rustfs_setup():
             )
             require(result.returncode == expected, f"RustFS {mode}: {result.stderr!r}")
             require(b"X" * 32 not in result.stdout + result.stderr, "credential disclosure")
+            return result.stderr
 
+        for state in ("missing", "empty"):
+            if state == "empty":
+                share.parent.mkdir()
+            before = set(root.rglob("*"))
+            error = install("fresh", 1, **keys)
+            require(
+                f"expected one writable RustFS shared folder under {share.parent}".encode()
+                in error,
+                f"RustFS {state} shares: {error!r}",
+            )
+            require(set(root.rglob("*")) == before, f"RustFS wrote files with {state} shares")
+
+        share.mkdir()
         install("fresh", 1)
         install("fresh", 1, **keys, wizard_api_port="9001")
         metadata = share / "@eaDir"
