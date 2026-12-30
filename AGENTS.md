@@ -28,10 +28,32 @@ Human docs are Korean (`README.md`, `docs/`); agent-facing text is English.
 - Run `make public-check` on staged files and `make public-history` on a full clone before publishing. Keep examples synthetic and reports redacted.
 - Linux CI exercises the x86_64 PostgreSQL package with disposable clusters, migration, backup and restore scenarios. Record DSM installation and recovery separately.
 
-## Rules
+## DSM package testing
 
-- Build and verify the SPK, then give the operator the matching architecture, version, checksum and wizard choices. Only the operator installs, upgrades, reinstalls or uninstalls through the DSM Package Center GUI. Never automate these actions through CLI, API, SSH, scripts or browser controls. Leave shared-folder deletion to the operator in DSM Control Panel.
-- After the operator confirms the wizard is complete, use authorized read-only checks to verify the installed version, service status, ports and application health. Report failures with the wizard step and a manual recovery action.
+- Never use a production NAS, its aliases, guests, containers or storage as a test
+  runner, target or backend, even for read-only probes.
+- Build and verify the SPK. Outside the lab exception below, give the operator the
+  architecture, version, checksum and wizard choices. Only the operator installs,
+  upgrades, reinstalls or uninstalls through the DSM Package Center GUI. After the
+  operator confirms completion, use authorized read-only checks for the installed
+  version, service status, ports and application health. Report the failed wizard
+  step and a manual recovery action.
+- **Disposable lab exception.** The user must explicitly approve one test run on one
+  isolated, disposable DSM VM restored for that run. Before any test, verify that
+  the physical host and storage are independent of production. Match the restored
+  VM's identity in the hypervisor to the guest at the test endpoint before making
+  changes. Stop if isolation or identity is uncertain or changes.
+- Within that approval, automate installation, upgrade, reinstallation, removal,
+  service control and verification by SSH, CLI or API without per-step confirmation.
+  Verify the installed version, service status, ports and application health.
+  Stop on failure, report the first failed step and do not retry automatically.
+  When authorized, shut down the verified VM normally and clean up only the
+  approved resources created for that run. Record VM results separately from
+  physical device evidence.
+- In every environment, leave shared-folder deletion to the operator in DSM
+  Control Panel. Never automate it or log secrets.
+
+## Rules
 
 - Python runs only through `uv` (`uv run --frozen ...`); the tool uses the stdlib only, so keep it dependency-free.
 - Never edit `upstream.lock.json` by hand; regenerate it with `make lock`. Never weaken A signature verification or retry under B after a failure.
