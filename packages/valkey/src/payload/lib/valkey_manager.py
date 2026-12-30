@@ -1120,7 +1120,14 @@ def lifecycle(share, action):
 
 
 def package_share():
-    shares = [path.resolve(strict=True) for path in (ROOT / "shares").iterdir() if path.is_dir()]
+    try:
+        entries = list((ROOT / "shares").iterdir())
+    except FileNotFoundError as error:
+        raise Error(
+            "Valkey의 공유 폴더 연결 경로(shares)가 없습니다. "
+            "DSM 제어판에서 선택한 공유 폴더를 확인하고 기존 데이터를 보존하세요."
+        ) from error
+    shares = [path.resolve(strict=True) for path in entries if path.is_dir()]
     if len(shares) != 1 or not re.fullmatch(r"/volume[0-9]+/[^/]+", str(shares[0])):
         raise Error("전용 공유 폴더 연결을 확인하세요.")
     return shares[0]

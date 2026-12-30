@@ -65,9 +65,9 @@ packages = ["gcc-14-base", "libatomic1", "libcap2", "libgcc-s1", "libc6",
 id = "scripton-valkey"
 displayname = "Scripton Valkey"
 version = "8.1.1"
-revision = 4
+revision = 5
 track = "major"
-changelog = "상태 조회 실패 시 변경 버튼을 숨기고 백업 목록 오류와 생성 시 체크섬을 표시합니다."
+changelog = "공유 폴더 연결 경로가 없으면 설치를 중단하고 DSM에서 확인할 항목을 안내합니다."
 ports = { valkey = 6379 }
 vars = {}
 

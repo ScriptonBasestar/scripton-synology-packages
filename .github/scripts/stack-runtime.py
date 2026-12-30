@@ -240,6 +240,32 @@ def web(command, work, after_launch=None):
         child.wait(timeout=60)
 
 
+def check_valkey_share():
+    import valkey_manager as vk
+
+    shares = vk.ROOT / "shares"
+    require(not shares.exists(), "Valkey fixture already has a share")
+    with (
+        patch.object(pwd, "getpwnam", return_value=pwd.getpwuid(os.geteuid())),
+        patch.object(vk, "locked", side_effect=AssertionError("locked before share validation")),
+    ):
+        try:
+            vk.run("install")
+        except vk.Error as error:
+            require("공유 폴더 연결" in str(error) and "제어판" in str(error), str(error))
+        else:
+            raise AssertionError("Valkey accepted a missing share directory")
+        require(not shares.exists(), "Valkey created the missing share directory")
+
+        with patch.object(Path, "iterdir", side_effect=PermissionError):
+            try:
+                vk.run("install")
+            except PermissionError:
+                pass
+            else:
+                raise AssertionError("Valkey hid the share permission error")
+
+
 def cache(share, channel):
     import valkey_manager as vk
 
@@ -666,6 +692,7 @@ def main():
     versions = PG["install"]()
     sys.path.insert(0, str(PG["LIB"]))
     unpack("valkey")
+    check_valkey_share()
     version = next(r["version"] for r in versions if r["latest"] and r["major"] == 18)
     channel = os.environ["STACK_CHANNEL"]
     require(channel in ("lts", "stable"), "invalid channel")
