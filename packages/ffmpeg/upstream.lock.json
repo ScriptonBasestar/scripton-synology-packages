@@ -1540,16 +1540,16 @@
           "archive_url": "https://snapshot.debian.org/file/d7edd79151a66a8807f8cd496a44a02ee433906c"
         },
         {
-          "asset": "libsrt1.5-gnutls_1.5.1-1+deb12u2_arm64.deb",
-          "url": "https://deb.debian.org/debian-security/pool/updates/main/s/srt/libsrt1.5-gnutls_1.5.1-1+deb12u2_arm64.deb",
-          "sha256": "06ce709745bf9537e9fa00543e6742c69fd3e953923f9975657cd575126b6767",
+          "asset": "libsrt1.5-gnutls_1.5.1-1+deb12u3_arm64.deb",
+          "url": "https://deb.debian.org/debian-security/pool/updates/main/s/srt/libsrt1.5-gnutls_1.5.1-1+deb12u3_arm64.deb",
+          "sha256": "35d1e42adc539a2c51ff7a573cb61e9878281bcda2c5f21d99faad113d1125ab",
           "signed_by": "05AB90340C0C5E797F44A8C8254CF3B5AEC0A8F0,AC530D520F2F3269F5E98313A48449044AAD5C5D",
           "repository": "debian-security",
           "package": "libsrt1.5-gnutls",
-          "deb_version": "1.5.1-1+deb12u2",
+          "deb_version": "1.5.1-1+deb12u3",
           "source": "srt",
-          "source_version": "1.5.1-1+deb12u2",
-          "archive_url": "https://snapshot.debian.org/file/adaac74e9524cf61869691fdf9bd36331446c311"
+          "source_version": "1.5.1-1+deb12u3",
+          "archive_url": "https://snapshot.debian.org/file/b5960d7156696933372b58697f2ed63fd863f410"
         },
         {
           "asset": "libssh-gcrypt-4_0.10.6-0+deb12u3_arm64.deb",
@@ -3846,16 +3846,16 @@
           "archive_url": "https://snapshot.debian.org/file/eb533473e076fdb3c3ba0bc22729745280a8ac37"
         },
         {
-          "asset": "libsrt1.5-gnutls_1.5.1-1+deb12u2_amd64.deb",
-          "url": "https://deb.debian.org/debian-security/pool/updates/main/s/srt/libsrt1.5-gnutls_1.5.1-1+deb12u2_amd64.deb",
-          "sha256": "408e490d944cb6c74fe3f49b1241deb3d579ef4c86e592087746897e400c3c10",
+          "asset": "libsrt1.5-gnutls_1.5.1-1+deb12u3_amd64.deb",
+          "url": "https://deb.debian.org/debian-security/pool/updates/main/s/srt/libsrt1.5-gnutls_1.5.1-1+deb12u3_amd64.deb",
+          "sha256": "9c2543e592915302094c3e7dbdcf09cd0fd6f5dd33916a8d5a4225d7df5a801a",
           "signed_by": "05AB90340C0C5E797F44A8C8254CF3B5AEC0A8F0,AC530D520F2F3269F5E98313A48449044AAD5C5D",
           "repository": "debian-security",
           "package": "libsrt1.5-gnutls",
-          "deb_version": "1.5.1-1+deb12u2",
+          "deb_version": "1.5.1-1+deb12u3",
           "source": "srt",
-          "source_version": "1.5.1-1+deb12u2",
-          "archive_url": "https://snapshot.debian.org/file/501606a3ff815af0034fc07534ef5b3404adeaf9"
+          "source_version": "1.5.1-1+deb12u3",
+          "archive_url": "https://snapshot.debian.org/file/cd5da2694e906511523b57d3c30f84352ba15533"
         },
         {
           "asset": "libssh-gcrypt-4_0.10.6-0+deb12u3_amd64.deb",

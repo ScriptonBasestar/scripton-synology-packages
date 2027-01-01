@@ -1,33 +1,33 @@
 {
   "schema": 2,
   "artifacts": {
-    "2.39.0": {
+    "2.41.0": {
       "aarch64": [
         {
-          "asset": "ntfy_2.39.0_linux_arm64.deb",
-          "url": "https://archive.ntfy.sh/apt/pool/main/n/ntfy/ntfy_2.39.0_linux_arm64.deb",
-          "sha256": "01b9c600a3af5c20498ec6fd7ca82ecadf08b47ee2cb159a4e8ef810e1ce0f83",
+          "asset": "ntfy_2.41.0_linux_arm64.deb",
+          "url": "https://archive.ntfy.sh/apt/pool/main/n/ntfy/ntfy_2.41.0_linux_arm64.deb",
+          "sha256": "cafef9d1ace254735b4bf2af42236c10d87eb7e3a821e75b9362741b592abc9a",
           "signed_by": "55BA774A6F5EE67431E4B6B7CFDB962D4F1EC4AF",
           "repository": "ntfy",
           "package": "ntfy",
-          "deb_version": "2.39.0",
+          "deb_version": "2.41.0",
           "source": "ntfy",
-          "source_version": "2.39.0",
-          "archive_url": "https://github.com/binwiederhier/ntfy/releases/download/v2.39.0/ntfy_2.39.0_linux_arm64.deb"
+          "source_version": "2.41.0",
+          "archive_url": "https://github.com/binwiederhier/ntfy/releases/download/v2.41.0/ntfy_2.41.0_linux_arm64.deb"
         }
       ],
       "x86_64": [
         {
-          "asset": "ntfy_2.39.0_linux_amd64.deb",
-          "url": "https://archive.ntfy.sh/apt/pool/main/n/ntfy/ntfy_2.39.0_linux_amd64.deb",
-          "sha256": "f530a905b2fbf617c1dbbd6ad715e13b569d797512dccbffe37ba8e5acd2dee8",
+          "asset": "ntfy_2.41.0_linux_amd64.deb",
+          "url": "https://archive.ntfy.sh/apt/pool/main/n/ntfy/ntfy_2.41.0_linux_amd64.deb",
+          "sha256": "3bb1f5452ca5833fb6faaef4245fdcd78ce67f0c6034e0458bb12a83b8f909e9",
           "signed_by": "55BA774A6F5EE67431E4B6B7CFDB962D4F1EC4AF",
           "repository": "ntfy",
           "package": "ntfy",
-          "deb_version": "2.39.0",
+          "deb_version": "2.41.0",
           "source": "ntfy",
-          "source_version": "2.39.0",
-          "archive_url": "https://github.com/binwiederhier/ntfy/releases/download/v2.39.0/ntfy_2.39.0_linux_amd64.deb"
+          "source_version": "2.41.0",
+          "archive_url": "https://github.com/binwiederhier/ntfy/releases/download/v2.41.0/ntfy_2.41.0_linux_amd64.deb"
         }
       ]
     }

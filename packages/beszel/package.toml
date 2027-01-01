@@ -32,9 +32,9 @@ aarch64 = "beszel_linux_arm64.tar.gz"
 [channels.stable]
 id = "scripton-beszel"
 displayname = "Beszel Hub"
-version = "0.21.2"
-revision = 3
+version = "0.22.0"
+revision = 1
 track = "latest"
-changelog = "Recognize exited processes during shutdown while retaining live process identity checks."
+changelog = "beszel 0.22.0."
 ports = { http = 8656 }
 vars = {}
