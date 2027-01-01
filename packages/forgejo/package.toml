@@ -42,10 +42,10 @@ aarch64 = "forgejo-{version}-linux-arm64.xz"
 [channels.lts]
 id = "scripton-forgejo-lts"
 displayname = "Scripton Forgejo LTS"
-version = "15.0.14"
-revision = 17
+version = "15.0.15"
+revision = 1
 track = "major"
-changelog = "Git 설치 의존성을 명시하고 설정 필드와 버전 변경 전 백업 검사를 통합했습니다."
+changelog = "forgejo 15.0.15."
 admin_port = "http"
 ports = { http = 8630, ssh = 8631 }
 vars = { CHANNEL_DIR = "lts" }
@@ -53,10 +53,10 @@ vars = { CHANNEL_DIR = "lts" }
 [channels.stable]
 id = "scripton-forgejo-stable"
 displayname = "Scripton Forgejo Stable"
-version = "17.0.4"
-revision = 17
+version = "17.0.5"
+revision = 1
 track = "latest"
-changelog = "Git 설치 의존성을 명시하고 설정 필드와 버전 변경 전 백업 검사를 통합했습니다."
+changelog = "forgejo 17.0.5."
 admin_port = "http"
 ports = { http = 8635, ssh = 8636 }
 vars = { CHANNEL_DIR = "stable" }

@@ -45,9 +45,9 @@ packages = ["ntfy"]
 [channels.stable]
 id = "scripton-ntfy"
 displayname = "ntfy"
-version = "2.39.0"
-revision = 4
+version = "2.41.0"
+revision = 1
 track = "latest"
-changelog = "Recognize exited processes during shutdown while retaining live process identity checks."
+changelog = "ntfy 2.41.0."
 ports = { http = 8650 }
 vars = {}
