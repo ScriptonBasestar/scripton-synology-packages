@@ -1,0 +1,36 @@
+{
+  "schema_version": 2,
+  "contract": {
+    "repository": "engineering-definer",
+    "revision": "b6559fb996eb2d1db181a3c221b47c49905332c8"
+  },
+  "modules": [
+    "python",
+    "applications"
+  ],
+  "components": [
+    {
+      "id": "spkbuild",
+      "type": "cli",
+      "languages": [
+        "python"
+      ]
+    }
+  ],
+  "verification": {
+    "python": {
+      "build": {
+        "command": "uv build --wheel"
+      },
+      "static": {
+        "command": "make lint"
+      },
+      "structure": {
+        "not_applicable": "The spkbuild CLI is a single Python package without separately layered package dependencies."
+      },
+      "test": {
+        "command": "uv run --frozen python .github/scripts/framework-ci.py"
+      }
+    }
+  }
+}
